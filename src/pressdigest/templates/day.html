@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ view.day.strftime("%A") }} {{ view.day.day }} {{ view.day.strftime("%B %Y") }} · {{ site_title }}{% endblock %}
+
+{% block header_actions %}
+<form method="post" action="/logout" class="inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit" class="link-button">Sign out</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<nav class="day-nav" aria-label="Choose day">
+  {% if older %}<a href="/day/{{ older.isoformat() }}?tab={{ tab }}">&larr; {{ older.strftime("%a") }} {{ older.day }} {{ older.strftime("%b") }}</a>{% else %}<span></span>{% endif %}
+  <h1>{{ view.day.strftime("%A") }} {{ view.day.day }} {{ view.day.strftime("%B %Y") }}</h1>
+  {% if newer %}<a href="/day/{{ newer.isoformat() }}?tab={{ tab }}">{{ newer.strftime("%a") }} {{ newer.day }} {{ newer.strftime("%b") }} &rarr;</a>{% else %}<span></span>{% endif %}
+</nav>
+
+{% if attention %}
+<div class="alert" role="status">
+  {% for s in attention %}<p><strong>{{ s.name }}:</strong> {{ health[s.key]["message"] }}</p>{% endfor %}
+</div>
+{% endif %}
+{% if notice == "run-started" %}<p class="notice">A run has started. Refresh in a few minutes.</p>{% endif %}
+{% if notice == "invalid-term" %}<p class="alert">That entry was empty or too long.</p>{% endif %}
+
+<nav class="tabs" aria-label="Sections">
+  <a href="?tab=top" {% if tab == "top" %}aria-current="page"{% endif %}>Top stories</a>
+  {% for s in sources %}
+    {% set n = view.cards_by_source.get(s.key, []) | length %}
+    <a href="?tab={{ s.key }}" {% if tab == s.key %}aria-current="page"{% endif %}>{{ s.name }} <span class="count">{{ n }}</span></a>
+  {% endfor %}
+  <a href="?tab=watchlist" {% if tab == "watchlist" %}aria-current="page"{% endif %}>Watchlist <span class="count{% if view.flagged %} hot{% endif %}">{{ view.flagged | length }}</span></a>
+  <a href="?tab=status" {% if tab == "status" %}aria-current="page"{% endif %}>Status</a>
+</nav>
+
+<section class="panel">
+{% if tab == "top" %}
+  {% if view.top_stories %}
+    {% for story in view.top_stories %}
+    <article class="card top{% if story.flags %} flagged{% endif %}">
+      <h3>{{ story.headline }}</h3>
+      <p>{{ story.summary }}</p>
+      <p class="meta">Covered by:
+        <span>{% for m in story.members -%}
+          <a href="{{ m.article.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ m.publication }}</a>{% if not loop.last %}, {% endif %}
+        {%- endfor %}</span>
+        {% for flag in story.flags %}<span class="tag flag">&#9873; {{ flag }}</span>{% endfor %}
+      </p>
+    </article>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No top stories for this day yet.</p>
+  {% endif %}
+
+{% elif tab == "watchlist" %}
+  <h2>Flagged stories</h2>
+  {% if view.flagged %}
+    {% for card in view.flagged %}{% set show_publication = true %}{% include "_card.html" %}{% endfor %}
+  {% else %}
+    <p class="muted">Nothing on your watchlist appeared in this day's stories.</p>
+  {% endif %}
+
+  <h2>Names and keywords</h2>
+  <form method="post" action="/watchlist/add" class="add-term">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="day" value="{{ view.day.isoformat() }}">
+    <label for="term" class="visually-hidden">Name or keyword</label>
+    <input id="term" name="term" maxlength="80" placeholder="e.g. a person, company or show" required>
+    <button type="submit">Add</button>
+  </form>
+  {% if terms %}
+  <ul class="terms">
+    {% for t in terms %}
+    <li>{{ t["term"] }}
+      <form method="post" action="/watchlist/{{ t['id'] }}/delete" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="day" value="{{ view.day.isoformat() }}">
+        <button type="submit" class="link-button" aria-label="Remove {{ t['term'] }}">Remove</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+    <p class="muted">No names or keywords yet.</p>
+  {% endif %}
+
+{% elif tab == "status" %}
+  <h2>Last run</h2>
+  {% if last_run %}
+    <p>{{ last_run["status"] | replace("_", " ") | capitalize }}, started {{ last_run["started_at"] | localtime }}{% if last_run["finished_at"] %}, finished {{ last_run["finished_at"] | localtime }}{% endif %}.</p>
+  {% else %}
+    <p class="muted">No runs yet.</p>
+  {% endif %}
+  {% if can_run %}
+  <form method="post" action="/run-now">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="day" value="{{ view.day.isoformat() }}">
+    <button type="submit">Run now</button>
+  </form>
+  {% endif %}
+  <h2>Publications</h2>
+  <table>
+    <thead><tr><th>Publication</th><th>Stories</th><th>Read in full</th><th>State</th></tr></thead>
+    <tbody>
+    {% for s in sources %}
+      {% set cards = view.cards_by_source.get(s.key, []) %}
+      <tr>
+        <td>{{ s.name }}</td>
+        <td>{{ cards | length }}</td>
+        <td>{% if s.mode == "headlines" %}Headlines only{% else %}{{ cards | selectattr("article.status", "equalto", "full") | list | length }}{% endif %}</td>
+        <td>{% if s.key in health %}{{ health[s.key]["state"] | replace("_", " ") }}{% if health[s.key]["message"] %}: {{ health[s.key]["message"] }}{% endif %}{% else %}Not checked yet{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+{% else %}
+  {% set cards = view.cards_by_source.get(tab, []) %}
+  {% set readable = cards | rejectattr("article.status", "in", unread_statuses) | list %}
+  {% set unread = cards | selectattr("article.status", "in", unread_statuses) | list %}
+  {% if readable %}
+    {% for card in readable %}{% set show_publication = false %}{% include "_card.html" %}{% endfor %}
+  {% elif not unread %}
+    <p class="muted">No stories from this publication for this day.</p>
+  {% endif %}
+  {% if unread %}
+    <h2>Not read ({{ unread | length }})</h2>
+    <p class="muted">Listed so nothing is missed. Open the link to read on the publication's site.</p>
+    {% for card in unread %}{% set show_publication = false %}{% include "_card.html" %}{% endfor %}
+  {% endif %}
+{% endif %}
+</section>
+{% endblock %}

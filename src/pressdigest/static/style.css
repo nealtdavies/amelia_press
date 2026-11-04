@@ -1,0 +1,145 @@
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --text: #1c1c1e;
+  --muted: #5f6368;
+  --border: #dedcd6;
+  --accent: #1f4e8c;
+  --flag: #a3570b;
+  --flag-bg: #fff3e0;
+  --warn-bg: #fdecea;
+  --tag-bg: #eef1f5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141517;
+    --surface: #1d1f22;
+    --text: #ececec;
+    --muted: #a3a7ad;
+    --border: #33363b;
+    --accent: #8db4f0;
+    --flag: #f0b46a;
+    --flag-bg: #3a2c19;
+    --warn-bg: #3d2224;
+    --tag-bg: #2a2d32;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.wrap { max-width: 920px; margin: 0 auto; padding: 0 16px; }
+
+.site-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.header-row { display: flex; align-items: center; justify-content: space-between; min-height: 56px; }
+.brand { font-weight: 700; color: var(--text); text-decoration: none; }
+
+a { color: var(--accent); }
+
+h1 { font-size: 1.35rem; margin: 0; text-align: center; }
+h2 { font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
+h3 { font-size: 1.02rem; margin: 0 0 0.35rem; line-height: 1.35; }
+h3 a { color: var(--text); text-decoration: none; }
+h3 a:hover { text-decoration: underline; }
+
+.day-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0 12px;
+  font-size: 0.9rem;
+}
+.day-nav a:last-child { text-align: right; }
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  -webkit-overflow-scrolling: touch;
+}
+.tabs a {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.92rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.count { font-size: 0.8rem; opacity: 0.75; }
+.count.hot { color: var(--flag); font-weight: 700; opacity: 1; }
+.tabs a[aria-current="page"] .count.hot { color: inherit; }
+
+.panel { padding: 12px 0 48px; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 10px 0;
+}
+.card p { margin: 0 0 0.4rem; }
+.card.flagged { border-left: 4px solid var(--flag); }
+.card.unread { opacity: 0.85; }
+
+.meta { font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pub { font-weight: 600; color: var(--text); }
+.tag { background: var(--tag-bg); border-radius: 4px; padding: 1px 6px; }
+.tag.warn, .tag.status { background: var(--warn-bg); }
+.tag.flag { background: var(--flag-bg); color: var(--flag); font-weight: 600; }
+
+.muted { color: var(--muted); }
+.note { font-size: 0.82rem; }
+
+.alert, .notice { border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.alert { background: var(--warn-bg); }
+.alert p { margin: 0.2rem 0; }
+.notice { background: var(--tag-bg); }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+
+form.inline { display: inline; }
+input, button { font: inherit; }
+input[type="password"], input[name="term"] {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--surface);
+  cursor: pointer;
+}
+.link-button { background: none; color: var(--accent); padding: 0 4px; text-decoration: underline; }
+
+.add-term { display: flex; gap: 8px; }
+.add-term input { flex: 1; min-width: 0; }
+.terms { list-style: none; padding: 0; }
+.terms li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
+
+.login { max-width: 360px; margin: 64px auto; }
+.login form { display: grid; gap: 10px; }
+.login h1 { text-align: left; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}

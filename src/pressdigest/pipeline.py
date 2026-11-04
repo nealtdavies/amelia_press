@@ -1,0 +1,186 @@
+"""The daily run: discover, read, summarise, and record every story."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections import Counter
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from . import db
+from .browser import Fetcher
+from .config import Settings, SourceConfig
+from .discovery import discover
+from .extract import classify_page
+from .summarise import Summariser
+
+log = logging.getLogger(__name__)
+
+# Feed items older than this are ignored. Covers a missed day without flooding
+# the page on the very first run.
+MAX_ITEM_AGE = timedelta(hours=48)
+
+_run_lock = threading.Lock()
+
+
+class RunAlreadyInProgress(Exception):
+    pass
+
+
+def today_local(settings: Settings, now: datetime | None = None) -> date:
+    now = now or datetime.now(timezone.utc)
+    return now.astimezone(settings.schedule.tz).date()
+
+
+def run_digest(
+    settings: Settings,
+    database: db.Database,
+    open_fetcher: Callable[[], AbstractContextManager[Fetcher]],
+    summariser: Summariser,
+    *,
+    trigger: str = "scheduled",
+    digest_date: date | None = None,
+) -> dict[str, Any]:
+    """Run once. Only one run may be in progress at a time."""
+    if not _run_lock.acquire(blocking=False):
+        raise RunAlreadyInProgress("a run is already in progress")
+    try:
+        digest_date = digest_date or today_local(settings)
+        run_id = database.start_run(digest_date, trigger)
+        log.info("run %s started for %s (%s)", run_id, digest_date, trigger)
+        try:
+            detail = _run(settings, database, open_fetcher, summariser, digest_date)
+        except Exception as exc:
+            log.exception("run %s failed", run_id)
+            database.finish_run(run_id, "failed", {"error": f"{type(exc).__name__}: {exc}"})
+            raise
+        status = "completed_with_issues" if detail["issues"] else "completed"
+        database.finish_run(run_id, status, detail)
+        log.info("run %s %s: %s", run_id, status, detail["counts"])
+        return detail
+    finally:
+        _run_lock.release()
+
+
+def _run(settings: Settings, database: db.Database,
+         open_fetcher: Callable[[], AbstractContextManager[Fetcher]],
+         summariser: Summariser, digest_date: date) -> dict[str, Any]:
+    issues: list[str] = []
+    with open_fetcher() as fetcher:
+        for source in settings.enabled_sources():
+            problem = _process_source(source, fetcher, database, summariser, digest_date)
+            if problem:
+                issues.append(f"{source.name}: {problem}")
+
+    _build_overview(settings, database, summariser, digest_date)
+    counts = Counter(a.status for a in database.articles_for_date(digest_date))
+    return {"counts": dict(counts), "issues": issues}
+
+
+def _process_source(source: SourceConfig, fetcher: Fetcher, database: db.Database,
+                    summariser: Summariser, digest_date: date) -> str | None:
+    """Discover and process one source. Returns a problem description, or None."""
+    try:
+        candidates = discover(source, fetcher, max_age=MAX_ITEM_AGE)
+    except Exception as exc:  # DiscoveryError or any other: one bad source must not stop the others
+        message = f"could not list stories ({exc})"
+        log.warning("%s: %s", source.key, message)
+        database.set_source_health(source.key, "error", message)
+        return message
+
+    known = database.known_urls([c.url for c in candidates])
+    initial_status = db.HEADLINE if source.mode == "headlines" else db.PENDING
+    for candidate in candidates:
+        if candidate.url in known:
+            continue
+        database.add_article(
+            source_key=source.key,
+            url=candidate.url,
+            title=candidate.title,
+            feed_summary=candidate.summary,
+            published_at=candidate.published_at.isoformat() if candidate.published_at else None,
+            digest_date=digest_date,
+            status=initial_status,
+        )
+
+    if source.mode == "headlines":
+        database.set_source_health(source.key, "ok", None)
+        return None
+
+    statuses: Counter[str] = Counter()
+    for article in database.pending_articles(digest_date):
+        if article.source_key != source.key:
+            continue
+        status = _process_article(source, article, fetcher, database, summariser)
+        statuses[status] += 1
+        if status == db.BLOCKED:
+            # Stop reading this publication for today rather than retrying.
+            _mark_remaining(database, digest_date, source.key, db.BLOCKED,
+                            "not attempted: the site refused access earlier in this run")
+            break
+
+    if statuses[db.BLOCKED]:
+        state, message = "blocked", "the site refused access; stopped for today"
+    elif statuses[db.LOGIN_REQUIRED]:
+        state, message = "login_required", "sign-in has expired, so some articles could not be read"
+    else:
+        state, message = "ok", None
+    database.set_source_health(source.key, state, message)
+    return message
+
+
+def _process_article(source: SourceConfig, article: db.Article, fetcher: Fetcher,
+                     database: db.Database, summariser: Summariser) -> str:
+    try:
+        page = fetcher.get_page(article.url)
+    except Exception as exc:
+        database.update_article(article.id, status=db.FAILED, error=f"page load failed: {exc}")
+        return db.FAILED
+
+    extraction = classify_page(
+        http_status=page.status,
+        html=page.body,
+        url=page.url,
+        min_words=source.min_words,
+        paywall_phrases=source.paywall_phrases,
+    )
+    fields: dict[str, Any] = {"status": extraction.status, "word_count": extraction.word_count,
+                              "body_text": extraction.text, "error": extraction.note}
+
+    if extraction.status in (db.FULL, db.PARTIAL) and extraction.text:
+        result = summariser.summarise_article(
+            publication=source.name,
+            title=article.title,
+            text=extraction.text,
+            is_preview=extraction.status == db.PARTIAL,
+        )
+        if result.summary:
+            fields.update(summary=result.summary.summary, theme=result.summary.theme,
+                          claim_type=result.summary.claim_type)
+        else:
+            fields["error"] = f"summary unavailable: {result.error}"
+    database.update_article(article.id, **fields)
+    return extraction.status
+
+
+def _mark_remaining(database: db.Database, digest_date: date, source_key: str,
+                    status: str, note: str) -> None:
+    for article in database.pending_articles(digest_date):
+        if article.source_key == source_key:
+            database.update_article(article.id, status=status, error=note)
+
+
+def _build_overview(settings: Settings, database: db.Database, summariser: Summariser,
+                    digest_date: date) -> None:
+    names = {s.key: s.name for s in settings.sources}
+    items = [
+        {"id": a.id, "publication": names.get(a.source_key, a.source_key),
+         "title": a.title, "summary": a.summary}
+        for a in database.articles_for_date(digest_date)
+        if a.summary
+    ]
+    stories = summariser.overview(items, settings.ai.top_stories)
+    database.save_overview(digest_date, {"top_stories": [s.model_dump() for s in stories]})

@@ -1,5 +1,7 @@
 # Daily Press Digest: revised project brief
 
+> **Superseded (4 November 2026).** Replaced by the simpler always-on server described in the [README](../README.md): publications are read directly with saved sign-ins, and results are published to a private web page. Kept for reference only.
+
 *Status: baseline requirement. Condensed faithfully from the brief supplied by the project owner on 4 November 2026; section numbers match the original. Supersedes the newsletter-only Power Automate design in [`../power-automate/`](../power-automate/), which is retained as background only. The design that responds to this brief is [`DESIGN.md`](DESIGN.md).*
 
 ---

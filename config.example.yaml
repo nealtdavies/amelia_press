@@ -1,0 +1,124 @@
+# Press Digest configuration.
+# Copy this file to config.yaml and edit it. config.yaml is not committed to Git.
+#
+# After editing, run:  pressdigest check-sources
+# It tests every publication below and lists any feeds the site advertises.
+#
+# IMPORTANT: none of the feed addresses or domains below could be tested from
+# the machine this was written on. check-sources is the test. Fix anything it
+# reports before relying on the digest.
+
+data_dir: data            # database, browser sign-ins, logs and secrets live here
+
+schedule:
+  run_time: "06:30"       # local time the daily run starts
+  timezone: Europe/London
+
+browser:
+  headless: true
+  delay_seconds: 8        # pause between page loads (minimum 2)
+  page_timeout_seconds: 45
+  # executable_path: /path/to/chromium   # only if not using Playwright's own browser
+
+ai:
+  model: claude-opus-5-5
+  effort: medium
+  top_stories: 5
+
+site:
+  host: 127.0.0.1         # keep on localhost; publish through Cloudflare Tunnel (see README)
+  port: 8080
+  secure_cookies: true    # set false only for testing over plain http://localhost
+  session_hours: 720      # stay signed in for 30 days
+  title: Press Digest
+
+# Each publication:
+#   key:        short id used in commands, lowercase (e.g. pressdigest login variety)
+#   mode:       full = read and summarise each article; headlines = list headlines only
+#   discovery:  auto = use the feed the site advertises on its homepage
+#               feed = use feed_url
+#               page = scan listing_url for links matching link_pattern
+#   allowed_domains: only links on these domains (and their subdomains) are opened
+#   paywall_phrases: text that appears on the page only when you are NOT signed in.
+#                    Fill these in after looking at a signed-out article page.
+#   min_words:  fewer words than this is treated as a preview, not the full article
+sources:
+  - key: broadcast
+    name: Broadcast
+    homepage: https://www.broadcastnow.co.uk/
+    discovery: auto
+    allowed_domains: [broadcastnow.co.uk]
+    paywall_phrases: []
+
+  - key: senal
+    name: Señal News
+    homepage: https://senalnews.com/
+    discovery: auto
+    allowed_domains: [senalnews.com]
+    paywall_phrases: []
+
+  - key: realscreen
+    name: Realscreen
+    homepage: https://realscreen.com/
+    discovery: auto
+    allowed_domains: [realscreen.com]
+    paywall_phrases: []
+
+  - key: c21
+    name: C21
+    homepage: https://www.c21media.net/
+    discovery: auto
+    allowed_domains: [c21media.net]
+    paywall_phrases: []
+
+  - key: televisual
+    name: Televisual
+    homepage: https://www.televisual.com/
+    discovery: auto
+    allowed_domains: [televisual.com]
+    paywall_phrases: []
+
+  - key: variety
+    name: Variety
+    homepage: https://variety.com/
+    discovery: feed
+    feed_url: https://variety.com/feed/          # listed by feed directories; not tested
+    allowed_domains: [variety.com]
+    paywall_phrases: []
+
+  - key: deadline
+    name: Deadline
+    homepage: https://deadline.com/
+    discovery: feed
+    feed_url: https://deadline.com/feed/         # listed by feed directories; not tested
+    allowed_domains: [deadline.com]
+    paywall_phrases: []
+
+  - key: thr
+    name: The Hollywood Reporter
+    homepage: https://www.hollywoodreporter.com/
+    discovery: auto
+    allowed_domains: [hollywoodreporter.com]
+    paywall_phrases: []
+
+  - key: ankler
+    name: The Ankler
+    homepage: https://theankler.com/
+    discovery: auto
+    allowed_domains: [theankler.com]
+    paywall_phrases: []
+
+  - key: puck
+    name: Puck
+    homepage: https://puck.news/
+    discovery: auto
+    allowed_domains: [puck.news]
+    paywall_phrases: []
+
+  - key: ft
+    name: Financial Times
+    mode: headlines                              # headlines and links only, as agreed
+    homepage: https://www.ft.com/
+    discovery: feed
+    feed_url: https://www.ft.com/rss/home        # cited by two independent sources; not tested
+    allowed_domains: [ft.com]

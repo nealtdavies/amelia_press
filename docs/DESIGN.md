@@ -1,5 +1,7 @@
 # Daily Press Digest: architecture and implementation design
 
+> **Superseded (4 November 2026).** Replaced by the simpler always-on server described in the [README](../README.md): publications are read directly with saved sign-ins, and results are published to a private web page. Kept for reference only.
+
 *Version 0.1, 4 November 2026. Responds to [`BRIEF.md`](BRIEF.md) §13 items 1 to 8. Nothing here has been built or tested.*
 
 ## How to read this document

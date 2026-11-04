@@ -1,0 +1,16 @@
+{% set a = card.article %}
+<article class="card{% if card.flags %} flagged{% endif %}{% if a.status in unread_statuses %} unread{% endif %}">
+  <h3><a href="{{ a.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a></h3>
+  {% if a.summary %}
+    <p>{{ a.summary }}</p>
+  {% elif a.feed_summary %}
+    <p class="muted">{{ a.feed_summary }} <span class="note">(from the publication's listing; article not read)</span></p>
+  {% endif %}
+  <p class="meta">
+    {% if show_publication %}<span class="pub">{{ card.publication }}</span>{% endif %}
+    {% if a.theme %}<span class="tag">{{ a.theme }}</span>{% endif %}
+    {% if a.claim_type and a.claim_type != "reported" %}<span class="tag warn">{{ a.claim_type | capitalize }}</span>{% endif %}
+    {% if a.status != "full" and a.status != "headline" %}<span class="tag status">{{ card.status_label }}</span>{% endif %}
+    {% for flag in card.flags %}<span class="tag flag">&#9873; {{ flag }}</span>{% endfor %}
+  </p>
+</article>

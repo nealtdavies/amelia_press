@@ -1,0 +1,11 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local runtime data: database, browser sessions, secrets. Never commit.
+data/
+.env
+config.yaml
