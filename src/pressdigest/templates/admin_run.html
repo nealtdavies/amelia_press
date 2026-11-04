@@ -1,0 +1,24 @@
+{% extends "admin_base.html" %}
+{% block admin_content %}
+<h2>Run</h2>
+<p class="muted">The daily run starts automatically at {{ run_time }} ({{ timezone }}).</p>
+<form method="post" action="/run"><button type="submit">Run now</button></form>
+
+<h2>Last run</h2>
+{% if last %}
+  <p>{{ last["status"] | replace("_", " ") | capitalize }} ({{ last["trigger"] }}), started {{ last["started_at"] | localtime }}{% if last["finished_at"] %}, finished {{ last["finished_at"] | localtime }}{% endif %}.</p>
+  {% if run_error %}<p class="alert">{{ run_error }}</p>{% endif %}
+  {% if counts %}
+  <table>
+    <thead><tr><th>Result</th><th>Stories</th></tr></thead>
+    <tbody>{% for name, n in counts.items() %}<tr><td>{{ name | replace("_", " ") | capitalize }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  {% if issues %}
+  <h2>Issues</h2>
+  <ul>{% for issue in issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+  {% endif %}
+{% else %}
+  <p class="muted">No runs yet.</p>
+{% endif %}
+{% endblock %}

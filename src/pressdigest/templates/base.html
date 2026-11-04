@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}{{ site_title }}{% endblock %}</title>
+  <link rel="icon" href="/static/logo.png">
   <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header class="site-header">
     <div class="wrap header-row">
-      <a class="brand" href="/">{{ site_title }}</a>
+      <span></span>
+      <a class="brand" href="/"><img src="/static/logo.png" alt="{{ site_title }}" class="logo" width="216" height="72"></a>
       {% block header_actions %}{% endblock %}
     </div>
   </header>

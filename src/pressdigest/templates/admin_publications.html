@@ -1,0 +1,37 @@
+{% extends "admin_base.html" %}
+{% block admin_content %}
+<h2>Publications</h2>
+<p class="muted"><strong>Sign in</strong> opens a real browser window on this computer, so the publication's own sign-in and any verification step work normally. Sign in, then close the window. The app never sees the password.</p>
+<div class="stack">
+{% for row in rows %}
+  {% set s = row.source %}
+  <article class="card">
+    <div class="row-head">
+      <div>
+        <h3>{{ s.name }}{% if not s.enabled %} <span class="tag">disabled</span>{% endif %}</h3>
+        <p class="meta"><span class="dot {{ row.tone }}"></span>{{ row.access }}
+          {% if s.mode != "headlines" %}&middot; reads full articles{% endif %}
+          &middot; {{ s.discovery }} discovery</p>
+        {% if row.health and row.health["message"] %}<p class="meta">Last run: {{ row.health["message"] }}</p>{% endif %}
+      </div>
+      <div class="actions">
+        {% if s.mode == "full" %}
+        <form method="post" action="/publications/{{ s.key }}/signin"><button type="submit">Sign in</button></form>
+        {% endif %}
+        <form method="post" action="/publications/{{ s.key }}/check"><button type="submit" class="secondary">Check feed</button></form>
+      </div>
+    </div>
+    {% if row.job %}
+      <div class="job {{ 'running' if row.job.state == 'running' else ('good' if row.job.ok else 'fail') }}">
+        {% if row.job.state == "running" %}
+          {% if row.job.kind == "signin" %}Sign-in window open. Close it when you have finished.{% else %}Checking&hellip;{% endif %}
+        {% else %}
+          <strong>{{ "OK" if row.job.ok else "Problem" }}:</strong> {{ row.job.summary }}
+          {% for line in row.job.details %}<div class="mono">{{ line }}</div>{% endfor %}
+        {% endif %}
+      </div>
+    {% endif %}
+  </article>
+{% endfor %}
+</div>
+{% endblock %}

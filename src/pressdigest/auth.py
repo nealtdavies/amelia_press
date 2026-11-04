@@ -18,6 +18,7 @@ from pathlib import Path
 
 _SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
 MIN_PASSWORD_LENGTH = 12
+API_KEY_FILE = "anthropic-api-key.txt"
 
 
 def _write_private(path: Path, content: str) -> None:
@@ -25,6 +26,14 @@ def _write_private(path: Path, content: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(content)
+
+
+def save_api_key(data_dir: Path, key: str) -> None:
+    _write_private(data_dir / API_KEY_FILE, key.strip())
+
+
+def has_api_key(data_dir: Path) -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY")) or (data_dir / API_KEY_FILE).exists()
 
 
 def hash_password(password: str) -> str:

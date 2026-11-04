@@ -31,7 +31,7 @@ pressdigest = "pressdigest.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pressdigest = ["templates/*.html", "static/*.css"]
+pressdigest = ["templates/*.html", "static/*.css", "static/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

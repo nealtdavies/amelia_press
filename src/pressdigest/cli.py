@@ -8,18 +8,19 @@ import logging
 import os
 import sys
 import threading
-from datetime import timedelta
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import auth, browser, db
 from .config import DEFAULT_CONFIG_PATH, Settings, load_settings
-from .discovery import DiscoveryError, advertised_feed, find_feed_links, parse_feed
+from .checks import check_source
 from .pipeline import RunAlreadyInProgress, run_digest
 
 log = logging.getLogger("pressdigest")
 
-API_KEY_FILE = "anthropic-api-key.txt"
+API_KEY_FILE = auth.API_KEY_FILE
 
 
 def _setup_logging(settings: Settings, verbose: bool) -> None:
@@ -57,8 +58,16 @@ def _summariser(settings: Settings):  # noqa: ANN202 - import kept local to spee
     return ClaudeSummariser(settings.ai)
 
 
-def _open_fetcher(settings: Settings):  # noqa: ANN202
-    return lambda: browser.fetcher(settings.profile_dir, settings.browser)
+def _open_fetcher(settings: Settings, lock: threading.Lock | None = None):  # noqa: ANN202
+    """Opens the shared browser profile. The lock stops the admin site opening a
+    sign-in window while a run is using the same profile (only one may at a time)."""
+    @contextmanager
+    def _open() -> Iterator[browser.BrowserFetcher]:
+        with lock if lock is not None else nullcontext():
+            with browser.fetcher(settings.profile_dir, settings.browser) as fetch:
+                yield fetch
+
+    return _open
 
 
 def _prepare_database(settings: Settings) -> db.Database:
@@ -92,7 +101,7 @@ def cmd_set_api_key(settings: Settings, _: argparse.Namespace) -> int:
     if not key:
         print("No key entered.", file=sys.stderr)
         return 1
-    auth._write_private(settings.data_dir / API_KEY_FILE, key)  # noqa: SLF001 - same package
+    auth.save_api_key(settings.data_dir, key)
     print("API key saved (readable only by this user account).")
     return 0
 
@@ -116,35 +125,11 @@ def cmd_check_sources(settings: Settings, _: argparse.Namespace) -> int:
     with browser.fetcher(settings.profile_dir, settings.browser) as fetch:
         for source in settings.sources:
             label = f"{source.name} [{source.key}]" + ("" if source.enabled else " (disabled)")
-            try:
-                if source.discovery in ("auto", "feed"):
-                    feed_url = (source.feed_url if source.discovery == "feed"
-                                else advertised_feed(source, fetch))
-                    print(f"      {source.name}: using feed {feed_url}")
-                    page = fetch.get_raw(feed_url)
-                    if page.status is None or page.status >= 400:
-                        raise DiscoveryError(f"HTTP {page.status}")
-                    items = parse_feed(page.body, source, max_age=timedelta(days=3650))
-                    print(f"OK    {label}: feed has {len(items)} usable item(s)")
-                    if items:
-                        print(f"      newest: {items[0].title}")
-                else:
-                    from .discovery import discover
-
-                    items = discover(source, fetch, max_age=timedelta(days=3650))
-                    print(f"OK    {label}: listing page gave {len(items)} article link(s)")
-            except Exception as exc:  # report and carry on with the next source
-                failures += 1
-                print(f"FAIL  {label}: {exc}")
-                try:
-                    home = fetch.get_page(source.homepage)
-                    feeds = find_feed_links(home.body, home.url)
-                    if feeds:
-                        print("      the site advertises these feeds:")
-                        for url in feeds:
-                            print(f"        {url}")
-                except Exception as home_exc:
-                    print(f"      could not open homepage either: {home_exc}")
+            result = check_source(source, fetch)
+            failures += not result.ok
+            print(f"{'OK   ' if result.ok else 'FAIL '} {label}: {result.summary}")
+            for line in result.details:
+                print(f"      {line}")
     return 1 if failures else 0
 
 
@@ -174,7 +159,8 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
         raise SystemExit("Set a site password first: pressdigest set-password")
     summariser = _summariser(settings)
     database = _prepare_database(settings)
-    open_fetcher = _open_fetcher(settings)
+    browser_lock = threading.Lock()
+    open_fetcher = _open_fetcher(settings, browser_lock)
 
     def scheduled_run() -> None:
         run_digest(settings, database, open_fetcher, summariser, trigger="scheduled")
@@ -192,6 +178,10 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
 
     scheduler = DailyScheduler(settings, database, scheduled_run)
     scheduler.start()
+    if settings.admin.enabled:
+        from .admin import start_admin
+
+        start_admin(settings, database, manual_run, browser_lock)
     app = create_app(settings, database, trigger_run=manual_run)
     try:
         uvicorn.run(app, host=settings.site.host, port=settings.site.port,

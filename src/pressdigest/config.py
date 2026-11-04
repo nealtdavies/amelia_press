@@ -122,12 +122,20 @@ class SiteConfig(BaseModel):
     title: str = "Press Digest"
 
 
+class AdminConfig(BaseModel):
+    """The operator's control page. Always bound to this machine only."""
+
+    enabled: bool = True
+    port: int = 8081
+
+
 class Settings(BaseModel):
     data_dir: Path = Path("data")
     schedule: ScheduleConfig = ScheduleConfig()
     browser: BrowserConfig = BrowserConfig()
     ai: AIConfig = AIConfig()
     site: SiteConfig = SiteConfig()
+    admin: AdminConfig = AdminConfig()
     sources: list[SourceConfig]
 
     @model_validator(mode="after")

@@ -1,0 +1,33 @@
+{% extends "admin_base.html" %}
+{% block admin_content %}
+<h2>Anthropic API key</h2>
+<p>{% if has_key %}<span class="dot ok"></span>A key is saved.{% else %}<span class="dot bad"></span>No key saved yet. Summaries cannot run without one.{% endif %}</p>
+<form method="post" action="/settings/api-key" class="stack-form">
+  <label for="key">{% if has_key %}Replace key{% else %}Paste key{% endif %}</label>
+  <input id="key" name="key" type="password" autocomplete="off" required>
+  <button type="submit">Save key</button>
+</form>
+
+<h2>Site password</h2>
+<p class="muted">What she types to open the private site. At least {{ min_password }} characters.</p>
+<p>{% if has_password %}<span class="dot ok"></span>A password is set.{% else %}<span class="dot bad"></span>No password set yet.{% endif %}</p>
+<form method="post" action="/settings/password" class="stack-form">
+  <label for="password">New password</label>
+  <input id="password" name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" required>
+  <label for="repeat">Repeat</label>
+  <input id="repeat" name="repeat" type="password" autocomplete="new-password" required>
+  <button type="submit">Change password</button>
+</form>
+
+<h2>Current configuration</h2>
+<p class="muted">Edit <code>config.yaml</code> and restart the server to change these.</p>
+<table>
+  <tbody>
+    <tr><th>Daily run</th><td>{{ settings.schedule.run_time.strftime("%H:%M") }} ({{ settings.schedule.timezone }})</td></tr>
+    <tr><th>Pause between pages</th><td>{{ settings.browser.delay_seconds }} seconds</td></tr>
+    <tr><th>AI model</th><td>{{ settings.ai.model }}</td></tr>
+    <tr><th>Private site</th><td>{{ settings.site.host }}:{{ settings.site.port }}</td></tr>
+    <tr><th>Data folder</th><td class="mono">{{ settings.data_dir }}</td></tr>
+  </tbody>
+</table>
+{% endblock %}
