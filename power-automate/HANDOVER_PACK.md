@@ -1,5 +1,7 @@
 # Handover Pack: building the Press Digest and moving it to your boss
 
+> **Superseded (4 November 2026).** This newsletter-only Power Automate design does not meet the full-article requirement. See [`../docs/BRIEF.md`](../docs/BRIEF.md) and [`../docs/DESIGN.md`](../docs/DESIGN.md). Kept as background only.
+
 Use this together with [`BUILD_GUIDE.md`](BUILD_GUIDE.md) (how to build the flow) and [`PROMPT.md`](PROMPT.md) (the AI prompt).
 
 **Honesty note.** Items marked *confirm* are details no Microsoft page I could read confirmed. Microsoft Learn was not reachable from the environment that prepared this pack, so exact menu names for "Send a copy" and solution import were not retrieved. On the day, follow the current Microsoft page linked in each section.

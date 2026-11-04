@@ -1,5 +1,7 @@
 # Daily Press Digest: Power Automate Build Guide
 
+> **Superseded (4 November 2026).** This newsletter-only Power Automate design does not meet the full-article requirement. See [`../docs/BRIEF.md`](../docs/BRIEF.md) and [`../docs/DESIGN.md`](../docs/DESIGN.md). Kept as background only.
+
 **Goal:** every morning, one email in your inbox that summarises all of the previous 24 hours of trade press (plus FT headlines), with a link to each original article.
 
 **How it works:** an Outlook rule files the press emails into one folder. A scheduled flow reads that folder, passes the emails to an AI Builder prompt, and emails you the result.

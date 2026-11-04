@@ -1,5 +1,7 @@
 # Press Digest: prompt text
 
+> **Superseded (4 November 2026).** This newsletter-only Power Automate design does not meet the full-article requirement. See [`../docs/BRIEF.md`](../docs/BRIEF.md) and [`../docs/DESIGN.md`](../docs/DESIGN.md). Kept as background only.
+
 Paste everything between the two lines into the AI Builder custom prompt. Insert the `emails` input variable where `{{emails}}` appears (use the "Add input" control in prompt builder rather than typing the braces).
 
 ---
