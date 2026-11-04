@@ -108,7 +108,7 @@ If you do not have the licence, stop here. You can still complete Steps 1 to 3 t
 
 ## Step 4. Turn the emails into one block of text
 
-1. Add **Initialize variable**: name `allEmails`, type **String**, value empty. Place it **before** the Apply to each.
+1. Add **Initialize variable**: name `allEmails`, type **String**, value empty. Place it **directly after the Recurrence trigger**, at the top level of the flow, not inside the condition from Step 8 or any loop. (Power Automate variables are normally initialised at the top level; confirm in your editor if it refuses to place it elsewhere.)
 2. Add **Apply to each** over the **Filter array** `Body` output.
 3. Inside the loop add **Append to string variable**: name `allEmails`, value:
 
@@ -166,8 +166,9 @@ If you do not have the licence, stop here. You can still complete Steps 1 to 3 t
 ## Step 8. Handle a quiet or failed day
 
 1. After **Filter array**, add a **Condition**: `length(body('Filter_array'))` is equal to `0`.
-2. In the **Yes** branch, send yourself "No press emails received in the last 24 hours" and end the flow. This stops you wondering if the flow broke.
-3. For failures, add a **Send an email (V2)** step with **Configure run after** set to **has failed**, pointing at the prompt step.
+2. In the **Yes** branch, send yourself "No press emails received in the last 24 hours". This stops you wondering if the flow broke.
+3. Put Steps 4, 6 and 7 (the loop, the prompt and the digest email) in the **No** branch.
+4. For failures, add a **Send an email (V2)** step with **Configure run after** set to **has failed**, pointing at the prompt step.
 
 ---
 
