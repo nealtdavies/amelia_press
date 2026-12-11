@@ -18,7 +18,8 @@ from pathlib import Path
 
 _SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
 MIN_PASSWORD_LENGTH = 12
-API_KEY_FILE = "anthropic-api-key.txt"
+API_KEY_FILE = "openai-api-key.txt"
+CLOUDFLARE_TOKEN_FILE = "cloudflare-token.txt"
 
 
 def _write_private(path: Path, content: str) -> None:
@@ -32,8 +33,25 @@ def save_api_key(data_dir: Path, key: str) -> None:
     _write_private(data_dir / API_KEY_FILE, key.strip())
 
 
+def clean_token(raw: str) -> str:
+    """Cloudflare tokens are letters, digits, '-' and '_' only. Drop anything else a paste can add
+    (BOM, line breaks, spaces, quotes): one stray character makes Node reject the whole header."""
+    return "".join(c for c in raw if c.isascii() and (c.isalnum() or c in "-_"))
+
+
+def save_cloudflare_token(data_dir: Path, token: str) -> None:
+    _write_private(data_dir / CLOUDFLARE_TOKEN_FILE, clean_token(token))
+
+
+def load_cloudflare_token(data_dir: Path) -> str | None:
+    path = data_dir / CLOUDFLARE_TOKEN_FILE
+    if not path.exists():
+        return None
+    return clean_token(path.read_text(encoding="utf-8-sig")) or None
+
+
 def has_api_key(data_dir: Path) -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY")) or (data_dir / API_KEY_FILE).exists()
+    return bool(os.environ.get("OPENAI_API_KEY")) or (data_dir / API_KEY_FILE).exists()
 
 
 def hash_password(password: str) -> str:

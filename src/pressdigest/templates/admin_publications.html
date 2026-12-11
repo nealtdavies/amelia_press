@@ -15,7 +15,7 @@
         {% if row.health and row.health["message"] %}<p class="meta">Last run: {{ row.health["message"] }}</p>{% endif %}
       </div>
       <div class="actions">
-        {% if s.mode == "full" %}
+        {% if s.mode == "full" and s.needs_login %}
         <form method="post" action="/publications/{{ s.key }}/signin"><button type="submit">Sign in</button></form>
         {% endif %}
         <form method="post" action="/publications/{{ s.key }}/check"><button type="submit" class="secondary">Check feed</button></form>

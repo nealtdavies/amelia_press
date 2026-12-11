@@ -1,11 +1,12 @@
 {% set a = card.article %}
 <article class="card{% if card.flags %} flagged{% endif %}{% if a.status in unread_statuses %} unread{% endif %}">
-  <h3><a href="{{ a.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ a.title }}</a></h3>
+  <h3><a href="{{ a.url | safe_url }}" rel="noopener noreferrer">{{ a.title }}</a></h3>
   {% if a.summary %}
     <p>{{ a.summary }}</p>
   {% elif a.feed_summary %}
     <p class="muted">{{ a.feed_summary }} <span class="note">(from the publication's listing; article not read)</span></p>
   {% endif %}
+  <p class="readlink"><a href="{{ a.url | safe_url }}" rel="noopener noreferrer">Read the full article{% if card.publication %} on {{ card.publication }}{% endif %} &rarr;</a></p>
   <p class="meta">
     {% if show_publication %}<span class="pub">{{ card.publication }}</span>{% endif %}
     {% if a.theme %}<span class="tag">{{ a.theme }}</span>{% endif %}

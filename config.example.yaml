@@ -12,6 +12,9 @@ data_dir: data            # database, browser sign-ins, logs and secrets live he
 
 schedule:
   run_time: "06:30"       # local time the daily run starts
+  refresh_hours: 3        # then look for new stories this often (0 = off)
+  refresh_until: "20:00"  # ...until this time
+  retry_minutes: 15       # wait this long before retrying a failed run or upload
   timezone: Europe/London
 
 browser:
@@ -21,8 +24,7 @@ browser:
   # executable_path: /path/to/chromium   # only if not using Playwright's own browser
 
 ai:
-  model: claude-opus-5-5
-  effort: medium
+  model: gpt-4.1-mini        # cheapest sensible choice; gpt-4.1-nano is cheaper still
   top_stories: 5
 
 site:
@@ -31,22 +33,9 @@ site:
   secure_cookies: true    # set false only for testing over plain http://localhost
   session_hours: 720      # stay signed in for 30 days
   title: Press Digest
-
-# Email alerts from the hourly watchdog (see README, "Keep it running").
-# Leave enabled: false until the email account is ready, then run
-#   pressdigest set-smtp-password
-#   pressdigest watchdog --test-email
-alerts:
-  enabled: false
-  smtp_host: ""            # e.g. your email provider's SMTP server
-  smtp_port: 587
-  security: starttls       # starttls (usually port 587) or ssl (usually port 465)
-  username: ""             # the sending account's sign-in, if it needs one
-  from_address: ""
-  to: []                   # e.g. [you@example.com]
-  late_hours: 3            # alert if today's digest is not done 3 h after run_time
-  heartbeat_minutes: 15    # alert if the scheduler stops checking in
-  remind_hours: 24         # repeat an unresolved alert once a day
+  # Cloudflare Pages project name. When set, every run also uploads the site (see README).
+  # publish_project: press-digest
+  # publish_skip_tls_check: true   # only if a filter such as Cisco Umbrella breaks uploads
 
 # Each publication:
 #   key:        short id used in commands, lowercase (e.g. pressdigest login variety)
@@ -107,6 +96,7 @@ sources:
     homepage: https://deadline.com/
     discovery: feed
     feed_url: https://deadline.com/feed/         # listed by feed directories; not tested
+    needs_login: false     # free site: hides the Sign in button
     allowed_domains: [deadline.com]
     paywall_phrases: []
 
@@ -138,3 +128,8 @@ sources:
     discovery: feed
     feed_url: https://www.ft.com/rss/home        # cited by two independent sources; not tested
     allowed_domains: [ft.com]
+
+# Phone alerts (free, through the ntfy app) when a publication signs out or the daily run keeps
+# failing. Pick a long random topic name: anyone who knows it can read the alerts.
+# notify:
+#   ntfy_topic: pressdigest-some-long-random-text

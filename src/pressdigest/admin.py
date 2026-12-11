@@ -21,16 +21,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import (
-    HTMLResponse,
-    PlainTextResponse,
-    RedirectResponse,
-    Response,
-)
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, browser, db
+from . import alerts, auth, browser, db
 from .checks import check_source
 from .config import Settings
 from .web import PACKAGE_DIR, SECURITY_HEADERS, format_time
@@ -125,8 +120,14 @@ def create_admin_app(settings: Settings, database: db.Database,
         # ... and forms or scripts on other websites posting to this page.
         if request.method not in ("GET", "HEAD"):
             origin = request.headers.get("origin")
-            if request.headers.get("sec-fetch-site") == "cross-site" or (
-                    origin and urlsplit(origin).netloc not in allowed_hosts):
+            site = request.headers.get("sec-fetch-site")
+            if site is not None:
+                # The browser says where the request came from; "null" origins are
+                # normal for forms on pages sent with Referrer-Policy: no-referrer.
+                blocked = site not in ("same-origin", "none")
+            else:
+                blocked = origin is not None and urlsplit(origin).netloc not in allowed_hosts
+            if blocked:
                 return PlainTextResponse("Forbidden", status_code=403)
         response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
@@ -164,6 +165,8 @@ def create_admin_app(settings: Settings, database: db.Database,
             h = health.get(s.key)
             if s.mode == "headlines":
                 access, tone = "No sign-in needed (headlines only)", "ok"
+            elif not s.needs_login:
+                access, tone = "Free · connected (no sign-in needed)", "ok"
             elif h is not None and h["state"] == "login_required":
                 access, tone = "Sign-in has expired", "bad"
             elif s.key in signins:
@@ -179,7 +182,7 @@ def create_admin_app(settings: Settings, database: db.Database,
     @app.post("/publications/{key}/signin")
     def signin(key: str) -> Response:
         source = _source(key)
-        if source.mode != "full":
+        if source.mode != "full" or not source.needs_login:
             return _redirect("/publications", error="no-signin-needed")
 
         def work() -> dict[str, Any]:
@@ -232,6 +235,7 @@ def create_admin_app(settings: Settings, database: db.Database,
     def settings_page(request: Request) -> Response:
         return _render(request, "admin_settings.html", "settings", {
             "has_key": auth.has_api_key(settings.data_dir),
+            "alerts_on": alerts.is_configured(settings),
             "has_password": auth.load_password_hash(settings.data_dir) is not None,
             "min_password": auth.MIN_PASSWORD_LENGTH,
             "settings": settings,
@@ -254,6 +258,13 @@ def create_admin_app(settings: Settings, database: db.Database,
         except ValueError:
             return _redirect("/settings", error="password-short")
         return _redirect("/settings", notice="password-saved")
+
+    @app.post("/settings/test-alert")
+    def test_alert() -> Response:
+        if not alerts.is_configured(settings):
+            return _redirect("/settings", error="alerts-off")
+        sent = alerts.send(settings, "Press Digest test", "Alerts are working.")
+        return _redirect("/settings", notice="alert-sent" if sent else "alert-failed")
 
     @app.get("/logs", response_class=HTMLResponse)
     def logs(request: Request) -> Response:

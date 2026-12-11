@@ -3,25 +3,33 @@
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block content %}
 <p class="admin-banner">Control page &middot; only visible on this computer</p>
-<nav class="tabs" aria-label="Control sections">
+{% set section_links %}
   <a href="/publications" {% if section == "publications" %}aria-current="page"{% endif %}>Publications</a>
   <a href="/run" {% if section == "run" %}aria-current="page"{% endif %}>Run</a>
   <a href="/settings" {% if section == "settings" %}aria-current="page"{% endif %}>Settings</a>
   <a href="/logs" {% if section == "logs" %}aria-current="page"{% endif %}>Logs</a>
-</nav>
+{% endset %}
+<nav class="tabs" aria-label="Control sections">{{ section_links }}</nav>
+<details class="menu">
+  <summary>Menu <span class="menu-current">&middot; {{ section | capitalize }}</span></summary>
+  <nav class="menu-list" aria-label="Control sections">{{ section_links }}</nav>
+</details>
 {% set messages = {
   "signin-opening": "A browser window is opening on this computer. Sign in there, then close the window.",
   "checking": "Checking. This page refreshes by itself.",
   "busy": "That publication is already being worked on, or the browser is in use.",
   "run-started": "A run has started. This page refreshes by itself.",
-  "key-saved": "API key saved. Restart the server for it to take effect.",
+  "key-saved": "API key saved. It is used from the next run.",
   "password-saved": "Site password changed.",
+  "alert-sent": "Test alert sent. Check your phone.",
 } %}
 {% set problems = {
   "no-signin-needed": "That publication is headlines only, so it needs no sign-in.",
   "empty-key": "Paste the API key first.",
   "password-mismatch": "The two passwords did not match.",
   "password-short": "The password is too short.",
+  "alerts-off": "Alerts are not set up yet (notify.ntfy_topic in config.yaml).",
+  "alert-failed": "The alert could not be sent. Check the Logs tab.",
 } %}
 {% if notice in messages %}<p class="notice">{{ messages[notice] }}</p>{% endif %}
 {% if error in problems %}<p class="alert" role="alert">{{ problems[error] }}</p>{% endif %}

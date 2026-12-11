@@ -1,7 +1,7 @@
 """Configuration loading and validation.
 
 Settings live in a YAML file (default ``config.yaml``). Secrets never go in
-that file: the Anthropic API key is read from the environment, and the site
+that file: the OpenAI API key is read from the environment, and the site
 password hash and session secret are stored under the data directory.
 """
 
@@ -50,6 +50,8 @@ class SourceConfig(BaseModel):
     link_pattern: str | None = None
     homepage: str
     login_url: str | None = None
+    # False for a free publication: no sign-in is needed, so the control page hides the button.
+    needs_login: bool = True
     # Article links outside these domains are ignored (protects against
     # following arbitrary links). Subdomains are included automatically.
     allowed_domains: list[str]
@@ -82,6 +84,12 @@ class SourceConfig(BaseModel):
 class ScheduleConfig(BaseModel):
     run_time: time = time(6, 30)
     timezone: str = "Europe/London"
+    # After the first run, look for new stories again this often (0 turns this off) ...
+    refresh_hours: float = Field(default=3.0, ge=0)
+    # ... but not after this time of day.
+    refresh_until: time = time(20, 0)
+    # After a failed run or upload, wait this long before trying again.
+    retry_minutes: int = Field(default=15, ge=1)
 
     @field_validator("timezone")
     @classmethod
@@ -107,9 +115,9 @@ class BrowserConfig(BaseModel):
 
 
 class AIConfig(BaseModel):
-    model: str = "claude-opus-5-5"
-    effort: Literal["low", "medium", "high"] = "medium"
-    max_input_chars: int = 60_000
+    model: str = "gpt-4.1-mini"
+    # Only the opening of an article is sent: the news is in the first paragraphs.
+    max_input_chars: int = 6_000
     top_stories: int = Field(default=5, ge=1, le=10)
 
 
@@ -120,6 +128,27 @@ class SiteConfig(BaseModel):
     secure_cookies: bool = True
     session_hours: int = Field(default=720, ge=1)
     title: str = "Press Digest"
+    # Name of the Cloudflare Pages project. When set, each run also uploads the site.
+    publish_project: str | None = None
+    # Set when a network security filter (such as Cisco Umbrella) re-signs HTTPS traffic with a
+    # certificate this computer does not trust. Applies to the upload step only.
+    publish_skip_tls_check: bool = False
+    # Cloudflare account that owns the Pages project. With a saved API token (set-cloudflare-token)
+    # the upload needs no interactive wrangler login, so it works the same on any machine.
+    publish_account_id: str | None = None
+    # Cloudflare only lets Access protect preview addresses, so the site goes out as a
+    # non-production branch: https://<branch>.<project>.pages.dev
+    publish_branch: str = "digest"
+    production_branch: str = "main"
+
+
+class NotifyConfig(BaseModel):
+    """Phone alerts through ntfy. Leave ntfy_topic empty to switch them off."""
+
+    ntfy_topic: str | None = None
+    ntfy_server: str = "https://ntfy.sh"
+    # Where the alert's button goes. The control page only opens on the server PC itself.
+    control_url: str = "http://localhost:8081/publications"
 
 
 class AdminConfig(BaseModel):
@@ -129,31 +158,6 @@ class AdminConfig(BaseModel):
     port: int = 8081
 
 
-class AlertsConfig(BaseModel):
-    """Email alerts sent by ``pressdigest watchdog`` (run hourly, separate from the server)."""
-
-    enabled: bool = False
-    smtp_host: str = ""
-    smtp_port: int = 587
-    # "starttls" (usually port 587) or "ssl" (usually port 465).
-    security: Literal["starttls", "ssl"] = "starttls"
-    username: str = ""
-    from_address: str = ""
-    to: list[str] = Field(default_factory=list)
-    # Alert when today's digest has not finished this many hours after run time.
-    late_hours: float = Field(default=3.0, gt=0)
-    # Alert when the scheduler has not checked in for this many minutes.
-    heartbeat_minutes: int = Field(default=15, ge=5)
-    # Repeat an unresolved alert after this many hours.
-    remind_hours: float = Field(default=24.0, gt=0)
-
-    @model_validator(mode="after")
-    def _complete_when_enabled(self) -> AlertsConfig:
-        if self.enabled and not (self.smtp_host and self.from_address and self.to):
-            raise ValueError("alerts.enabled needs smtp_host, from_address and to")
-        return self
-
-
 class Settings(BaseModel):
     data_dir: Path = Path("data")
     schedule: ScheduleConfig = ScheduleConfig()
@@ -161,7 +165,7 @@ class Settings(BaseModel):
     ai: AIConfig = AIConfig()
     site: SiteConfig = SiteConfig()
     admin: AdminConfig = AdminConfig()
-    alerts: AlertsConfig = AlertsConfig()
+    notify: NotifyConfig = NotifyConfig()
     sources: list[SourceConfig]
 
     @model_validator(mode="after")

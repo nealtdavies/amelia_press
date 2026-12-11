@@ -1,6 +1,6 @@
 {% extends "admin_base.html" %}
 {% block admin_content %}
-<h2>Anthropic API key</h2>
+<h2>OpenAI API key</h2>
 <p>{% if has_key %}<span class="dot ok"></span>A key is saved.{% else %}<span class="dot bad"></span>No key saved yet. Summaries cannot run without one.{% endif %}</p>
 <form method="post" action="/settings/api-key" class="stack-form">
   <label for="key">{% if has_key %}Replace key{% else %}Paste key{% endif %}</label>
@@ -18,6 +18,11 @@
   <input id="repeat" name="repeat" type="password" autocomplete="new-password" required>
   <button type="submit">Change password</button>
 </form>
+
+<h2>Phone alerts</h2>
+{% if alerts_on %}<p><span class="dot ok"></span>On. A message arrives when a publication signs out or the daily run keeps failing.</p>
+<form method="post" action="/settings/test-alert" class="stack-form"><button type="submit">Send a test alert</button></form>
+{% else %}<p><span class="dot warn"></span>Off. Set <code>notify.ntfy_topic</code> in <code>config.yaml</code>.</p>{% endif %}
 
 <h2>Current configuration</h2>
 <p class="muted">Edit <code>config.yaml</code> and restart the server to change these.</p>

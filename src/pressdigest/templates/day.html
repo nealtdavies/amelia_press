@@ -2,44 +2,41 @@
 {% block title %}{{ view.day.strftime("%A") }} {{ view.day.day }} {{ view.day.strftime("%B %Y") }} · {{ site_title }}{% endblock %}
 
 {% block header_actions %}
-<form method="post" action="/logout" class="inline">
+{% if not static_site %}<form method="post" action="/logout" class="inline">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <button type="submit" class="link-button">Sign out</button>
-</form>
+</form>{% endif %}
 {% endblock %}
 
 {% block content %}
 <nav class="day-nav" aria-label="Choose day">
-  {% if older %}<a href="/day/{{ older.isoformat() }}?tab={{ tab }}">&larr; {{ older.strftime("%a") }} {{ older.day }} {{ older.strftime("%b") }}</a>{% else %}<span></span>{% endif %}
+  {% if older %}<a href="{{ day_href(older, tab) }}">&larr; {{ older.strftime("%a") }} {{ older.day }} {{ older.strftime("%b") }}</a>{% else %}<span></span>{% endif %}
   <h1>{{ view.day.strftime("%A") }} {{ view.day.day }} {{ view.day.strftime("%B %Y") }}</h1>
-  {% if newer %}<a href="/day/{{ newer.isoformat() }}?tab={{ tab }}">{{ newer.strftime("%a") }} {{ newer.day }} {{ newer.strftime("%b") }} &rarr;</a>{% else %}<span></span>{% endif %}
+  {% if newer %}<a href="{{ day_href(newer, tab) }}">{{ newer.strftime("%a") }} {{ newer.day }} {{ newer.strftime("%b") }} &rarr;</a>{% else %}<span></span>{% endif %}
 </nav>
 
-<div class="freshness" id="freshness" data-day="{{ view.day.isoformat() }}" data-latest="{{ latest.isoformat() }}" data-version="{{ version }}" data-tab="{{ tab }}">
-  {% if view.day < latest %}
-  <a class="latest-button" href="/?tab={{ tab }}">Go to latest: {{ latest.strftime("%a") }} {{ latest.day }} {{ latest.strftime("%b") }}</a>
-  {% endif %}
-  <span class="muted">{% if last_updated %}Last updated {{ last_updated | localtime }}{% else %}Not updated yet{% endif %}</span>
-  <p class="notice newer-notice" id="newer-notice" role="status" hidden>Newer stories are available. <a href="/?tab={{ tab }}">Show them</a></p>
-</div>
+<p class="updated">Updated {{ updated_at | localtime }}
+  <button type="button" class="link-button refresh" aria-label="Refresh">&#8635; Refresh</button></p>
 
-{% if attention %}
-<div class="alert" role="status">
-  {% for s in attention %}<p><strong>{{ s.name }}:</strong> {{ health[s.key]["message"] }}</p>{% endfor %}
-</div>
-{% endif %}
 {% if notice == "run-started" %}<p class="notice">A run has started. Refresh in a few minutes.</p>{% endif %}
 {% if notice == "invalid-term" %}<p class="alert">That entry was empty or too long.</p>{% endif %}
 
-<nav class="tabs" aria-label="Sections">
-  <a href="?tab=top" {% if tab == "top" %}aria-current="page"{% endif %}>Top stories</a>
+{% set section_links %}
+  <a href="{{ tab_href('top') }}" {% if tab == "top" %}aria-current="page"{% endif %}>Top stories</a>
   {% for s in sources %}
     {% set n = view.cards_by_source.get(s.key, []) | length %}
-    <a href="?tab={{ s.key }}" {% if tab == s.key %}aria-current="page"{% endif %}>{{ s.name }} <span class="count">{{ n }}</span></a>
+    <a href="{{ tab_href(s.key) }}" {% if tab == s.key %}aria-current="page"{% endif %}>{{ s.name }} <span class="count">{{ n }}</span>{% if s.key in health and health[s.key]["state"] != "ok" %} <span class="dot" aria-hidden="true"></span><span class="issue">{{ "login req" if health[s.key]["state"] == "login_required" else "problem" }}</span>{% endif %}</a>
   {% endfor %}
-  <a href="?tab=watchlist" {% if tab == "watchlist" %}aria-current="page"{% endif %}>Watchlist <span class="count{% if view.flagged %} hot{% endif %}">{{ view.flagged | length }}</span></a>
-  <a href="?tab=status" {% if tab == "status" %}aria-current="page"{% endif %}>Status</a>
-</nav>
+  <a href="{{ tab_href('watchlist') }}" {% if tab == "watchlist" %}aria-current="page"{% endif %}>Watchlist <span class="count{% if view.flagged %} hot{% endif %}">{{ view.flagged | length }}</span></a>
+  <a href="{{ tab_href('status') }}" {% if tab == "status" %}aria-current="page"{% endif %}>Status</a>
+{% endset %}
+{% set current_name = "Top stories" if tab == "top" else "Watchlist" if tab == "watchlist" else "Status" if tab == "status" else (sources | selectattr("key", "equalto", tab) | map(attribute="name") | first | default(tab)) %}
+{# Wide screens: a row of tabs. Phones: a Menu button that opens a tidy list. #}
+<nav class="tabs" aria-label="Sections">{{ section_links }}</nav>
+<details class="menu">
+  <summary>Menu <span class="menu-current">&middot; {{ current_name }}</span></summary>
+  <nav class="menu-list" aria-label="Sections">{{ section_links }}</nav>
+</details>
 
 <section class="panel">
 {% if tab == "top" %}
@@ -50,7 +47,7 @@
       <p>{{ story.summary }}</p>
       <p class="meta">Covered by:
         <span>{% for m in story.members -%}
-          <a href="{{ m.article.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ m.publication }}</a>{% if not loop.last %}, {% endif %}
+          <a href="{{ m.article.url | safe_url }}" rel="noopener noreferrer">{{ m.publication }}</a>{% if not loop.last %}, {% endif %}
         {%- endfor %}</span>
         {% for flag in story.flags %}<span class="tag flag">&#9873; {{ flag }}</span>{% endfor %}
       </p>
@@ -69,6 +66,7 @@
   {% endif %}
 
   <h2>Names and keywords</h2>
+  {% if not static_site %}
   <form method="post" action="/watchlist/add" class="add-term">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="day" value="{{ view.day.isoformat() }}">
@@ -76,15 +74,16 @@
     <input id="term" name="term" maxlength="80" placeholder="e.g. a person, company or show" required>
     <button type="submit">Add</button>
   </form>
+  {% endif %}
   {% if terms %}
   <ul class="terms">
     {% for t in terms %}
     <li>{{ t["term"] }}
-      <form method="post" action="/watchlist/{{ t['id'] }}/delete" class="inline">
+      {% if not static_site %}<form method="post" action="/watchlist/{{ t['id'] }}/delete" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="day" value="{{ view.day.isoformat() }}">
         <button type="submit" class="link-button" aria-label="Remove {{ t['term'] }}">Remove</button>
-      </form>
+      </form>{% endif %}
     </li>
     {% endfor %}
   </ul>

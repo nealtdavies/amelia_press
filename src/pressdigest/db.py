@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS articles (
@@ -32,8 +33,7 @@ CREATE TABLE IF NOT EXISTS articles (
     summary         TEXT,
     theme           TEXT,
     claim_type      TEXT,
-    error           TEXT,
-    attempts        INTEGER NOT NULL DEFAULT 0
+    error           TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_articles_date ON articles (digest_date, source_key);
 
@@ -78,9 +78,18 @@ PENDING = "pending"                # discovered, not yet processed
 
 UNREAD_STATUSES = (LOGIN_REQUIRED, BLOCKED, FAILED)
 
-# A page that failed to load (site down, timeout) is tried this many times in
-# total. Sign-in walls and refusals are never retried automatically.
-MAX_ATTEMPTS = 3
+
+_TRACKING = ("utm_", "fbclid", "gclid", "mc_", "cmp", "ref", "source", "ito")
+
+
+def url_key(url: str) -> str:
+    """A link reduced to what identifies the article, for spotting repeats."""
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    query = sorted((k, v) for k, v in parse_qsl(parts.query)
+                   if not k.lower().startswith(_TRACKING))
+    path = parts.path.rstrip("/")
+    return f"{host}{path}?{urlencode(query)}" if query else f"{host}{path}"
 
 
 def utcnow() -> str:
@@ -103,7 +112,6 @@ class Article:
     claim_type: str | None
     error: str | None
     body_text: str | None = None
-    attempts: int = 0
 
 
 class Database:
@@ -117,14 +125,6 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
-        self._migrate()
-
-    def _migrate(self) -> None:
-        """Bring databases created by earlier versions up to the current schema."""
-        with self._tx() as conn:
-            columns = {row["name"] for row in conn.execute("PRAGMA table_info(articles)")}
-            if "attempts" not in columns:
-                conn.execute("ALTER TABLE articles ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
 
     def close(self) -> None:
         with self._lock:
@@ -143,15 +143,17 @@ class Database:
     # Articles -----------------------------------------------------------------
 
     def known_urls(self, urls: list[str]) -> set[str]:
+        """Which of these URLs were already collected on any earlier day (or earlier today).
+
+        Matching ignores tracking parameters, http/https, "www." and trailing slashes,
+        so the same article under a slightly different link is not shown twice.
+        """
         if not urls:
             return set()
         with self._lock:
-            placeholders = ",".join("?" * len(urls))
-            rows = self._conn.execute(
-                # Only "?" placeholders are interpolated; values are bound parameters.
-                f"SELECT url FROM articles WHERE url IN ({placeholders})", urls  # noqa: S608
-            ).fetchall()
-        return {row["url"] for row in rows}
+            rows = self._conn.execute("SELECT url FROM articles").fetchall()
+        stored = {url_key(row["url"]) for row in rows}
+        return {u for u in urls if url_key(u) in stored}
 
     def add_article(
         self,
@@ -178,7 +180,7 @@ class Database:
 
     def update_article(self, article_id: int, **fields: Any) -> None:
         allowed = {"status", "word_count", "body_text", "summary", "theme",
-                   "claim_type", "error", "title", "attempts"}
+                   "claim_type", "error", "title"}
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"cannot update fields: {sorted(unknown)}")
@@ -252,53 +254,6 @@ class Database:
             )
             return cur.rowcount
 
-    def requeue_failed(self, digest_date: date) -> int:
-        """Put the day's failed page loads back in the queue, up to MAX_ATTEMPTS."""
-        with self._tx() as conn:
-            cur = conn.execute(
-                "UPDATE articles SET status = ? WHERE digest_date = ? AND status = ? "
-                "AND attempts < ?",
-                (PENDING, digest_date.isoformat(), FAILED, MAX_ATTEMPTS),
-            )
-            return cur.rowcount
-
-    def articles_missing_summary(self, digest_date: date) -> list[Article]:
-        """Articles whose text was read but the AI could not summarise (e.g. an outage)."""
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM articles WHERE digest_date = ? AND status IN (?, ?) "
-                "AND body_text IS NOT NULL AND summary IS NULL ORDER BY id",
-                (digest_date.isoformat(), FULL, PARTIAL),
-            ).fetchall()
-        return [_row_to_article(row, True) for row in rows]
-
-    def outstanding_work(self, digest_date: date) -> dict[str, int]:
-        """What a later retry could still fix for the day. All zero means nothing to do."""
-        day = digest_date.isoformat()
-        with self._lock:
-            missing = self._conn.execute(
-                "SELECT COUNT(*) FROM articles WHERE digest_date = ? AND status IN (?, ?) "
-                "AND body_text IS NOT NULL AND summary IS NULL",
-                (day, FULL, PARTIAL),
-            ).fetchone()[0]
-            failed = self._conn.execute(
-                "SELECT COUNT(*) FROM articles WHERE digest_date = ? AND status = ? "
-                "AND attempts < ?",
-                (day, FAILED, MAX_ATTEMPTS),
-            ).fetchone()[0]
-            summarised = self._conn.execute(
-                "SELECT COUNT(*) FROM articles WHERE digest_date = ? AND summary IS NOT NULL",
-                (day,),
-            ).fetchone()[0]
-            has_overview = self._conn.execute(
-                "SELECT 1 FROM overviews WHERE digest_date = ?", (day,)
-            ).fetchone() is not None
-        return {
-            "missing_summaries": missing,
-            "failed_pages": failed,
-            "missing_overview": int(summarised > 0 and not has_overview),
-        }
-
     def has_completed_run(self, digest_date: date) -> bool:
         with self._lock:
             row = self._conn.execute(
@@ -308,15 +263,18 @@ class Database:
             ).fetchone()
         return row is not None
 
-    def last_completed_at(self) -> str | None:
-        """Finish time of the newest run that produced content, or None."""
+    def last_completed_at(self, digest_date: date) -> datetime | None:
+        """When the most recent finished run (any trigger) for this day ended, or None."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT finished_at FROM runs "
-                "WHERE status IN ('completed', 'completed_with_issues') "
-                "ORDER BY id DESC LIMIT 1"
+                "SELECT MAX(finished_at) AS t FROM runs WHERE digest_date = ? "
+                "AND status IN ('completed', 'completed_with_issues')",
+                (digest_date.isoformat(),),
             ).fetchone()
-        return row["finished_at"] if row else None
+        if row is None or row["t"] is None:
+            return None
+        parsed = datetime.fromisoformat(row["t"])
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
     def last_run(self) -> sqlite3.Row | None:
         with self._lock:
@@ -398,5 +356,4 @@ def _row_to_article(row: sqlite3.Row, with_body: bool) -> Article:
         claim_type=row["claim_type"],
         error=row["error"],
         body_text=row["body_text"] if with_body else None,
-        attempts=row["attempts"],
     )

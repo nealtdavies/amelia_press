@@ -2,12 +2,16 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111111">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="apple-touch-icon" href="{{ icon_url or '/static/apple-touch-icon.png' }}">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}{{ site_title }}{% endblock %}</title>
-  <link rel="icon" href="/static/logo.png">
+  <link rel="icon" href="{{ icon_url or '/static/apple-touch-icon.png' }}">
   <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/refresh.js" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -21,5 +25,6 @@
   <main class="wrap">
     {% block content %}{% endblock %}
   </main>
+  <script src="/static/pull-to-refresh.js" defer></script>
 </body>
 </html>

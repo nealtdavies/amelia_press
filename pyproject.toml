@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Daily trade-press digest: reads subscribed publications, summarises each story, publishes a private web page."
 requires-python = ">=3.11"
 dependencies = [
-    "anthropic>=2.4,<3",
+    "openai>=1.60",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "jinja2>=3.1",
@@ -19,6 +19,7 @@ dependencies = [
     "playwright>=1.48",
     "pydantic>=2.7",
     "pyyaml>=6.0",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]

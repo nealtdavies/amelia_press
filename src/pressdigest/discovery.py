@@ -85,22 +85,38 @@ def parse_feed(body: str, source: SourceConfig, *, max_age: timedelta,
     return found
 
 
+_DATE_ONLY_RE = re.compile(r"^[\d\s./\-:,]+$|^\w{3,9}\s+\d{1,2}(,\s*\d{4})?$")
+
+
+def looks_like_date(text: str) -> bool:
+    """True for link text that is only a date or number (e.g. '05.11.26'), not a headline."""
+    return bool(_DATE_ONLY_RE.match(text.strip()))
+
+
+def title_from_url(url: str) -> str:
+    """A readable fallback headline from the last part of the address."""
+    slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    return re.sub(r"[-_]+", " ", slug).strip().capitalize()
+
+
 def parse_listing(body: str, base_url: str, source: SourceConfig) -> list[Candidate]:
-    """Pick article links from a listing page using the source's link pattern."""
+    """Pick article links from a listing page using the source's link pattern.
+
+    A story is often linked several times (image, date, headline); the first link text that
+    is not just a date is used as its title."""
     assert source.link_pattern is not None
     pattern = re.compile(source.link_pattern)
-    seen: set[str] = set()
-    found: list[Candidate] = []
+    titles: dict[str, str] = {}
     for href, inner in _HREF_RE.findall(body):
         url = normalise_url(urljoin(base_url, html.unescape(href)))
-        if url in seen or not pattern.search(url) or not is_allowed(url, source.allowed_domains):
+        if not pattern.search(url) or not is_allowed(url, source.allowed_domains):
             continue
-        title = clean_text(inner, 300)
-        if not title:
-            continue
-        seen.add(url)
-        found.append(Candidate(url, title, None, None))
-    return found
+        title = clean_text(inner, 300) or ""
+        if looks_like_date(title):
+            title = ""
+        if not titles.get(url):  # keep the first real headline; a date-only link leaves it empty
+            titles[url] = title
+    return [Candidate(url, title or title_from_url(url), None, None) for url, title in titles.items()]
 
 
 def discover(source: SourceConfig, fetcher: Fetcher, *, max_age: timedelta) -> list[Candidate]:

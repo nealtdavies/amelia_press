@@ -74,7 +74,10 @@ def test_day_page_tabs_and_content(client) -> None:
     _login(c)
     top = c.get(f"/day/{DAY}")
     assert top.status_code == 200
-    assert "Netflix drama" in top.text and "sign-in has expired" in top.text
+    assert "Netflix drama" in top.text
+    # The deployed design flags expired sign-ins on the publication's tab and the Status tab.
+    assert "login req" in top.text
+    assert "sign-in has expired" in c.get(f"/day/{DAY}?tab=status").text
     variety = c.get(f"/day/{DAY}?tab=variety").text
     assert "Netflix ordered a drama from Jane Smith." in variety
     assert "Not read (1)" in variety and "Locked story" in variety and "Teaser text" in variety
@@ -137,69 +140,3 @@ def test_logout(client) -> None:
     token = _login(c)
     c.post("/logout", data={"csrf": token})
     assert c.get(f"/day/{DAY}", follow_redirects=False).status_code == 303
-
-
-OLDER = date(2026, 11, 3)
-
-
-def _add_older_day(database) -> None:
-    database.add_article(source_key="ft", url="https://www.ft.com/content/old", title="Old FT headline",
-                         feed_summary=None, published_at=None, digest_date=OLDER, status=db.HEADLINE)
-
-
-def test_home_opens_newest_day_and_keeps_tab(client, database) -> None:
-    c, _ = client
-    _add_older_day(database)
-    _login(c)
-    r = c.get("/?tab=watchlist", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == f"/day/{DAY}?tab=watchlist"
-    r = c.get("/?tab=not-a-tab", follow_redirects=False)
-    assert r.headers["location"] == f"/day/{DAY}?tab=top"
-
-
-def test_latest_button_only_on_older_days(client, database) -> None:
-    c, _ = client
-    _add_older_day(database)
-    _login(c)
-    older = c.get(f"/day/{OLDER}?tab=status").text
-    assert 'class="latest-button" href="/?tab=status"' in older
-    assert "Go to latest: Wed 4 Nov" in older
-    assert "latest-button" not in c.get(f"/day/{DAY}").text
-
-
-def test_newer_notice_is_hidden_until_script_reveals_it(client) -> None:
-    c, _ = client
-    _login(c)
-    html = c.get(f"/day/{DAY}").text
-    assert 'id="newer-notice" role="status" hidden' in html
-    assert '<script src="/static/refresh.js" defer></script>' in html
-    script = c.get("/static/refresh.js")
-    assert script.status_code == 200
-    # The page must never move by itself while she is reading.
-    for call in ("location.", ".reload(", ".assign(", ".replace(", "scrollTo"):
-        assert call not in script.text
-
-
-def test_latest_json_requires_login_and_tracks_runs(client, database) -> None:
-    c, _ = client
-    assert c.get("/latest.json").status_code == 401
-    _login(c)
-    first = c.get("/latest.json").json()
-    assert first == {"latest": DAY.isoformat(), "version": "none"}
-    run_id = database.start_run(DAY, "manual")
-    assert c.get("/latest.json").json()["version"] == "none"  # still running
-    database.finish_run(run_id, "completed")
-    second = c.get("/latest.json").json()
-    assert second["version"] not in ("none", first["version"])
-    html = c.get(f"/day/{DAY}").text
-    assert f'data-version="{second["version"]}"' in html
-    assert "Last updated" in html
-
-
-def test_failed_run_does_not_change_version(client, database) -> None:
-    c, _ = client
-    _login(c)
-    run_id = database.start_run(DAY, "manual")
-    database.finish_run(run_id, "failed")
-    assert c.get("/latest.json").json()["version"] == "none"
-    assert "Not updated yet" in c.get(f"/day/{DAY}").text

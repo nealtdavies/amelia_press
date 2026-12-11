@@ -13,7 +13,6 @@ from typing import Any
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import (
     HTMLResponse,
-    JSONResponse,
     PlainTextResponse,
     RedirectResponse,
     Response,
@@ -104,9 +103,49 @@ def _without_body(article: db.Article) -> db.Article:
     return db.Article(**{**article.__dict__, "body_text": None})
 
 
+def live_tab_href(tab: str) -> str:
+    return f"?tab={tab}"
+
+
+def live_day_href(day: date, tab: str) -> str:
+    return f"/day/{day.isoformat()}?tab={tab}"
+
+
+def day_context(settings: Settings, database: db.Database, selected: date, tab: str, *,
+                tab_href: Callable[[str], str] = live_tab_href,
+                day_href: Callable[[date, str], str] = live_day_href,
+                static_site: bool = False) -> dict[str, Any]:
+    """Everything the day page needs. Shared by the live site and the static export."""
+    view = build_day_view(settings, database, selected)
+    sources = settings.enabled_sources()
+    valid_tabs = {"top", "watchlist", "status", *(s.key for s in sources)}
+    if tab not in valid_tabs:
+        tab = "top"
+    dates = database.digest_dates(limit=60)
+    older = next((d for d in dates if d < selected), None)
+    newer = next((d for d in reversed(dates) if d > selected), None)
+    health = database.source_health()
+    return {
+        "view": view,
+        "tab": tab,
+        "sources": sources,
+        "older": older,
+        "newer": newer,
+        "terms": database.watch_terms(),
+        "health": health,
+        "attention": [s for s in sources
+                      if s.key in health and health[s.key]["state"] != "ok"],
+        "last_run": database.last_run(),
+        "unread_statuses": db.UNREAD_STATUSES,
+        "tab_href": tab_href,
+        "day_href": day_href,
+        "static_site": static_site,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 def create_app(settings: Settings, database: db.Database,
-               trigger_run: Callable[[], None] | None = None,
-               is_healthy: Callable[[], bool] | None = None) -> FastAPI:
+               trigger_run: Callable[[], None] | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(PACKAGE_DIR / "templates"))
     templates.env.filters["safe_url"] = _safe_url
@@ -152,11 +191,8 @@ def create_app(settings: Settings, database: db.Database,
                                           status_code=status_code)
 
     @app.get("/healthz", response_class=PlainTextResponse)
-    def healthz() -> PlainTextResponse:
-        """Used by the watchdog. 503 when the daily scheduler has stopped."""
-        if is_healthy is not None and not is_healthy():
-            return PlainTextResponse("scheduler stopped", status_code=503)
-        return PlainTextResponse("ok")
+    def healthz() -> str:
+        return "ok"
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request) -> Response:
@@ -186,29 +222,13 @@ def create_app(settings: Settings, database: db.Database,
         request.session.clear()
         return RedirectResponse("/login", status_code=303)
 
-    def _latest_day() -> date:
-        dates = database.digest_dates(limit=1)
-        return dates[0] if dates else today_local(settings)
-
-    def _valid_tab(tab: str) -> str:
-        sources = settings.enabled_sources()
-        return tab if tab in {"top", "watchlist", "status", *(s.key for s in sources)} else "top"
-
     @app.get("/")
-    def home(request: Request, tab: str = "top") -> Response:
-        """Always open on the newest day that has stories."""
+    def home(request: Request) -> Response:
         if not _signed_in(request):
             return RedirectResponse("/login", status_code=303)
-        url = f"/day/{_latest_day().isoformat()}?tab={_valid_tab(tab)}"
-        return RedirectResponse(url, status_code=303)
-
-    @app.get("/latest.json")
-    def latest(request: Request) -> JSONResponse:
-        """Small status check the page polls to know when newer content exists."""
-        if not _signed_in(request):
-            return JSONResponse({"error": "signed out"}, status_code=401)
-        return JSONResponse({"latest": _latest_day().isoformat(),
-                             "version": content_version(database)})
+        dates = database.digest_dates(limit=1)
+        day = dates[0] if dates else today_local(settings)
+        return RedirectResponse(f"/day/{day.isoformat()}", status_code=303)
 
     @app.get("/day/{day}", response_class=HTMLResponse)
     def day_page(request: Request, day: str, tab: str = "top") -> Response:
@@ -219,29 +239,9 @@ def create_app(settings: Settings, database: db.Database,
         except ValueError as exc:
             raise HTTPException(status_code=404) from exc
 
-        view = build_day_view(settings, database, selected)
-        sources = settings.enabled_sources()
-        tab = _valid_tab(tab)
-        dates = database.digest_dates(limit=60)
-        older = next((d for d in dates if d < selected), None)
-        newer = next((d for d in reversed(dates) if d > selected), None)
-        health = database.source_health()
-        last_run = database.last_run()
+        context = day_context(settings, database, selected, tab)
         return _render(request, "day.html", {
-            "view": view,
-            "tab": tab,
-            "sources": sources,
-            "older": older,
-            "newer": newer,
-            "terms": database.watch_terms(),
-            "health": health,
-            "attention": [s for s in sources
-                          if s.key in health and health[s.key]["state"] != "ok"],
-            "last_run": last_run,
-            "latest": dates[0] if dates else selected,
-            "last_updated": database.last_completed_at(),
-            "version": content_version(database),
-            "unread_statuses": db.UNREAD_STATUSES,
+            **context,
             "notice": request.query_params.get("notice"),
             "can_run": trigger_run is not None,
         })
@@ -288,11 +288,6 @@ def create_app(settings: Settings, database: db.Database,
         return _back(day, "status", "run-started")
 
     return app
-
-
-def content_version(database: db.Database) -> str:
-    """Changes whenever a run finishes, so open pages know to refresh."""
-    return database.last_completed_at() or "none"
 
 
 def format_time(value: str | None, settings: Settings) -> str:

@@ -1,4 +1,4 @@
-"""AI summaries using Claude.
+"""AI summaries using OpenAI.
 
 The model receives article text only, never credentials or browser data. It has
 no tools, so text inside an article cannot make the app do anything. Links,
@@ -12,14 +12,12 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-import anthropic
+import openai
 from pydantic import BaseModel, Field, ValidationError
 
 from .config import THEMES, AIConfig
 
 log = logging.getLogger(__name__)
-
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 ARTICLE_SYSTEM = f"""You summarise trade-press articles for a senior television and film executive.
 
@@ -71,32 +69,30 @@ class Summariser(Protocol):
     def overview(self, items: list[dict[str, Any]], limit: int) -> list[TopStory]: ...
 
 
-class ClaudeSummariser:
-    def __init__(self, cfg: AIConfig, client: anthropic.Anthropic | None = None) -> None:
+class OpenAISummariser:
+    def __init__(self, cfg: AIConfig, client: openai.OpenAI | None = None) -> None:
         self._cfg = cfg
-        self._client = client or anthropic.Anthropic(max_retries=4)
+        self._client = client or openai.OpenAI(max_retries=4)
 
     def _call(self, system: str, user: str, schema_model: type[BaseModel]) -> BaseModel:
         """One structured-output request. The SDK converts and validates the schema."""
         try:
-            response = self._client.beta.messages.parse(
+            response = self._client.chat.completions.parse(
                 model=self._cfg.model,
-                max_tokens=4000,
-                system=system,
-                messages=[{"role": "user", "content": user}],
-                output_config={"effort": self._cfg.effort},
-                output_format=schema_model,
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                max_completion_tokens=4000,
+                messages=[{"role": "system", "content": system},
+                          {"role": "user", "content": user}],
+                response_format=schema_model,
             )
         except ValidationError as exc:  # truncated or malformed JSON
             raise SummaryInvalid(f"invalid output: {exc.error_count()} error(s)") from exc
-        if response.stop_reason == "refusal":
+        choice = response.choices[0]
+        message = choice.message
+        if getattr(message, "refusal", None):
             raise SummaryRefused("the model declined to summarise this text")
-        parsed = response.parsed_output
-        if parsed is None:
-            raise SummaryInvalid(f"no structured output (stop reason: {response.stop_reason})")
-        return parsed
+        if message.parsed is None:
+            raise SummaryInvalid(f"no structured output (finish reason: {choice.finish_reason})")
+        return message.parsed
 
     def summarise_article(self, *, publication: str, title: str, text: str,
                           is_preview: bool) -> SummaryResult:
@@ -110,7 +106,7 @@ class ClaudeSummariser:
             return SummaryResult(result)
         except (SummaryRefused, SummaryInvalid) as exc:
             return SummaryResult(None, str(exc))
-        except anthropic.APIError as exc:
+        except openai.OpenAIError as exc:
             log.warning("summary failed for %r: %s", title, exc)
             return SummaryResult(None, f"AI service error: {type(exc).__name__}")
 
@@ -122,12 +118,9 @@ class ClaudeSummariser:
                 + "\n</summaries>")
         try:
             result = self._call(OVERVIEW_SYSTEM, user, Overview)
-        except (SummaryRefused, SummaryInvalid) as exc:
+        except (SummaryRefused, SummaryInvalid, openai.OpenAIError) as exc:
             log.warning("overview failed: %s", exc)
             return []
-        except anthropic.APIError as exc:
-            # Temporary: raise so the day is retried later instead of left blank.
-            raise AIUnavailable(f"AI service error: {type(exc).__name__}") from exc
         assert isinstance(result, Overview)
         return validate_top_stories(result.top_stories, {i["id"] for i in items}, limit)
 
@@ -153,7 +146,3 @@ class SummaryRefused(Exception):
 
 class SummaryInvalid(Exception):
     pass
-
-
-class AIUnavailable(Exception):
-    """The AI service could not be reached or returned a server error; worth retrying."""

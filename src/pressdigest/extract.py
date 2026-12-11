@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import re
+
 import trafilatura
 
 from . import db
@@ -19,6 +21,15 @@ CHALLENGE_PHRASES: tuple[str, ...] = (
     "checking your browser",
     "enable javascript and cookies to continue",
 )
+
+# Code and comments often contain words like "access denied" (CSS comments, scripts), so
+# challenge phrases are only looked for in what a visitor could actually read.
+_HIDDEN = re.compile(r"<(script|style|noscript)\b.*?</\1\s*>|<!--.*?-->", re.S | re.I)
+
+
+def _visible(html: str) -> str:
+    return _HIDDEN.sub(" ", html)
+
 
 BLOCK_STATUS_CODES = frozenset({401, 403, 429})
 
@@ -41,8 +52,9 @@ def classify_page(
 ) -> Extraction:
     """Decide what a loaded page contains and extract the article text."""
     lowered = html.lower()
+    visible = _visible(html).lower()
 
-    if http_status in BLOCK_STATUS_CODES or any(p in lowered for p in CHALLENGE_PHRASES):
+    if http_status in BLOCK_STATUS_CODES or any(p in visible for p in CHALLENGE_PHRASES):
         return Extraction(db.BLOCKED, None, 0, f"site refused access (HTTP {http_status})")
     if http_status is not None and http_status >= 400:
         return Extraction(db.FAILED, None, 0, f"HTTP {http_status}")
