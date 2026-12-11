@@ -235,6 +235,9 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     from .scheduler import DailyScheduler
     from .web import create_app
 
+    from . import BUILD
+
+    log.info("Press Digest build %s starting", BUILD)
     if auth.load_password_hash(settings.data_dir) is None:
         print("No site password yet: set one on the control page "
               f"(http://localhost:{settings.admin.port}/settings).")
