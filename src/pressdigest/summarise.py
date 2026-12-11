@@ -122,9 +122,12 @@ class ClaudeSummariser:
                 + "\n</summaries>")
         try:
             result = self._call(OVERVIEW_SYSTEM, user, Overview)
-        except (SummaryRefused, SummaryInvalid, anthropic.APIError) as exc:
+        except (SummaryRefused, SummaryInvalid) as exc:
             log.warning("overview failed: %s", exc)
             return []
+        except anthropic.APIError as exc:
+            # Temporary: raise so the day is retried later instead of left blank.
+            raise AIUnavailable(f"AI service error: {type(exc).__name__}") from exc
         assert isinstance(result, Overview)
         return validate_top_stories(result.top_stories, {i["id"] for i in items}, limit)
 
@@ -150,3 +153,7 @@ class SummaryRefused(Exception):
 
 class SummaryInvalid(Exception):
     pass
+
+
+class AIUnavailable(Exception):
+    """The AI service could not be reached or returned a server error; worth retrying."""

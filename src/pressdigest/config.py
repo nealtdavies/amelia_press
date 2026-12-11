@@ -129,6 +129,31 @@ class AdminConfig(BaseModel):
     port: int = 8081
 
 
+class AlertsConfig(BaseModel):
+    """Email alerts sent by ``pressdigest watchdog`` (run hourly, separate from the server)."""
+
+    enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = 587
+    # "starttls" (usually port 587) or "ssl" (usually port 465).
+    security: Literal["starttls", "ssl"] = "starttls"
+    username: str = ""
+    from_address: str = ""
+    to: list[str] = Field(default_factory=list)
+    # Alert when today's digest has not finished this many hours after run time.
+    late_hours: float = Field(default=3.0, gt=0)
+    # Alert when the scheduler has not checked in for this many minutes.
+    heartbeat_minutes: int = Field(default=15, ge=5)
+    # Repeat an unresolved alert after this many hours.
+    remind_hours: float = Field(default=24.0, gt=0)
+
+    @model_validator(mode="after")
+    def _complete_when_enabled(self) -> AlertsConfig:
+        if self.enabled and not (self.smtp_host and self.from_address and self.to):
+            raise ValueError("alerts.enabled needs smtp_host, from_address and to")
+        return self
+
+
 class Settings(BaseModel):
     data_dir: Path = Path("data")
     schedule: ScheduleConfig = ScheduleConfig()
@@ -136,6 +161,7 @@ class Settings(BaseModel):
     ai: AIConfig = AIConfig()
     site: SiteConfig = SiteConfig()
     admin: AdminConfig = AdminConfig()
+    alerts: AlertsConfig = AlertsConfig()
     sources: list[SourceConfig]
 
     @model_validator(mode="after")

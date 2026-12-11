@@ -105,7 +105,8 @@ def _without_body(article: db.Article) -> db.Article:
 
 
 def create_app(settings: Settings, database: db.Database,
-               trigger_run: Callable[[], None] | None = None) -> FastAPI:
+               trigger_run: Callable[[], None] | None = None,
+               is_healthy: Callable[[], bool] | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(PACKAGE_DIR / "templates"))
     templates.env.filters["safe_url"] = _safe_url
@@ -151,8 +152,11 @@ def create_app(settings: Settings, database: db.Database,
                                           status_code=status_code)
 
     @app.get("/healthz", response_class=PlainTextResponse)
-    def healthz() -> str:
-        return "ok"
+    def healthz() -> PlainTextResponse:
+        """Used by the watchdog. 503 when the daily scheduler has stopped."""
+        if is_healthy is not None and not is_healthy():
+            return PlainTextResponse("scheduler stopped", status_code=503)
+        return PlainTextResponse("ok")
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request) -> Response:

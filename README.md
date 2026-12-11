@@ -96,7 +96,37 @@ The site is now available at <http://127.0.0.1:8080> on that machine. For testin
 
 The daily run happens automatically at `schedule.run_time`. If the machine was off at that time, the run happens as soon as the server starts. The Status tab has a **Run now** button.
 
-## Keep it running (Linux, systemd)
+## Keep it running
+
+### How it copes with outages
+
+- **A failed run is retried** after 5, 15, 30 and 60 minutes, then hourly, with no daily limit. When an internet, publisher or AI outage ends, the next retry completes the day without anyone stepping in.
+- **Nothing is left half-done.** Stories the AI could not summarise, top stories it could not build, and pages that failed to load are caught up by later runs. Saved article text is reused, so articles are not opened again. A page that fails to load is tried 3 times in total. Sign-in walls and refusals are never retried automatically.
+- **The schedule cannot stop itself.** Any error inside a check is logged and the next check goes ahead a minute later.
+- **An independent watchdog** (`pressdigest watchdog`, run hourly) checks four things: that the server answers, that the schedule is still checking in, that today's digest finished within 3 hours of the run time, and that no publication needs signing in again. It emails you once when a problem starts, a reminder each day while it lasts, and an "all clear" when it is fixed. Without email set up, it still writes `data/watchdog.log`.
+
+### Windows (Task Scheduler)
+
+From an elevated Windows PowerShell window (Run as administrator), in the project folder, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\install-tasks.ps1
+```
+
+It asks for the Windows password of the account that ran `pressdigest login`. Task Scheduler stores the password, so the tasks run whether or not anyone is signed in. It registers two tasks:
+
+| Task | What it does |
+|---|---|
+| Press Digest Server | Starts at boot, and runs `scripts\windows\run-server.ps1`, which restarts the server 30 seconds after it stops for any reason. Task Scheduler also checks every 15 minutes and restarts the script if it has died. |
+| Press Digest Watchdog | Runs `pressdigest watchdog` every hour. |
+
+The script switches off Windows' default 72-hour limit on scheduled tasks (which would otherwise stop the server every three days). It then reads back the saved task to confirm the limit is off. Restarts are logged in `data\restarts.log`.
+
+To stop the server, run `Stop-ScheduledTask "Press Digest Server"`. To start it again, run `Start-ScheduledTask "Press Digest Server"`.
+
+**Windows Server evaluation editions** shut down every hour once the 180-day trial expires. Activate Windows, or use a licensed machine.
+
+### Linux (systemd)
 
 Create `/etc/systemd/system/pressdigest.service`, replacing the user and paths:
 
@@ -110,14 +140,22 @@ Wants=network-online.target
 User=pressdigest
 WorkingDirectory=/home/pressdigest/press-digest
 ExecStart=/home/pressdigest/press-digest/.venv/bin/pressdigest serve
-Restart=on-failure
+Restart=always
 RestartSec=30
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Then run `sudo systemctl enable --now pressdigest`. On macOS use a LaunchAgent, and on Windows use Task Scheduler "at startup", both running the same `pressdigest serve` command from the project folder.
+Then run `sudo systemctl enable --now pressdigest`. For the watchdog, add an hourly cron entry that runs `pressdigest watchdog` from the project folder.
+
+### Email alerts
+
+1. Fill in the `alerts:` section of `config.yaml` and set `enabled: true`.
+2. Run `pressdigest set-smtp-password`. The password is saved in `data/`, readable only by this account.
+3. Run `pressdigest watchdog --test-email` and confirm the email arrives.
+
+Many company Microsoft 365 tenants switch off password sign-in for SMTP. If yours does, send alerts from a separate mailbox that allows it, such as a Gmail account with an app password.
 
 ## Making the site reachable
 
@@ -138,7 +176,10 @@ Keep `secure_cookies: true`, because the tunnel serves the site over HTTPS. For 
 | Status tab shows "the site refused access" | That publication is skipped for the day. If it keeps happening, the publication is not workable with this approach. Remove it, or switch it to `mode: headlines`. |
 | A publication shows `could not list stories` | Run `pressdigest check-sources` and fix its feed settings. |
 | Add a publication | Add a block to `config.yaml`, run `check-sources`, then `login <key>`. |
-| Logs | `data/pressdigest.log` |
+| Alert email: "Today's digest has not finished" | It retries on its own. If the reason in the email is not an outage, check `data/pressdigest.log`. |
+| Alert email: "The server is not responding" | Check the "Press Digest Server" task in Task Scheduler, and `data/restarts.log`. |
+| Check health by hand | `pressdigest watchdog` prints any problems. |
+| Logs | `data/pressdigest.log` (server), `data/watchdog.log`, `data/restarts.log` |
 
 ## Data and security
 

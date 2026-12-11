@@ -15,7 +15,7 @@ from .browser import Fetcher
 from .config import Settings, SourceConfig
 from .discovery import discover
 from .extract import classify_page
-from .summarise import Summariser
+from .summarise import AIUnavailable, Summariser
 
 log = logging.getLogger(__name__)
 
@@ -69,15 +69,49 @@ def _run(settings: Settings, database: db.Database,
          open_fetcher: Callable[[], AbstractContextManager[Fetcher]],
          summariser: Summariser, digest_date: date) -> dict[str, Any]:
     issues: list[str] = []
+    requeued = database.requeue_failed(digest_date)
+    if requeued:
+        log.info("retrying %s page(s) that failed to load earlier", requeued)
     with open_fetcher() as fetcher:
         for source in settings.enabled_sources():
             problem = _process_source(source, fetcher, database, summariser, digest_date)
             if problem:
                 issues.append(f"{source.name}: {problem}")
 
-    _build_overview(settings, database, summariser, digest_date)
+    _catch_up_summaries(settings, database, summariser, digest_date)
+    try:
+        _build_overview(settings, database, summariser, digest_date)
+    except AIUnavailable as exc:
+        log.warning("top stories not built: %s", exc)
+
+    outstanding = database.outstanding_work(digest_date)
+    if outstanding["missing_summaries"]:
+        issues.append(f"{outstanding['missing_summaries']} summaries waiting for the AI service")
+    if outstanding["failed_pages"]:
+        issues.append(f"{outstanding['failed_pages']} pages failed to load and will be retried")
+    if outstanding["missing_overview"]:
+        issues.append("top stories waiting for the AI service")
     counts = Counter(a.status for a in database.articles_for_date(digest_date))
-    return {"counts": dict(counts), "issues": issues}
+    return {"counts": dict(counts), "issues": issues, "outstanding": outstanding}
+
+
+def _catch_up_summaries(settings: Settings, database: db.Database, summariser: Summariser,
+                        digest_date: date) -> None:
+    """Summarise articles read earlier whose summary failed (for example an AI outage)."""
+    names = {s.key: s.name for s in settings.sources}
+    for article in database.articles_missing_summary(digest_date):
+        result = summariser.summarise_article(
+            publication=names.get(article.source_key, article.source_key),
+            title=article.title,
+            text=article.body_text or "",
+            is_preview=article.status == db.PARTIAL,
+        )
+        if result.summary:
+            database.update_article(article.id, summary=result.summary.summary,
+                                    theme=result.summary.theme,
+                                    claim_type=result.summary.claim_type, error=None)
+        else:
+            database.update_article(article.id, error=f"summary unavailable: {result.error}")
 
 
 def _process_source(source: SourceConfig, fetcher: Fetcher, database: db.Database,
@@ -134,10 +168,12 @@ def _process_source(source: SourceConfig, fetcher: Fetcher, database: db.Databas
 
 def _process_article(source: SourceConfig, article: db.Article, fetcher: Fetcher,
                      database: db.Database, summariser: Summariser) -> str:
+    attempts = article.attempts + 1
     try:
         page = fetcher.get_page(article.url)
     except Exception as exc:
-        database.update_article(article.id, status=db.FAILED, error=f"page load failed: {exc}")
+        database.update_article(article.id, status=db.FAILED, attempts=attempts,
+                                error=f"page load failed (attempt {attempts}): {exc}")
         return db.FAILED
 
     extraction = classify_page(
@@ -148,7 +184,8 @@ def _process_article(source: SourceConfig, article: db.Article, fetcher: Fetcher
         paywall_phrases=source.paywall_phrases,
     )
     fields: dict[str, Any] = {"status": extraction.status, "word_count": extraction.word_count,
-                              "body_text": extraction.text, "error": extraction.note}
+                              "body_text": extraction.text, "error": extraction.note,
+                              "attempts": attempts}
 
     if extraction.status in (db.FULL, db.PARTIAL) and extraction.text:
         result = summariser.summarise_article(

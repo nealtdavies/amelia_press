@@ -32,6 +32,22 @@ site:
   session_hours: 720      # stay signed in for 30 days
   title: Press Digest
 
+# Email alerts from the hourly watchdog (see README, "Keep it running").
+# Leave enabled: false until the email account is ready, then run
+#   pressdigest set-smtp-password
+#   pressdigest watchdog --test-email
+alerts:
+  enabled: false
+  smtp_host: ""            # e.g. your email provider's SMTP server
+  smtp_port: 587
+  security: starttls       # starttls (usually port 587) or ssl (usually port 465)
+  username: ""             # the sending account's sign-in, if it needs one
+  from_address: ""
+  to: []                   # e.g. [you@example.com]
+  late_hours: 3            # alert if today's digest is not done 3 h after run_time
+  heartbeat_minutes: 15    # alert if the scheduler stops checking in
+  remind_hours: 24         # repeat an unresolved alert once a day
+
 # Each publication:
 #   key:        short id used in commands, lowercase (e.g. pressdigest login variety)
 #   mode:       full = read and summarise each article; headlines = list headlines only

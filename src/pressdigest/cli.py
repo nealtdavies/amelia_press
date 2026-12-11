@@ -23,11 +23,11 @@ log = logging.getLogger("pressdigest")
 API_KEY_FILE = auth.API_KEY_FILE
 
 
-def _setup_logging(settings: Settings, verbose: bool) -> None:
+def _setup_logging(settings: Settings, verbose: bool, log_name: str = "pressdigest.log") -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [
         logging.StreamHandler(),
-        RotatingFileHandler(settings.data_dir / "pressdigest.log", maxBytes=2_000_000,
+        RotatingFileHandler(settings.data_dir / log_name, maxBytes=2_000_000,
                             backupCount=5, encoding="utf-8"),
     ]
     logging.basicConfig(
@@ -162,8 +162,8 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     browser_lock = threading.Lock()
     open_fetcher = _open_fetcher(settings, browser_lock)
 
-    def scheduled_run() -> None:
-        run_digest(settings, database, open_fetcher, summariser, trigger="scheduled")
+    def scheduled_run(trigger: str) -> None:
+        run_digest(settings, database, open_fetcher, summariser, trigger=trigger)
 
     def manual_run() -> None:
         def _target() -> None:
@@ -182,7 +182,8 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
         from .admin import start_admin
 
         start_admin(settings, database, manual_run, browser_lock)
-    app = create_app(settings, database, trigger_run=manual_run)
+    app = create_app(settings, database, trigger_run=manual_run,
+                     is_healthy=scheduler.is_alive)
     try:
         uvicorn.run(app, host=settings.site.host, port=settings.site.port,
                     proxy_headers=True, forwarded_allow_ips="127.0.0.1", log_level="info")
@@ -192,6 +193,44 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_set_smtp_password(settings: Settings, _: argparse.Namespace) -> int:
+    from .watchdog import SMTP_PASSWORD_FILE
+
+    password = getpass.getpass("Email (SMTP) password for alerts: ").strip()
+    if not password:
+        print("No password entered.", file=sys.stderr)
+        return 1
+    auth._write_private(settings.data_dir / SMTP_PASSWORD_FILE, password)
+    print("Email password saved (readable only by this user account).")
+    return 0
+
+
+def cmd_watchdog(settings: Settings, args: argparse.Namespace) -> int:
+    from .watchdog import run_watchdog, send_email
+
+    if args.test_email:
+        if not settings.alerts.enabled:
+            print("Alerts are not enabled in config.yaml (alerts: enabled: true).", file=sys.stderr)
+            return 1
+        send_email(settings, f"{settings.site.title}: test alert",
+                   "This is a test. Press Digest alerts will arrive like this.")
+        print("Test email sent to", ", ".join(settings.alerts.to))
+        return 0
+    database = db.Database(settings.db_path)
+    try:
+        outcome = run_watchdog(settings, database)
+    finally:
+        database.close()
+    if not outcome.problems:
+        print("All checks passed.")
+        return 0
+    for problem in outcome.problems:
+        print("PROBLEM:", problem)
+    if outcome.sent:
+        print(f"Email sent ({outcome.sent}).")
+    return 1
+
+
 COMMANDS = {
     "set-password": (cmd_set_password, "set the password for the private site"),
     "set-api-key": (cmd_set_api_key, "save the Anthropic API key on this machine"),
@@ -199,6 +238,8 @@ COMMANDS = {
     "check-sources": (cmd_check_sources, "test every publication's feed or listing page"),
     "run": (cmd_run, "run the daily digest now"),
     "serve": (cmd_serve, "run the private site and the daily schedule"),
+    "watchdog": (cmd_watchdog, "check the server is healthy and email alerts (run hourly)"),
+    "set-smtp-password": (cmd_set_smtp_password, "save the email password used for alerts"),
 }
 
 
@@ -215,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=help_text)
         if name == "login":
             p.add_argument("sources", nargs="*", help="publication keys (default: all)")
+        if name == "watchdog":
+            p.add_argument("--test-email", action="store_true", help="send a test alert and stop")
     args = parser.parse_args(argv)
 
     try:
@@ -222,7 +265,9 @@ def main(argv: list[str] | None = None) -> int:
     except (FileNotFoundError, ValueError) as exc:
         print(f"Configuration problem: {exc}", file=sys.stderr)
         return 2
-    _setup_logging(settings, args.verbose)
+    # The watchdog runs alongside the server, so it keeps its own log file.
+    _setup_logging(settings, args.verbose,
+                   "watchdog.log" if args.command == "watchdog" else "pressdigest.log")
     handler = COMMANDS[args.command][0]
     return handler(settings, args)
 
