@@ -7,7 +7,13 @@ from datetime import timedelta
 
 from .browser import Fetcher
 from .config import SourceConfig
-from .discovery import DiscoveryError, advertised_feed, discover, find_feed_links, parse_feed
+from .discovery import (
+    DiscoveryError,
+    advertised_feed,
+    discover,
+    find_feed_links,
+    parse_feed,
+)
 
 
 @dataclass

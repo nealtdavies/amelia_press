@@ -247,6 +247,16 @@ class Database:
             ).fetchone()
         return row is not None
 
+    def last_completed_at(self) -> str | None:
+        """Finish time of the newest run that produced content, or None."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT finished_at FROM runs "
+                "WHERE status IN ('completed', 'completed_with_issues') "
+                "ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return row["finished_at"] if row else None
+
     def last_run(self) -> sqlite3.Row | None:
         with self._lock:
             return self._conn.execute(

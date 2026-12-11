@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import (
     HTMLResponse,
+    JSONResponse,
     PlainTextResponse,
     RedirectResponse,
     Response,
@@ -181,13 +182,29 @@ def create_app(settings: Settings, database: db.Database,
         request.session.clear()
         return RedirectResponse("/login", status_code=303)
 
+    def _latest_day() -> date:
+        dates = database.digest_dates(limit=1)
+        return dates[0] if dates else today_local(settings)
+
+    def _valid_tab(tab: str) -> str:
+        sources = settings.enabled_sources()
+        return tab if tab in {"top", "watchlist", "status", *(s.key for s in sources)} else "top"
+
     @app.get("/")
-    def home(request: Request) -> Response:
+    def home(request: Request, tab: str = "top") -> Response:
+        """Always open on the newest day that has stories."""
         if not _signed_in(request):
             return RedirectResponse("/login", status_code=303)
-        dates = database.digest_dates(limit=1)
-        day = dates[0] if dates else today_local(settings)
-        return RedirectResponse(f"/day/{day.isoformat()}", status_code=303)
+        url = f"/day/{_latest_day().isoformat()}?tab={_valid_tab(tab)}"
+        return RedirectResponse(url, status_code=303)
+
+    @app.get("/latest.json")
+    def latest(request: Request) -> JSONResponse:
+        """Small status check the page polls to know when newer content exists."""
+        if not _signed_in(request):
+            return JSONResponse({"error": "signed out"}, status_code=401)
+        return JSONResponse({"latest": _latest_day().isoformat(),
+                             "version": content_version(database)})
 
     @app.get("/day/{day}", response_class=HTMLResponse)
     def day_page(request: Request, day: str, tab: str = "top") -> Response:
@@ -200,9 +217,7 @@ def create_app(settings: Settings, database: db.Database,
 
         view = build_day_view(settings, database, selected)
         sources = settings.enabled_sources()
-        valid_tabs = {"top", "watchlist", "status", *(s.key for s in sources)}
-        if tab not in valid_tabs:
-            tab = "top"
+        tab = _valid_tab(tab)
         dates = database.digest_dates(limit=60)
         older = next((d for d in dates if d < selected), None)
         newer = next((d for d in reversed(dates) if d > selected), None)
@@ -219,6 +234,9 @@ def create_app(settings: Settings, database: db.Database,
             "attention": [s for s in sources
                           if s.key in health and health[s.key]["state"] != "ok"],
             "last_run": last_run,
+            "latest": dates[0] if dates else selected,
+            "last_updated": database.last_completed_at(),
+            "version": content_version(database),
             "unread_statuses": db.UNREAD_STATUSES,
             "notice": request.query_params.get("notice"),
             "can_run": trigger_run is not None,
@@ -266,6 +284,11 @@ def create_app(settings: Settings, database: db.Database,
         return _back(day, "status", "run-started")
 
     return app
+
+
+def content_version(database: db.Database) -> str:
+    """Changes whenever a run finishes, so open pages know to refresh."""
+    return database.last_completed_at() or "none"
 
 
 def format_time(value: str | None, settings: Settings) -> str:

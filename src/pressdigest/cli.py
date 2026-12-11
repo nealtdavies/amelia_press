@@ -14,8 +14,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import auth, browser, db
-from .config import DEFAULT_CONFIG_PATH, Settings, load_settings
 from .checks import check_source
+from .config import DEFAULT_CONFIG_PATH, Settings, load_settings
 from .pipeline import RunAlreadyInProgress, run_digest
 
 log = logging.getLogger("pressdigest")

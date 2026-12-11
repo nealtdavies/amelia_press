@@ -62,6 +62,7 @@ h3 a:hover { text-decoration: underline; }
   margin: 20px 0 12px;
   font-size: 0.9rem;
 }
+.day-nav a { white-space: nowrap; }
 .day-nav a:last-child { text-align: right; }
 
 .tabs {
@@ -178,3 +179,26 @@ button.secondary { background: var(--tag-bg); color: var(--text); border: 1px so
 pre.log { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; max-height: 70vh; white-space: pre-wrap; }
 .stack-form { display: grid; gap: 8px; max-width: 360px; }
 .stack-form input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+
+.freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.latest-button {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+.latest-button:hover, .latest-button:focus-visible { filter: brightness(1.1); }
+.newer-notice { flex-basis: 100%; margin: 0; }
+.newer-notice[hidden] { display: none; }

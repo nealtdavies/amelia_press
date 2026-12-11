@@ -15,6 +15,14 @@
   {% if newer %}<a href="/day/{{ newer.isoformat() }}?tab={{ tab }}">{{ newer.strftime("%a") }} {{ newer.day }} {{ newer.strftime("%b") }} &rarr;</a>{% else %}<span></span>{% endif %}
 </nav>
 
+<div class="freshness" id="freshness" data-day="{{ view.day.isoformat() }}" data-latest="{{ latest.isoformat() }}" data-version="{{ version }}" data-tab="{{ tab }}">
+  {% if view.day < latest %}
+  <a class="latest-button" href="/?tab={{ tab }}">Go to latest: {{ latest.strftime("%a") }} {{ latest.day }} {{ latest.strftime("%b") }}</a>
+  {% endif %}
+  <span class="muted">{% if last_updated %}Last updated {{ last_updated | localtime }}{% else %}Not updated yet{% endif %}</span>
+  <p class="notice newer-notice" id="newer-notice" role="status" hidden>Newer stories are available. <a href="/?tab={{ tab }}">Show them</a></p>
+</div>
+
 {% if attention %}
 <div class="alert" role="status">
   {% for s in attention %}<p><strong>{{ s.name }}:</strong> {{ health[s.key]["message"] }}</p>{% endfor %}
