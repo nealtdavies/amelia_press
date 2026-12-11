@@ -6,10 +6,13 @@ import hashlib
 import logging
 import os
 import shutil
+import signal
 import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass
 
-from . import auth, db
+from . import auth, db, liveness
 from .config import Settings
 from .export import export_site
 
@@ -29,6 +32,47 @@ def wrangler_command() -> list[str] | None:
     return [npx, "--yes", "wrangler"] if npx else None
 
 
+def run_wrangler(command: list[str], env: dict[str, str], cwd: os.PathLike[str] | str,
+                 timeout: float = DEPLOY_TIMEOUT_SECONDS) -> tuple[int | None, str]:
+    """Run wrangler and return (exit code, output); exit code None if it timed out.
+
+    Output goes to a temporary file rather than a pipe, and on timeout the whole process
+    tree is ended. On Windows wrangler is a .cmd file that starts node: ending only the
+    .cmd would leave node holding a pipe open, and reading that pipe would never finish.
+    """
+    liveness.beat("upload")
+    with tempfile.TemporaryFile() as out:
+        kwargs = {"start_new_session": True} if sys.platform != "win32" else {}
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out,  # noqa: S603
+                                   stderr=subprocess.STDOUT, env=env, cwd=cwd, **kwargs)
+        try:
+            code: int | None = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _end_tree(process)
+            code = None
+        out.seek(0)
+        return code, out.read().decode("utf-8", errors="replace").strip()
+
+
+def _end_tree(process: subprocess.Popen[bytes]) -> None:
+    """End a process and everything it started."""
+    try:
+        if sys.platform == "win32":
+            # /T ends child processes too, /F forces it.
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],  # noqa: S603, S607
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                           timeout=60)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        log.exception("could not end the upload process tree")
+    try:
+        process.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=30)
+
+
 def _deploy(settings: Settings, folder, branch: str) -> tuple[bool, str]:
     wrangler = wrangler_command()
     if wrangler is None:
@@ -36,12 +80,12 @@ def _deploy(settings: Settings, folder, branch: str) -> tuple[bool, str]:
     command = [*wrangler, "pages", "deploy", str(folder), "--project-name", settings.site.publish_project,
                "--branch", branch, "--commit-dirty=true"]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=DEPLOY_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL, check=False,
-                              env=wrangler_env(settings), cwd=settings.data_dir)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        code, output = run_wrangler(command, wrangler_env(settings), settings.data_dir)
+    except OSError as exc:
         return False, str(exc)
-    return done.returncode == 0, ((done.stdout or "") + (done.stderr or "")).strip()
+    if code is None:
+        return False, f"timed out after {DEPLOY_TIMEOUT_SECONDS} seconds"
+    return code == 0, output
 
 
 def publish_public_assets(settings: Settings) -> None:
@@ -133,13 +177,13 @@ def publish(settings: Settings, database: db.Database) -> PublishResult:
     env = wrangler_env(settings)
     try:
         # Run from the data folder so wrangler never picks up a stray config file from the project.
-        done = subprocess.run(command, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=DEPLOY_TIMEOUT_SECONDS,
-                              stdin=subprocess.DEVNULL, check=False, env=env, cwd=settings.data_dir)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return PublishResult(False, f"Upload did not finish: {exc}")
-    output = (done.stdout + "\n" + done.stderr).strip()
-    if done.returncode != 0:
+        code, output = run_wrangler(command, env, settings.data_dir)
+    except OSError as exc:
+        return PublishResult(False, f"Upload did not start: {exc}")
+    if code is None:
+        return PublishResult(False, f"Upload did not finish within {DEPLOY_TIMEOUT_SECONDS} "
+                                    "seconds and was stopped.")
+    if code != 0:
         log.warning("upload failed: %s", output[-1500:])
         hint = " Run 'npx wrangler login' once on this computer." if "login" in output.lower() else ""
         return PublishResult(False, f"Upload failed.{hint} {output[-300:]}")

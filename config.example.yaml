@@ -14,7 +14,7 @@ schedule:
   run_time: "06:30"       # local time the daily run starts
   refresh_hours: 3        # then look for new stories this often (0 = off)
   refresh_until: "20:00"  # ...until this time
-  retry_minutes: 15       # wait this long before retrying a failed run or upload
+  retry_minutes: 15       # no longer used: failures are retried after 5, 15, 30 and 60 minutes, then hourly
   timezone: Europe/London
 
 browser:

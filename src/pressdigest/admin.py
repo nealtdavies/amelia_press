@@ -186,9 +186,14 @@ def create_admin_app(settings: Settings, database: db.Database,
             return _redirect("/publications", error="no-signin-needed")
 
         def work() -> dict[str, Any]:
-            browser.interactive_login(settings.profile_dir, settings.browser,
-                                      [source.login_url or source.homepage])
+            closed_by_user = browser.interactive_login(settings.profile_dir, settings.browser,
+                                                       [source.login_url or source.homepage])
             _record_signin(settings, key)
+            if not closed_by_user:
+                return {"ok": True, "details": [],
+                        "summary": f"The window was open for {browser.SIGNIN_WINDOW_MINUTES} "
+                                   "minutes, so it was closed to let the daily updates run. "
+                                   "Use Check access to confirm the sign-in worked."}
             return {"ok": True, "summary": "Sign-in window closed. Sign-in saved.",
                     "details": []}
 

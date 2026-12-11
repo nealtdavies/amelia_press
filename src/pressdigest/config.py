@@ -88,7 +88,8 @@ class ScheduleConfig(BaseModel):
     refresh_hours: float = Field(default=3.0, ge=0)
     # ... but not after this time of day.
     refresh_until: time = time(20, 0)
-    # After a failed run or upload, wait this long before trying again.
+    # No longer used, kept so existing config files still load. Failures are now retried
+    # after 5, 15, 30 and 60 minutes, then every hour until they succeed (see scheduler.py).
     retry_minutes: int = Field(default=15, ge=1)
 
     @field_validator("timezone")

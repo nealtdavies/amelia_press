@@ -210,6 +210,17 @@ class Database:
             ).fetchall()
         return [_row_to_article(row, False) for row in rows]
 
+    def requeue_failed_loads(self, digest_date: date) -> int:
+        """Today's articles whose page did not load (a network or site outage) are tried
+        again on the next run. Pages that loaded but could not be read are left alone."""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE articles SET status = ?, error = NULL "
+                "WHERE digest_date = ? AND status = ? AND error LIKE 'page load failed%'",
+                (PENDING, digest_date.isoformat(), FAILED),
+            )
+            return cur.rowcount
+
     def digest_dates(self, limit: int = 60) -> list[date]:
         with self._lock:
             rows = self._conn.execute(

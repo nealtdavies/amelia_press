@@ -15,9 +15,14 @@ from typing import Any, Literal, Protocol
 import openai
 from pydantic import BaseModel, Field, ValidationError
 
+from . import liveness
 from .config import THEMES, AIConfig
 
 log = logging.getLogger(__name__)
+
+# Per request. The library's default is 10 minutes, which, with retries, would let one
+# unresponsive call hold up the morning run for most of an hour.
+REQUEST_TIMEOUT_SECONDS = 90
 
 ARTICLE_SYSTEM = f"""You summarise trade-press articles for a senior television and film executive.
 
@@ -72,10 +77,11 @@ class Summariser(Protocol):
 class OpenAISummariser:
     def __init__(self, cfg: AIConfig, client: openai.OpenAI | None = None) -> None:
         self._cfg = cfg
-        self._client = client or openai.OpenAI(max_retries=4)
+        self._client = client or openai.OpenAI(max_retries=4, timeout=REQUEST_TIMEOUT_SECONDS)
 
     def _call(self, system: str, user: str, schema_model: type[BaseModel]) -> BaseModel:
         """One structured-output request. The SDK converts and validates the schema."""
+        liveness.beat("AI request")
         try:
             response = self._client.chat.completions.parse(
                 model=self._cfg.model,

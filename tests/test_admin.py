@@ -15,8 +15,11 @@ BASE = "http://127.0.0.1:8081"
 @pytest.fixture
 def parts(settings, database, monkeypatch):
     opened: list[list[str]] = []
-    monkeypatch.setattr(admin.browser, "interactive_login",
-                        lambda profile, cfg, urls: opened.append(urls))
+    def fake_login(profile, cfg, urls):
+        opened.append(urls)
+        return True  # the user closed the window
+
+    monkeypatch.setattr(admin.browser, "interactive_login", fake_login)
 
     fetcher = FakeFetcher({"https://variety.com/feed/": Page(
         url="https://variety.com/feed/", status=200,

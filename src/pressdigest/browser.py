@@ -17,10 +17,16 @@ from typing import Protocol
 
 from playwright.sync_api import BrowserContext, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+from . import liveness
 from .config import BrowserConfig
 
 log = logging.getLogger(__name__)
+
+# A sign-in window holds the shared browser profile, which the scheduled runs also need.
+# It closes itself after this long, so a window left open cannot stop the daily updates.
+SIGNIN_WINDOW_MINUTES = 15
 
 
 @dataclass(frozen=True)
@@ -53,6 +59,7 @@ class BrowserFetcher:
     def get_page(self, url: str) -> Page:
         """Load a page in the browser and return its rendered HTML."""
         self._pace()
+        liveness.beat("page load")
         page = self._context.new_page()
         try:
             response = page.goto(
@@ -71,6 +78,7 @@ class BrowserFetcher:
     def get_raw(self, url: str) -> Page:
         """Fetch a resource (such as a feed) with the browser's own session."""
         self._pace()
+        liveness.beat("feed fetch")
         response = self._context.request.get(
             url, timeout=self._cfg.page_timeout_seconds * 1000
         )
@@ -103,8 +111,14 @@ def fetcher(profile_dir: Path, cfg: BrowserConfig) -> Iterator[BrowserFetcher]:
         yield BrowserFetcher(context, cfg)
 
 
-def interactive_login(profile_dir: Path, cfg: BrowserConfig, urls: list[str]) -> None:
-    """Open a visible browser on each sign-in page and wait until it is closed."""
+def interactive_login(profile_dir: Path, cfg: BrowserConfig, urls: list[str],
+                      minutes: float = SIGNIN_WINDOW_MINUTES) -> bool:
+    """Open a visible browser on each sign-in page and wait until it is closed.
+
+    Returns False if the window was still open after ``minutes`` and was closed
+    automatically. Sign-ins completed before then are kept: the profile saves them as
+    they happen.
+    """
     with open_browser(profile_dir, cfg, headless=False) as context:
         pages = context.pages
         for index, url in enumerate(urls):
@@ -113,6 +127,12 @@ def interactive_login(profile_dir: Path, cfg: BrowserConfig, urls: list[str]) ->
                 page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             except PlaywrightError as exc:
                 log.warning("could not open %s: %s", url, exc)
-        print("Sign in to each publication in the browser window, then close the window.")
-        # Closing the browser window closes the persistent context. timeout=0 waits indefinitely.
-        context.wait_for_event("close", timeout=0)
+        print("Sign in to each publication in the browser window, then close the window. "
+              f"It closes by itself after {minutes:g} minutes.")
+        # Closing the browser window closes the persistent context.
+        try:
+            context.wait_for_event("close", timeout=minutes * 60_000)
+        except PlaywrightTimeout:
+            log.warning("sign-in window left open for %g minutes; closing it", minutes)
+            return False  # open_browser closes the context on the way out
+        return True

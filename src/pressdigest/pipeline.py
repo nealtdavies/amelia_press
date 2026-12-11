@@ -69,20 +69,53 @@ def _run(settings: Settings, database: db.Database,
          open_fetcher: Callable[[], AbstractContextManager[Fetcher]],
          summariser: Summariser, digest_date: date) -> dict[str, Any]:
     issues: list[str] = []
+    unreachable: list[str] = []
     summarised_before = {a.id for a in database.articles_for_date(digest_date) if a.summary}
+    retried = database.requeue_failed_loads(digest_date)
+    if retried:
+        log.info("trying %s article(s) again that failed to load earlier", retried)
     with open_fetcher() as fetcher:
         for source in settings.enabled_sources():
             problem = _process_source(source, fetcher, database, summariser, digest_date)
             if problem:
                 issues.append(f"{source.name}: {problem}")
+                health = database.source_health().get(source.key)
+                if health is not None and health["state"] == "error":
+                    unreachable.append(source.key)
 
+    _catch_up_summaries(settings, database, summariser, digest_date)
     summarised_after = {a.id for a in database.articles_for_date(digest_date) if a.summary}
     existing = database.overview(digest_date)
     # Nothing new to rank: keep the existing overview rather than pay to rebuild it.
     if summarised_after != summarised_before or not (existing and existing.get("top_stories")):
         _build_overview(settings, database, summariser, digest_date)
     counts = Counter(a.status for a in database.articles_for_date(digest_date))
-    return {"counts": dict(counts), "issues": issues}
+    sources = len(settings.enabled_sources())
+    return {"counts": dict(counts), "issues": issues,
+            # Every publication failed to list its stories: most likely the internet or a
+            # wider outage, so the scheduler tries the whole run again soon.
+            "all_unreachable": sources > 0 and len(unreachable) == sources}
+
+
+def _catch_up_summaries(settings: Settings, database: db.Database, summariser: Summariser,
+                        digest_date: date) -> None:
+    """Summarise articles that were read but not summarised, for example because the AI
+    service was down during an earlier run. The article text is already stored."""
+    names = {s.key: s.name for s in settings.sources}
+    missing = [a for a in database.articles_for_date(digest_date, with_body=True)
+               if a.status in (db.FULL, db.PARTIAL) and a.body_text and not a.summary]
+    for article in missing:
+        result = summariser.summarise_article(
+            publication=names.get(article.source_key, article.source_key),
+            title=article.title, text=article.body_text,
+            is_preview=article.status == db.PARTIAL)
+        if result.summary is None:
+            log.warning("summaries still unavailable (%s); will try again on the next run",
+                        result.error)
+            return  # the AI is still down: stop rather than fail every remaining article
+        database.update_article(article.id, summary=result.summary.summary,
+                                theme=result.summary.theme,
+                                claim_type=result.summary.claim_type, error=None)
 
 
 def _process_source(source: SourceConfig, fetcher: Fetcher, database: db.Database,

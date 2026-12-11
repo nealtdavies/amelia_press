@@ -8,8 +8,10 @@ import logging
 import os
 import sys
 import threading
+import time
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
+from datetime import date
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -81,14 +83,33 @@ class _LazySummariser:
         return self._get().overview(items, limit)
 
 
+# A sign-in window holds the browser for at most browser.SIGNIN_WINDOW_MINUTES, so a run
+# that has waited longer than this gives up and is retried by the scheduler.
+BROWSER_WAIT_MINUTES = browser.SIGNIN_WINDOW_MINUTES + 5
+
+
+class BrowserBusy(RuntimeError):
+    """The shared browser stayed in use (a sign-in window or check) for too long."""
+
+
 def _open_fetcher(settings: Settings, lock: threading.Lock | None = None):  # noqa: ANN202
     """Opens the shared browser profile. The lock stops the admin site opening a
-    sign-in window while a run is using the same profile (only one may at a time)."""
+    sign-in window while a run is using the same profile (only one may at a time).
+    A run never waits for it indefinitely."""
     @contextmanager
     def _open() -> Iterator[browser.BrowserFetcher]:
-        with lock if lock is not None else nullcontext():
+        if lock is None:
             with browser.fetcher(settings.profile_dir, settings.browser) as fetch:
                 yield fetch
+            return
+        if not lock.acquire(timeout=BROWSER_WAIT_MINUTES * 60):
+            raise BrowserBusy(f"the browser was busy for over {BROWSER_WAIT_MINUTES} minutes "
+                              "(a sign-in window or check was open)")
+        try:
+            with browser.fetcher(settings.profile_dir, settings.browser) as fetch:
+                yield fetch
+        finally:
+            lock.release()
 
     return _open
 
@@ -137,7 +158,10 @@ def cmd_login(settings: Settings, args: argparse.Namespace) -> int:
         return 1
     urls = [s.login_url or s.homepage for s in chosen]
     print("Opening:", ", ".join(s.name for s in chosen))
-    browser.interactive_login(settings.profile_dir, settings.browser, urls)
+    # Several sites at once, run by hand, so allow longer than the control page's window.
+    if not browser.interactive_login(settings.profile_dir, settings.browser, urls, minutes=60):
+        print("The window was open for an hour, so it was closed. Sign-ins completed before "
+              "then are kept.")
     print("Browser closed. Sign-ins are saved in", settings.profile_dir)
     return 0
 
@@ -172,6 +196,39 @@ def cmd_run(settings: Settings, _: argparse.Namespace) -> int:
     return 0
 
 
+STALL_CHECK_SECONDS = 60
+STALL_EXIT_CODE = 3
+
+
+def _start_stall_watch(settings: Settings, scheduler: object) -> None:
+    """Restart the server if it stops making progress.
+
+    Every step of a run has its own time limit, so a long silence (``liveness.STALL_LIMIT``)
+    or a dead scheduler means something is stuck. The process then exits, and
+    'Start Press Digest.bat' starts it again 15 seconds later. Nothing is lost: the
+    database records every finished step, and the next start tidies up the interrupted run.
+    """
+    from . import liveness
+
+    def _watch() -> None:
+        while True:
+            time.sleep(STALL_CHECK_SECONDS)
+            seconds, last = liveness.silence()
+            dead = not scheduler.is_alive()  # type: ignore[attr-defined]
+            if not dead and seconds <= liveness.STALL_LIMIT.total_seconds():
+                continue
+            reason = ("the scheduler stopped" if dead
+                      else f"no progress for {int(seconds // 60)} minutes (last step: {last})")
+            log.critical("restarting the server: %s", reason)
+            alerts.send(settings, "Press Digest restarted itself",
+                        f"It was stuck ({reason}), so it restarted. No action is needed "
+                        "unless this keeps happening.")
+            logging.shutdown()
+            os._exit(STALL_EXIT_CODE)
+
+    threading.Thread(target=_watch, name="stall-watch", daemon=True).start()
+
+
 def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     import uvicorn
 
@@ -188,11 +245,23 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
 
     # True while the website on Cloudflare is behind the local data (new stories, or a failed upload).
     publish_due = {"value": True}
+    # True when the last full run could not reach any publication (an internet or wider
+    # outage), so a retry must repeat the whole run, not only the upload.
+    rerun_needed = {"value": False}
+
+    def content_signature(day: date) -> tuple[object, ...]:
+        """Changes whenever anything shown on the site for ``day`` changes."""
+        articles = database.articles_for_date(day)
+        return (tuple((a.id, a.status, a.summary) for a in articles),
+                repr(database.overview(day)))
 
     def publish_site() -> bool:
         from .publish import is_configured, publish
 
-        if not is_configured(settings) or not publish_due["value"]:
+        if not is_configured(settings):
+            publish_due["value"] = False  # nothing to upload to
+            return True
+        if not publish_due["value"]:
             return True
         result = publish(settings, database)
         (log.info if result.ok else log.warning)("publish: %s", result.message)
@@ -201,22 +270,31 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
         return result.ok
 
     def run_and_publish(trigger: str) -> bool:
-        """One run, then an upload if anything new arrived. False if the upload failed."""
+        """One run, then an upload if anything changed. False if anything needs retrying."""
         day = today_local(settings)
-        before = len(database.articles_for_date(day))
+        before = content_signature(day)
+        rerun_needed["value"] = True  # until this run finishes
         try:
-            run_digest(settings, database, open_fetcher, summariser, trigger=trigger)
+            detail = run_digest(settings, database, open_fetcher, summariser, trigger=trigger)
         finally:
             alerts.notify_problems(settings, database)
-        if len(database.articles_for_date(day)) != before:
+        rerun_needed["value"] = bool(detail.get("all_unreachable"))
+        if content_signature(day) != before:
             publish_due["value"] = True
-        return publish_site()
+        published = publish_site()
+        return published and not rerun_needed["value"]
 
     def scheduled_run() -> bool:
         if not auth.has_api_key(settings.data_dir):
             log.warning("scheduled run skipped: no OpenAI API key yet (add one on the control page)")
             return True
         return run_and_publish("scheduled")
+
+    def retry_step() -> bool:
+        """Repeat only what failed: the whole run after an outage, otherwise the upload."""
+        if rerun_needed["value"]:
+            return scheduled_run()
+        return publish_site()
 
     def manual_run() -> None:
         def _target() -> None:
@@ -230,13 +308,21 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
 
         threading.Thread(target=_target, name="manual-run", daemon=True).start()
 
-    def gave_up() -> None:
-        alerts.send(settings, "Press Digest is failing",
-                    "Today's updates failed several times in a row. Open the control page "
-                    "on the server PC and check the Logs tab.", urgent=True)
+    def failing(failures: int) -> None:
+        alerts.send(settings, "Press Digest is not updating",
+                    f"The last {failures} attempts failed. It keeps trying every hour and will "
+                    "recover by itself when the problem clears. To look now, open the control "
+                    "page on the server PC and check the Logs tab.", urgent=True)
 
-    scheduler = DailyScheduler(settings, database, scheduled_run, on_give_up=gave_up)
+    def recovered() -> None:
+        alerts.send(settings, "Press Digest is updating again",
+                    "The problem has cleared and the website is up to date.")
+
+    scheduler = DailyScheduler(settings, database, scheduled_run, retry=retry_step,
+                               needs_retry=lambda: publish_due["value"],
+                               on_failing=failing, on_recovered=recovered)
     scheduler.start()
+    _start_stall_watch(settings, scheduler)
     if settings.admin.enabled:
         from .admin import start_admin
 
