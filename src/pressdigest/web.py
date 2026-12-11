@@ -124,6 +124,7 @@ def day_context(settings: Settings, database: db.Database, selected: date, tab: 
     dates = database.digest_dates(limit=60)
     older = next((d for d in dates if d < selected), None)
     newer = next((d for d in reversed(dates) if d > selected), None)
+    latest = dates[0] if dates else selected
     health = database.source_health()
     return {
         "view": view,
@@ -131,6 +132,7 @@ def day_context(settings: Settings, database: db.Database, selected: date, tab: 
         "sources": sources,
         "older": older,
         "newer": newer,
+        "latest": latest,
         "terms": database.watch_terms(),
         "health": health,
         "attention": [s for s in sources

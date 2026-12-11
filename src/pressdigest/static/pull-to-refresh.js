@@ -1,4 +1,5 @@
-// Pull down at the top of the page to reload. iOS home-screen apps have no built-in refresh.
+// Pull down at the top of the page (or press Refresh) to see the newest stories.
+// iOS home-screen apps have no built-in refresh.
 (function () {
   var LIMIT = 80, startY = null, pulled = 0;
   var bar = document.createElement("div");
@@ -23,12 +24,17 @@
   window.addEventListener("touchend", function () {
     if (startY !== null && pulled >= LIMIT) {
       bar.textContent = "Refreshing...";
-      location.reload();
+      refresh();
     } else {
       show(0);
     }
     startY = null;
   }, { passive: true });
   var btn = document.querySelector(".refresh");
-  if (btn) btn.addEventListener("click", function () { btn.textContent = "Refreshing..."; location.reload(); });
+  if (btn) btn.addEventListener("click", function () { btn.textContent = "Refreshing..."; refresh(); });
+  // Asked for by the reader: open the newest day on the same tab (see latest.js).
+  function refresh() {
+    if (window.pressDigestGoToLatest) window.pressDigestGoToLatest();
+    else location.reload();
+  }
 })();

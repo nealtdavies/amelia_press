@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/static/style.css">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body{% if static_site %} data-version="{{ site_version }}" data-tab="{{ tab }}"{% endif %}>
   <header class="site-header">
     <div class="wrap header-row">
       <span></span>
@@ -25,6 +25,7 @@
   <main class="wrap">
     {% block content %}{% endblock %}
   </main>
+  <script src="/static/latest.js" defer></script>
   <script src="/static/pull-to-refresh.js" defer></script>
 </body>
 </html>

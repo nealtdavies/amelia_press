@@ -7,9 +7,10 @@ the host (Cloudflare Access), so the pages themselves carry no forms.
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import jinja2
@@ -63,6 +64,9 @@ def export_site(settings: Settings, database: db.Database, out_dir: Path) -> int
 
     days = database.digest_dates(limit=MAX_DAYS) or [today_local(settings)]
     tabs = ["top", "watchlist", "status", *(s.key for s in settings.enabled_sources())]
+    # Changes with every export. Pages carry it, and latest.json holds the newest, so an
+    # open page can tell when newer stories have been published.
+    version = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     pages = 0
     for day in days:
         for tab in tabs:
@@ -71,7 +75,7 @@ def export_site(settings: Settings, database: db.Database, out_dir: Path) -> int
                                   day_href=static_day_href, static_site=True)
             html = template.render(**context, site_title=settings.site.title,
                                    csrf="", notice=None, can_run=False,
-                                   icon_url=public_icon_url(settings))
+                                   icon_url=public_icon_url(settings), site_version=version)
             target = out_dir / "day" / day.isoformat() / tab / "index.html"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(html, encoding="utf-8")
@@ -80,6 +84,8 @@ def export_site(settings: Settings, database: db.Database, out_dir: Path) -> int
                 pages += 1
             pages += 1
 
+    (out_dir / "latest.json").write_text(
+        json.dumps({"latest": days[0].isoformat(), "version": version}), encoding="utf-8")
     shutil.copytree(PACKAGE_DIR / "static", out_dir / "static")
     headers = "/*\n" + "".join(f"  {k}: {v}\n" for k, v in _HEADERS.items())
     (out_dir / "_headers").write_text(headers, encoding="utf-8")

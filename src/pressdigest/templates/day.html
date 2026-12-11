@@ -18,6 +18,20 @@
 <p class="updated">Updated {{ updated_at | localtime }}
   <button type="button" class="link-button refresh" aria-label="Refresh">&#8635; Refresh</button></p>
 
+{% if view.day < latest %}
+<p class="notice older-day">This is an earlier day.
+  <a class="latest-button" href="{{ day_href(latest, tab) }}">Go to latest &rarr;</a></p>
+{% endif %}
+{% if static_site %}
+{# Shown by latest.js when newer stories are published. It floats over the bottom of the
+   screen, so the text being read never moves; the reader chooses whether to go. #}
+<div class="newer-notice" id="newer-notice" role="status" hidden>
+  <span>Newer stories are available.</span>
+  <a class="latest-button" href="/">Show them &rarr;</a>
+  <button type="button" class="link-button dismiss">Not now</button>
+</div>
+{% endif %}
+
 {% if notice == "run-started" %}<p class="notice">A run has started. Refresh in a few minutes.</p>{% endif %}
 {% if notice == "invalid-term" %}<p class="alert">That entry was empty or too long.</p>{% endif %}
 

@@ -245,3 +245,16 @@ button, .tabs a, .menu summary, .menu-list a { min-height: 40px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e5484d; margin-left: 4px; vertical-align: middle; }
 .issue { font-size: 0.75rem; color: #e5484d; margin-left: 3px; }
 .tabs a[aria-current="page"] .issue { color: inherit; }
+
+/* "Go to latest" on earlier days, and the notice shown when newer stories are published.
+   The notice appears in place: nothing on the page moves or reloads by itself. */
+.older-day, .newer-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.newer-notice {
+  position: fixed; z-index: 20; left: 12px; right: 12px; margin: 0 auto; max-width: 640px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  padding: 10px 14px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+.newer-notice .dismiss { margin-left: auto; color: var(--muted); }
+.newer-notice[hidden] { display: none; }
+.latest-button { color: var(--accent); font-weight: 600; white-space: nowrap; }

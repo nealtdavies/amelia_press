@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from conftest import FakeFetcher, FakeSummariser, article_html, opener, rss
 
-from pressdigest import browser, cli, db, liveness, pipeline, publish, scheduler
+from pressdigest import browser, cli, db, liveness, publish, scheduler
 from pressdigest.browser import Page
 from pressdigest.pipeline import run_digest
 from pressdigest.scheduler import ALERT_AFTER_FAILURES, DailyScheduler, retry_delay
@@ -357,7 +357,6 @@ def test_stall_limit_exceeds_every_step_time_limit() -> None:
     from pressdigest.summarise import REQUEST_TIMEOUT_SECONDS
 
     limit = liveness.STALL_LIMIT.total_seconds()
-    assert publish.DEPLOY_TIMEOUT_SECONDS < limit
-    assert REQUEST_TIMEOUT_SECONDS * 5 < limit  # one AI request and its four retries
-    assert cli.BROWSER_WAIT_MINUTES * 60 < limit
-    assert pipeline.MAX_ITEM_AGE  # imported so the module is loaded for the checks above
+    assert limit > publish.DEPLOY_TIMEOUT_SECONDS
+    assert limit > REQUEST_TIMEOUT_SECONDS * 5  # one AI request and its four retries
+    assert limit > cli.BROWSER_WAIT_MINUTES * 60
