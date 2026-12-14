@@ -14,7 +14,7 @@ from . import db
 from .browser import Fetcher
 from .config import Settings, SourceConfig
 from .discovery import discover
-from .extract import classify_page
+from .extract import classify_page, published_date
 from .summarise import Summariser
 
 log = logging.getLogger(__name__)
@@ -22,6 +22,15 @@ log = logging.getLogger(__name__)
 # Feed items older than this are ignored. Covers a missed day without flooding
 # the page on the very first run.
 MAX_ITEM_AGE = timedelta(hours=48)
+
+# Stories found on a listing page carry no date. A story whose page says it was published
+# this long before the day it was found is old news (for example still on the listing
+# after an outage) and is not shown.
+OLD_AFTER = timedelta(days=2)
+# How far back already-collected stories have their publish date checked, and how many
+# per run, so the first run after an update tidies recent days without taking hours.
+RECHECK_DAYS = 7
+RECHECK_PER_RUN = 150
 
 _run_lock = threading.Lock()
 
@@ -83,6 +92,11 @@ def _run(settings: Settings, database: db.Database,
                 if health is not None and health["state"] == "error":
                     unreachable.append(source.key)
 
+        tidied_days = _recheck_dates(settings, database, fetcher, digest_date)
+
+    # Earlier days that lost old stories get their top stories chosen again.
+    for day in sorted(tidied_days - {digest_date}):
+        _build_overview(settings, database, summariser, day)
     _catch_up_summaries(settings, database, summariser, digest_date)
     summarised_after = {a.id for a in database.articles_for_date(digest_date) if a.summary}
     existing = database.overview(digest_date)
@@ -95,6 +109,42 @@ def _run(settings: Settings, database: db.Database,
             # Every publication failed to list its stories: most likely the internet or a
             # wider outage, so the scheduler tries the whole run again soon.
             "all_unreachable": sources > 0 and len(unreachable) == sources}
+
+
+def _recheck_dates(settings: Settings, database: db.Database, fetcher: Fetcher,
+                   digest_date: date) -> set[date]:
+    """Look up the publish date of recent stories collected before dates were checked, and
+    hide the ones that were old news. Each story is checked once. Returns the days that
+    lost stories."""
+    sources = {s.key: s for s in settings.enabled_sources() if s.mode == "full"}
+    health = database.source_health()
+    since = digest_date - timedelta(days=RECHECK_DAYS)
+    hidden = 0
+    tidied: set[date] = set()
+    for article in database.undated_to_check(since, RECHECK_PER_RUN):
+        source = sources.get(article.source_key)
+        state = health[article.source_key]["state"] if article.source_key in health else "ok"
+        if source is None or state == "blocked":
+            continue  # never press a site that refused access
+        try:
+            page = fetcher.get_page(article.url)
+        except Exception as exc:  # noqa: BLE001 - try again on a later run
+            log.info("date check for %s postponed: %s", article.url, exc)
+            continue
+        published = published_date(page.body, page.url)
+        if published is None:
+            database.update_article(article.id, date_checked=1)
+            continue
+        database.update_article(article.id, published_at=published.isoformat(), date_checked=1)
+        found_on = date.fromisoformat(article.digest_date)
+        if is_old(published, found_on):
+            database.update_article(article.id, status=db.OLD,
+                                    error=f"published {published.isoformat()}: old news")
+            hidden += 1
+            tidied.add(found_on)
+    if hidden:
+        log.info("hid %s story/stories that turned out to be old news", hidden)
+    return tidied
 
 
 def _catch_up_summaries(settings: Settings, database: db.Database, summariser: Summariser,
@@ -178,9 +228,13 @@ def _looks_signed_out(source: SourceConfig, statuses: Counter[str]) -> bool:
     even when no paywall wording was configured to say so."""
     if not source.needs_login:
         return False
-    total = sum(statuses.values())
+    total = sum(n for status, n in statuses.items() if status != db.OLD)
     previews = statuses[db.PARTIAL] + statuses[db.LOGIN_REQUIRED]
     return total >= 3 and previews / total >= 0.6
+
+
+def is_old(published: date, digest_date: date) -> bool:
+    return published < digest_date - OLD_AFTER
 
 
 def _process_article(source: SourceConfig, article: db.Article, fetcher: Fetcher,
@@ -190,6 +244,18 @@ def _process_article(source: SourceConfig, article: db.Article, fetcher: Fetcher
     except Exception as exc:
         database.update_article(article.id, status=db.FAILED, error=f"page load failed: {exc}")
         return db.FAILED
+
+    if article.published_at is None:
+        # Found without a date (a listing page, or a feed item with none): use the page's own.
+        published = published_date(page.body, page.url)
+        if published is not None:
+            database.update_article(article.id, published_at=published.isoformat(), date_checked=1)
+            if is_old(published, date.fromisoformat(article.digest_date)):
+                database.update_article(article.id, status=db.OLD,
+                                        error=f"published {published.isoformat()}: old news")
+                return db.OLD
+        else:
+            database.update_article(article.id, date_checked=1)
 
     extraction = classify_page(
         http_status=page.status,

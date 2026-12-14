@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -250,7 +250,12 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     publish_due = {"value": True}
     # True when the last full run could not reach any publication (an internet or wider
     # outage), so a retry must repeat the whole run, not only the upload.
-    rerun_needed = {"value": False}
+    # Also True at start-up when collected stories still need their publish date checked
+    # (the first start after the update that added it), so old news is tidied straight away.
+    from .pipeline import RECHECK_DAYS
+
+    rerun_needed = {"value": bool(database.undated_to_check(
+        today_local(settings) - timedelta(days=RECHECK_DAYS), 1))}
 
     def content_signature(day: date) -> tuple[object, ...]:
         """Changes whenever anything shown on the site for ``day`` changes."""
@@ -322,7 +327,7 @@ def cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
                     "The problem has cleared and the website is up to date.")
 
     scheduler = DailyScheduler(settings, database, scheduled_run, retry=retry_step,
-                               needs_retry=lambda: publish_due["value"],
+                               needs_retry=lambda: publish_due["value"] or rerun_needed["value"],
                                on_failing=failing, on_recovered=recovered)
     scheduler.start()
     _start_stall_watch(settings, scheduler)

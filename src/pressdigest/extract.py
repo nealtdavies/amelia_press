@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
+import logging
 import re
+from dataclasses import dataclass
+from datetime import date
 
 import trafilatura
+from htmldate import find_date
 
 from . import db
 
@@ -29,6 +31,23 @@ _HIDDEN = re.compile(r"<(script|style|noscript)\b.*?</\1\s*>|<!--.*?-->", re.S |
 
 def _visible(html: str) -> str:
     return _HIDDEN.sub(" ", html)
+
+
+log = logging.getLogger(__name__)
+
+
+def published_date(html: str, url: str) -> date | None:
+    """The article's own publish date, or None if the page does not state one.
+
+    Only the page's metadata and date markup, and a date in its address, are used: the
+    first publication date, not the last update. Dates mentioned in the text are ignored.
+    """
+    try:
+        found = find_date(html, extensive_search=False, original_date=True, url=url)
+        return date.fromisoformat(found) if found else None
+    except Exception:  # noqa: BLE001 - a date we cannot read is treated as unknown
+        log.debug("no publish date for %s", url, exc_info=True)
+        return None
 
 
 BLOCK_STATUS_CODES = frozenset({401, 403, 429})

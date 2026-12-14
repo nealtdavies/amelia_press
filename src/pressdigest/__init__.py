@@ -2,4 +2,4 @@
 
 __version__ = "0.1.0"
 # Identifies the installed update in the log, so an install can be confirmed.
-BUILD = "2026-12-11"
+BUILD = "2026-12-14"

@@ -48,6 +48,7 @@ state, runs, settings and logs. Phone alerts are sent through [ntfy](https://ntf
 | No publication could be reached | The whole run is repeated on the same schedule. |
 | Article pages failed to load | Tried again on the next run. Sites that refused access are not retried. |
 | Summaries missed while the AI was down | Filled in on the next run from the stored text. |
+| A story found without a date (listing pages, undated feeds) | Its page's own publish date is read; if it was published more than two days earlier it is old news and not shown. Stories collected before this check existed are checked once, up to a week back. |
 | A sign-in window left open on the control page | Closes itself after 15 minutes, so it cannot hold up the updates. |
 | The server stops making progress for 45 minutes | It restarts itself; `Start Press Digest.bat` brings it back in 15 seconds. |
 | Updates failing for about two hours | One phone alert, and another when they recover. |

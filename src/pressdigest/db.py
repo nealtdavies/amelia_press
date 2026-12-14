@@ -75,6 +75,7 @@ BLOCKED = "blocked"                # site refused or challenged automated access
 FAILED = "failed"                  # page or extraction error
 HEADLINE = "headline"              # headline-only source (e.g. FT)
 PENDING = "pending"                # discovered, not yet processed
+OLD = "old"                        # published days before it was found: not shown
 
 UNREAD_STATUSES = (LOGIN_REQUIRED, BLOCKED, FAILED)
 
@@ -125,6 +126,17 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Bring a database made by an earlier version up to date."""
+        with self._lock:
+            columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(articles)")}
+            if "date_checked" not in columns:
+                # 1 once the article's own publish date has been looked for.
+                self._conn.execute(
+                    "ALTER TABLE articles ADD COLUMN date_checked INTEGER NOT NULL DEFAULT 0")
+                self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -180,7 +192,7 @@ class Database:
 
     def update_article(self, article_id: int, **fields: Any) -> None:
         allowed = {"status", "word_count", "body_text", "summary", "theme",
-                   "claim_type", "error", "title"}
+                   "claim_type", "error", "title", "published_at", "date_checked"}
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"cannot update fields: {sorted(unknown)}")
@@ -195,12 +207,27 @@ class Database:
             )
 
     def articles_for_date(self, digest_date: date, *, with_body: bool = False) -> list[Article]:
+        """The day's stories. Old stories found late (status OLD) are never shown."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM articles WHERE digest_date = ? ORDER BY source_key, id",
-                (digest_date.isoformat(),),
+                "SELECT * FROM articles WHERE digest_date = ? AND status != ? "
+                "ORDER BY source_key, id",
+                (digest_date.isoformat(), OLD),
             ).fetchall()
         return [_row_to_article(row, with_body) for row in rows]
+
+    def undated_to_check(self, since: date, limit: int) -> list[Article]:
+        """Stories from ``since`` onwards whose publish date has not been looked for yet.
+        Headline-only stories are never opened, and sites that refused access are not
+        asked again."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM articles WHERE digest_date >= ? AND published_at IS NULL "
+                "AND date_checked = 0 AND status NOT IN (?, ?, ?, ?) "
+                "ORDER BY digest_date DESC, id LIMIT ?",
+                (since.isoformat(), OLD, HEADLINE, BLOCKED, PENDING, limit),
+            ).fetchall()
+        return [_row_to_article(row, False) for row in rows]
 
     def pending_articles(self, digest_date: date) -> list[Article]:
         with self._lock:
@@ -224,8 +251,9 @@ class Database:
     def digest_dates(self, limit: int = 60) -> list[date]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT DISTINCT digest_date FROM articles ORDER BY digest_date DESC LIMIT ?",
-                (limit,),
+                "SELECT DISTINCT digest_date FROM articles WHERE status != ? "
+                "ORDER BY digest_date DESC LIMIT ?",
+                (OLD, limit),
             ).fetchall()
         return [date.fromisoformat(row["digest_date"]) for row in rows]
 
