@@ -1,0 +1,143 @@
+# Release Me — Architecture & Delivery Plan
+
+Status: **v0.1 scaffold** (end-to-end pipeline running on mock analysers).
+Audience: engineering, product, legal/compliance.
+
+---
+
+## 1. Product goal
+
+A paid cloud service where productions upload a programme (plus their release
+paperwork). Release Me analyses every shot and the full soundtrack and returns an
+**interactive clearance report** covering:
+
+| Area | What is detected | How it is resolved |
+|---|---|---|
+| **People** | Every distinct face tracked across the programme | Matched against production release forms (face vs. headshot, caption/transcript name, age, profession, location); public figures via celebrity recognition |
+| **Logos & branding** | Brand marks, signage, packaging | Logo recognition plus prominence (screen time) |
+| **Art & archive** | Artwork, photographs, archive inserts | Reverse image / web-match to find origin and likely rights holder |
+| **Locations** | Landmarks, identifiable places | Landmark detection plus audio/transcript cues, matched to location releases |
+| **Music** | Every cue: commercial, production library, original | Audio fingerprinting against commercial and production-library catalogues |
+
+Every finding carries **timecodes, a confidence score, the evidence behind it
+and a clearance status** (`uncleared` / `needs_review` / `likely_cleared`).
+Only a human reviewer can mark something *cleared*. The tool is decision support.
+
+## 2. System overview
+
+```
+ Browser ──► API (FastAPI) ──► Object storage (uploads, frames, audio, reports)
+               │    ▲
+               │    └── Billing (Stripe Checkout → webhook)
+               ▼
+           Job queue ──► Workers
+                           1. Ingest   ffprobe validation, quote
+                           2. Extract  scene-change + periodic frames, 16 kHz audio
+                           3. Analyse  faces │ logos │ art/archive │ locations │ music │ speech
+                           4. Match    people ↔ releases, items ↔ material/location/music releases
+                           5. Report   JSON + interactive HTML
+```
+
+### v0.1 (this commit) vs. target
+
+| Concern | v0.1 | Target (production) |
+|---|---|---|
+| API | FastAPI, single process | FastAPI behind load balancer, authenticated (SSO/OAuth), per-organisation tenancy |
+| Jobs | FastAPI `BackgroundTasks` | Durable queue (e.g. SQS / Celery + Redis), GPU worker pool, retries |
+| Storage | Local disk + SQLite | S3/GCS with encryption at rest, signed URLs, PostgreSQL |
+| Billing | Stub (auto-paid) | Stripe Checkout, fulfil on verified `checkout.session.completed` webhook |
+| Analysers | Deterministic mocks | Vendor adapters (§4) behind the same `Protocol` interfaces |
+| Upload | Single multipart POST | Resumable direct-to-bucket upload (broadcast masters are 10–100+ GB) |
+
+## 3. Code map
+
+| Module | Responsibility |
+|---|---|
+| `release_me/config.py` | Environment-driven immutable settings |
+| `release_me/models.py` | Pydantic domain models: jobs, releases, findings, report |
+| `release_me/media.py` | ffprobe/ffmpeg: probe, frame sampling, audio extraction |
+| `release_me/providers/` | Analyser contracts (`base.py`), mock set, registry |
+| `release_me/releases.py` | CSV/JSON release-document parsing and validation |
+| `release_me/matching.py` | Weighted multi-signal person ↔ release matching |
+| `release_me/pipeline.py` | Orchestration and clearance rules |
+| `release_me/report.py`, `templates/report.html` | Interactive, self-contained HTML report |
+| `release_me/billing.py` | Per-minute quote, billing gateway interface |
+| `release_me/storage.py` | Job repository and per-job workspace |
+| `release_me/api.py` | HTTP API and upload page |
+
+### Frame sampling
+
+`select='gt(scene,T)+isnan(prev_selected_t)+gte(t-prev_selected_t,2)'` keeps a frame
+at every scene change **and** at least every 2 s, so static shots such as a logo held on
+screen are never skipped. Verified against the FFmpeg `select` filter docs and
+covered by `tests/test_media.py`.
+
+### Matching model
+
+Signals are weighted (face 0.60, name 0.25, age 0.08, profession 0.07). Confidence is
+the weighted mean over the signals **available** for that pair. Rules:
+
+* No face or name signal → no match is proposed.
+* Name-only matches are capped below the *likely cleared* threshold (0.80).
+* A match to an **unsigned** release is reported as `uncleared`.
+
+The weights are engineering defaults. They **must be calibrated** on a labelled
+validation set before launch (§6).
+
+## 4. Candidate vendors (verified against vendor documentation)
+
+None are wired in yet. Each slots in behind an existing `Protocol`.
+
+| Capability | Candidate | Documented operation | Source |
+|---|---|---|---|
+| Face ↔ release headshot | AWS Rekognition | `StartFaceSearch` / `GetFaceSearch` against a per-job face collection (video in S3, async) | [API_StartFaceSearch](https://docs.aws.amazon.com/rekognition/latest/APIReference/API_StartFaceSearch.html), [CLI get-face-search](https://docs.aws.amazon.com/cli/latest/reference/rekognition/get-face-search.html) |
+| Public figures | AWS Rekognition | `StartCelebrityRecognition` / `GetCelebrityRecognition` | [API_StartCelebrityRecognition](https://docs.aws.amazon.com/rekognition/latest/APIReference/API_StartCelebrityRecognition.html), [Dev guide](https://docs.aws.amazon.com/rekognition/latest/dg/celebrities-video-sqs.html) |
+| Logos (video) | Google Video Intelligence | `LOGO_RECOGNITION`, 100k+ brands, screen-time tracking | [Logo recognition](https://docs.cloud.google.com/video-intelligence/docs/feature-logo-recognition), [How-to](https://docs.cloud.google.com/video-intelligence/docs/logo-recognition) |
+| Logos (stills) | Google Cloud Vision | `LOGO_DETECTION` | [Detect logos](https://docs.cloud.google.com/vision/docs/detecting-logos) |
+| Art / archive provenance | Google Cloud Vision | `WEB_DETECTION`: matching images and pages | [Detect web entities](https://docs.cloud.google.com/vision/docs/detecting-web) |
+| Locations | Google Cloud Vision | `LANDMARK_DETECTION`: name and lat/lng | [Detect landmarks](https://docs.cloud.google.com/vision/docs/detecting-landmarks), [Codelab](https://developers.google.com/codelabs/cloud-vision-intro) |
+| Music | ACRCloud | File/stream identification, broadcast monitoring | [ACRCloud docs](https://docs.acrcloud.com/tutorials/recognize-music), [Broadcast monitoring](https://acrcloud.com/broadcast-monitoring) |
+| Payments | Stripe | Checkout + `checkout.session.completed` webhook fulfilment | [Fulfillment](https://docs.stripe.com/checkout/fulfillment), [Usage-based billing](https://docs.stripe.com/get-started/use-cases/usage-based-billing) |
+
+**Still to confirm with vendors:** whether production-music libraries (e.g. Audio
+Network) are in ACRCloud's catalogue or need a custom bucket; pricing and quotas for
+each API; data-residency (UK/EU) options.
+
+## 5. Legal & privacy constraints (product-defining)
+
+Faces used to identify people are **biometric special-category data** under UK/EU
+GDPR Art. 9. In the US, Illinois BIPA requires written informed consent *before*
+collection and carries a private right of action (amended August 2024). Sources:
+[IAPP](https://iapp.org/news/a/how-should-we-regulate-facial-recognition-technology),
+[JD Supra GDPR FAQ](https://www.jdsupra.com/legalnews/privacy-faqs-can-an-application-use-38132),
+[BIPA overview](https://en.wikipedia.org/wiki/Biometric_Information_Privacy_Act).
+
+Design decisions taken as a result, enforced in `providers/base.py`:
+
+1. **No open-web face search of private individuals.** Names for non-public people
+   come only from the production's own release documents, on-screen captions or the
+   programme's audio. Web search is used for logos, artwork, music and locations only.
+2. Public-figure recognition is a config switch
+   (`RELEASE_ME_ALLOW_PUBLIC_FIGURE_RECOGNITION`), on by default.
+3. Release headshots are used **only** to match within that job. Face collections are
+   deleted when the job ends.
+4. Retention policy, DPA with customers, and a DPIA are required **before** real data
+   is processed. **This needs sign-off from legal counsel.**
+
+## 6. Delivery roadmap
+
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| **0. Scaffold** ✅ | Pipeline, matching, report, API, mocks, tests | 19 tests green; end-to-end run verified in a browser |
+| **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
+| **2. Real analysers** | Rekognition (faces + celebrities), Google Video Intelligence / Vision, ACRCloud, speech-to-text, OCR of lower-thirds | Each adapter has contract tests and recorded fixtures |
+| **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |
+| **4. Commercial** | Stripe Checkout + webhooks, metered pricing, invoices, usage dashboard | Paid pilot with one production company |
+| **5. Reviewer workflow** | Human sign-off per finding, audit trail, PDF/Excel export (clearance log / music cue sheet) | Pilot customer signs off a real delivery |
+
+## 7. Open decisions for the product owner
+
+1. Cloud vendor: AWS-first (Rekognition) or GCP-first (Video Intelligence), or both.
+2. Pricing model: per programme minute (implemented: £1.50/started minute, configurable) vs. subscription.
+3. Release-document intake: structured CSV/JSON (implemented) vs. OCR of signed PDF forms (Phase 2+).
+4. Legal position on public-figure recognition per territory.

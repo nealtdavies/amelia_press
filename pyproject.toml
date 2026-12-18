@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "release-me"
+version = "0.1.0"
+description = "Release Me: automated rights & clearance analysis for broadcast media."
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx2>=2.0"]
+
+[tool.setuptools.packages.find]
+include = ["release_me*"]
+
+[tool.setuptools.package-data]
+release_me = ["templates/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

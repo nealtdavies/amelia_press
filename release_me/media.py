@@ -1,0 +1,117 @@
+"""FFmpeg/FFprobe wrappers: probing, keyframe sampling and audio extraction.
+
+References:
+  * select filter, ``scene`` and ``prev_selected_t`` variables, showinfo:
+    https://ffmpeg.org/ffmpeg-filters.html
+  * ``-fps_mode`` (replaces deprecated ``-vsync``): https://ffmpeg.org/ffmpeg.html
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from .models import Frame, MediaInfo
+
+_PTS_TIME = re.compile(r"pts_time:\s*([0-9.]+)")
+
+
+class MediaError(RuntimeError):
+    """Raised when a media file cannot be read or processed."""
+
+
+def _require(binary: str) -> str:
+    path = shutil.which(binary)
+    if path is None:
+        raise MediaError(f"Required binary '{binary}' not found on PATH")
+    return path
+
+
+def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        tail = "\n".join(result.stderr.strip().splitlines()[-5:])
+        raise MediaError(f"{Path(cmd[0]).name} failed ({result.returncode}): {tail}")
+    return result
+
+
+def _parse_rate(rate: str | None) -> float | None:
+    if not rate or rate == "0/0":
+        return None
+    num, _, den = rate.partition("/")
+    try:
+        return float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def probe(video: Path) -> MediaInfo:
+    """Return duration, geometry and audio presence for ``video``."""
+    result = _run(
+        [
+            _require("ffprobe"), "-v", "error", "-print_format", "json",
+            "-show_format", "-show_streams", str(video),
+        ]
+    )
+    data = json.loads(result.stdout)
+    streams = data.get("streams", [])
+    vstream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if vstream is None:
+        raise MediaError("No video stream found")
+    duration = float(data.get("format", {}).get("duration") or vstream.get("duration") or 0)
+    return MediaInfo(
+        duration_s=duration,
+        width=vstream.get("width"),
+        height=vstream.get("height"),
+        fps=_parse_rate(vstream.get("avg_frame_rate")),
+        has_audio=any(s.get("codec_type") == "audio" for s in streams),
+    )
+
+
+def extract_frames(
+    video: Path, out_dir: Path, scene_threshold: float = 0.4, max_gap_s: float = 2.0
+) -> list[Frame]:
+    """Sample a frame at every scene change, and at least every ``max_gap_s`` seconds.
+
+    The periodic floor ensures static shots (e.g. a logo held on screen) are
+    still analysed even when no scene change occurs.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    expr = (
+        f"gt(scene\\,{scene_threshold})"
+        f"+isnan(prev_selected_t)"
+        f"+gte(t-prev_selected_t\\,{max_gap_s})"
+    )
+    result = _run(
+        [
+            _require("ffmpeg"), "-hide_banner", "-nostdin", "-y", "-i", str(video),
+            "-vf", f"select='{expr}',showinfo",
+            "-fps_mode", "passthrough", "-q:v", "3",
+            str(out_dir / "frame_%06d.jpg"),
+        ]
+    )
+    timestamps = [float(m.group(1)) for m in _PTS_TIME.finditer(result.stderr)]
+    paths = sorted(out_dir.glob("frame_*.jpg"))
+    if len(paths) != len(timestamps):
+        raise MediaError(
+            f"Frame/timestamp mismatch: {len(paths)} files, {len(timestamps)} timestamps"
+        )
+    return [
+        Frame(index=i, timestamp_s=ts, path=str(p))
+        for i, (p, ts) in enumerate(zip(paths, timestamps))
+    ]
+
+
+def extract_audio(video: Path, out_path: Path) -> Path:
+    """Extract a 16 kHz mono PCM WAV suitable for speech and music recognition."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    _run(
+        [
+            _require("ffmpeg"), "-hide_banner", "-nostdin", "-y", "-i", str(video),
+            "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_path),
+        ]
+    )
+    return out_path

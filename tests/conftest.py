@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+# Isolate the module-level app's data directory before any import of release_me.api.
+os.environ.setdefault("RELEASE_ME_DATA_DIR", tempfile.mkdtemp(prefix="release-me-test-"))
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(scope="session")
+def sample_video(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """6 s clip: 3 s test pattern then 3 s solid red (one hard cut), with a sine tone."""
+    out = tmp_path_factory.mktemp("media") / "sample.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=3",
+            "-f", "lavfi", "-i", "color=c=red:size=320x240:rate=25:duration=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(out),
+        ],
+        check=True,
+    )
+    return out
+
+
+@pytest.fixture()
+def sample_releases() -> Path:
+    return ROOT / "examples" / "releases_sample.csv"

@@ -1,0 +1,215 @@
+"""HTTP API and minimal web front end.
+
+Run locally:  uvicorn release_me.api:app --reload
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import uuid
+from pathlib import Path
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+
+from . import media
+from .billing import get_billing_gateway, quote_pence
+from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
+from .models import Job, JobStatus, Report
+from .pipeline import run_pipeline
+from .providers import get_provider_set
+from .releases import ReleaseParseError, parse_releases
+from .report import render_html
+from .storage import JobStore
+
+log = logging.getLogger(__name__)
+CHUNK_BYTES = 1024 * 1024
+
+UPLOAD_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Release Me</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;color:#1b1f24}
+ label{display:block;margin:16px 0 4px;font-weight:600}
+ input{font:inherit}
+ button{margin-top:20px;padding:8px 18px;font:inherit;background:#3b4cca;color:#fff;border:0;border-radius:6px}
+ .hint{color:#5b6573;font-size:13px}
+</style></head><body>
+<h1>Release Me</h1>
+<p>Upload a programme and its release documents to generate a clearance report.</p>
+<form id="f">
+ <label for="title">Programme title</label><input id="title" name="title" required>
+ <label for="video">Video file</label><input id="video" name="video" type="file" required>
+ <label for="releases">Release documents (CSV or JSON, optional)</label>
+ <input id="releases" name="releases" type="file" accept=".csv,.json">
+ <div class="hint">Columns: release_id, full_name, age, profession, location, release_type, signed</div>
+ <button type="submit">Upload &amp; get quote</button>
+</form>
+<p id="out" role="status"></p>
+<script>
+const out = document.getElementById("out");
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  out.textContent = "Uploading…";
+  const fd = new FormData(e.target);
+  if (!fd.get("releases") || !fd.get("releases").size) fd.delete("releases");
+  let r = await fetch("/api/jobs", {method: "POST", body: fd});
+  let job = await r.json();
+  if (!r.ok) { out.textContent = "Error: " + job.detail; return; }
+  const price = (job.quote_pence / 100).toFixed(2) + " " + job.currency.toUpperCase();
+  if (!confirm("Quote: " + price + ". Proceed to payment?")) { out.textContent = "Cancelled."; return; }
+  r = await fetch(`/api/jobs/${job.job_id}/checkout`, {method: "POST"});
+  job = await r.json();
+  if (!r.ok) { out.textContent = "Error: " + job.detail; return; }
+  if (job.checkout_url) { location.href = job.checkout_url; return; }
+  const poll = async () => {
+    const s = await (await fetch(`/api/jobs/${job.job_id}`)).json();
+    out.textContent = "Status: " + s.status + (s.error ? " — " + s.error : "");
+    if (s.status === "complete") location.href = `/jobs/${s.job_id}/report`;
+    else if (s.status !== "failed") setTimeout(poll, 2000);
+  };
+  poll();
+});
+</script></body></html>"""
+
+
+async def _save_upload(upload: UploadFile, dest: Path, limit: int) -> None:
+    written = 0
+    with dest.open("wb") as fh:
+        while chunk := await upload.read(CHUNK_BYTES):
+            written += len(chunk)
+            if written > limit:
+                raise HTTPException(413, "File exceeds the maximum upload size")
+            fh.write(chunk)
+    if written == 0:
+        raise HTTPException(400, f"Uploaded file '{upload.filename}' is empty")
+
+
+def _extension(upload: UploadFile, allowed: frozenset[str], what: str) -> str:
+    ext = Path(upload.filename or "").suffix.lower()
+    if ext not in allowed:
+        raise HTTPException(415, f"Unsupported {what} type '{ext}'. Allowed: {', '.join(sorted(allowed))}")
+    return ext
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    store = JobStore(settings.data_dir)
+    billing = get_billing_gateway(settings)
+    providers = get_provider_set(settings.provider_set)
+    app = FastAPI(title="Release Me", version="0.1.0")
+
+    def _job_or_404(job_id: str) -> Job:
+        try:
+            uuid.UUID(job_id)
+        except ValueError:
+            raise HTTPException(404, "Job not found") from None
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        return job
+
+    def _process(job_id: str) -> None:
+        job = store.set_status(job_id, JobStatus.PROCESSING)
+        work = store.job_dir(job_id)
+        try:
+            release_files = sorted(work.glob("releases.*"))
+            releases = parse_releases(release_files[0]) if release_files else []
+            video = next(work.glob("source.*"))
+            report = run_pipeline(
+                job_id=job_id, title=job.title, video=video, work_dir=work,
+                releases=releases, providers=providers,
+                scene_threshold=settings.scene_threshold,
+                allow_public_figures=settings.allow_public_figure_recognition,
+            )
+            store.save_report(report)
+            store.set_status(job_id, JobStatus.COMPLETE)
+        except Exception as exc:  # noqa: BLE001 - job boundary: record and surface failure
+            log.exception("job %s failed", job_id)
+            store.set_status(job_id, JobStatus.FAILED, error=str(exc))
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> str:
+        return UPLOAD_PAGE
+
+    @app.post("/api/jobs", status_code=201)
+    async def create_job(
+        title: str = Form(..., min_length=1, max_length=200),
+        video: UploadFile = File(...),
+        releases: UploadFile | None = File(None),
+    ) -> Job:
+        video_ext = _extension(video, ALLOWED_VIDEO_EXTENSIONS, "video")
+        release_ext = _extension(releases, ALLOWED_RELEASE_EXTENSIONS, "release file") if releases else None
+        job_id = str(uuid.uuid4())
+        work = store.job_dir(job_id)
+        work.mkdir(parents=True)
+        try:
+            source = work / f"source{video_ext}"
+            await _save_upload(video, source, settings.max_upload_bytes)
+            if releases and release_ext:
+                release_path = work / f"releases{release_ext}"
+                await _save_upload(releases, release_path, 10 * 1024 * 1024)
+                parse_releases(release_path)  # validate early, fail fast
+            info = media.probe(source)
+        except ReleaseParseError as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            raise HTTPException(422, f"Release file invalid: {exc}") from exc
+        except media.MediaError as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            raise HTTPException(422, f"Video could not be read: {exc}") from exc
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        job = Job(
+            job_id=job_id, title=title.strip(), status=JobStatus.AWAITING_PAYMENT,
+            video_filename=Path(video.filename or "").name, duration_s=info.duration_s,
+            quote_pence=quote_pence(info.duration_s, settings.price_per_minute_pence),
+            currency=settings.currency,
+        )
+        return store.save(job)
+
+    @app.post("/api/jobs/{job_id}/checkout")
+    def checkout(job_id: str, background: BackgroundTasks) -> dict[str, object]:
+        job = _job_or_404(job_id)
+        if job.status is not JobStatus.AWAITING_PAYMENT:
+            raise HTTPException(409, f"Job is already {job.status.value}")
+        result = billing.start_checkout(job)
+        if result.paid:
+            store.set_status(job_id, JobStatus.QUEUED)
+            background.add_task(_process, job_id)
+        return {"job_id": job_id, "paid": result.paid, "checkout_url": result.checkout_url}
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> Job:
+        return _job_or_404(job_id)
+
+    @app.get("/api/jobs/{job_id}/report")
+    def get_report(job_id: str) -> Report:
+        _job_or_404(job_id)
+        report = store.load_report(job_id)
+        if report is None:
+            raise HTTPException(404, "Report not ready")
+        return report
+
+    @app.get("/api/jobs/{job_id}/frames/{index}")
+    def get_frame(job_id: str, index: int) -> FileResponse:
+        _job_or_404(job_id)
+        path = store.job_dir(job_id) / "frames" / f"frame_{index + 1:06d}.jpg"
+        if index < 0 or not path.is_file():
+            raise HTTPException(404, "Frame not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/jobs/{job_id}/report", response_class=HTMLResponse)
+    def report_page(job_id: str) -> str:
+        report = get_report(job_id)
+        return render_html(report, frame_url_prefix=f"/api/jobs/{job_id}/frames/")
+
+    return app
+
+
+app = create_app()

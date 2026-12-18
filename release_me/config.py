@@ -1,0 +1,48 @@
+"""Application configuration, read once from environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+ALLOWED_VIDEO_EXTENSIONS: frozenset[str] = frozenset(
+    {".mp4", ".mov", ".mxf", ".mkv", ".avi", ".m4v", ".webm"}
+)
+ALLOWED_RELEASE_EXTENSIONS: frozenset[str] = frozenset({".csv", ".json"})
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Immutable runtime settings."""
+
+    data_dir: Path
+    max_upload_bytes: int
+    scene_threshold: float
+    price_per_minute_pence: int
+    currency: str
+    billing_mode: str
+    provider_set: str
+    allow_public_figure_recognition: bool
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        return cls(
+            data_dir=Path(os.environ.get("RELEASE_ME_DATA_DIR", "./data")).resolve(),
+            max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "20480")) * 1024 * 1024,
+            scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.4")),
+            price_per_minute_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_MINUTE_PENCE", "150")),
+            currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),
+            billing_mode=os.environ.get("RELEASE_ME_BILLING_MODE", "stub"),
+            provider_set=os.environ.get("RELEASE_ME_PROVIDER_SET", "mock"),
+            allow_public_figure_recognition=_env_bool(
+                "RELEASE_ME_ALLOW_PUBLIC_FIGURE_RECOGNITION", True
+            ),
+        )

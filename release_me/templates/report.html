@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release Me · {{ report.title }}</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5b6573; --line: #e2e5ea;
+    --accent: #3b4cca;
+    --ok: #1f7a4d; --ok-bg: #e3f4eb; --warn: #8a5a00; --warn-bg: #fdf1d8;
+    --bad: #a3242e; --bad-bg: #fbe4e6; --na: #4b5563; --na-bg: #eceef1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 20px 32px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  main { padding: 24px 32px; max-width: 1280px; margin: 0 auto; }
+  .notice { background: var(--warn-bg); color: var(--warn); border: 1px solid #f3d9a4;
+            padding: 10px 14px; border-radius: 6px; margin-bottom: 8px; font-weight: 500; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+           gap: 12px; margin: 20px 0; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .tile .n { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .controls button, .controls select, .controls input {
+    font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel); color: var(--ink); }
+  .controls button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .controls input { min-width: 220px; }
+  .controls .spacer { flex: 1; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+       background: #fafbfc; cursor: pointer; user-select: none; }
+  tr.row { cursor: pointer; }
+  tr.row:hover { background: #f9fafb; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .likely_cleared { color: var(--ok); background: var(--ok-bg); }
+  .needs_review { color: var(--warn); background: var(--warn-bg); }
+  .uncleared { color: var(--bad); background: var(--bad-bg); }
+  .not_required { color: var(--na); background: var(--na-bg); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; width: 90px; margin-top: 4px; }
+  .bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  tr.detail td { background: #fbfbfd; }
+  .detail-grid { display: grid; grid-template-columns: 200px 1fr; gap: 16px; }
+  .detail-grid img { width: 200px; border-radius: 6px; border: 1px solid var(--line); }
+  .detail h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
+  .detail ul { margin: 0; padding-left: 18px; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  section.unmatched { margin-top: 28px; }
+  @media print { .controls { display: none; } tr.detail { display: table-row !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ report.title }}</h1>
+  <div class="meta">
+    Job {{ report.job_id }} · Generated {{ report.generated_at.strftime("%Y-%m-%d %H:%M UTC") }} ·
+    Duration {{ "%.1f"|format(report.media.duration_s) }} s ·
+    {% if report.media.width %}{{ report.media.width }}×{{ report.media.height }} · {% endif %}
+    Providers: {{ report.provider_set }}
+  </div>
+</header>
+<main>
+  {% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
+
+  <div class="tiles">
+    <div class="tile"><div class="n">{{ report.findings|length }}</div><div class="k">Total findings</div></div>
+    <div class="tile"><div class="n">{{ summary.by_status.get("uncleared", 0) }}</div><div class="k">Uncleared</div></div>
+    <div class="tile"><div class="n">{{ summary.by_status.get("needs_review", 0) }}</div><div class="k">Needs review</div></div>
+    <div class="tile"><div class="n">{{ summary.by_status.get("likely_cleared", 0) }}</div><div class="k">Likely cleared</div></div>
+    <div class="tile"><div class="n">{{ report.unmatched_releases|length }}</div><div class="k">Unused releases</div></div>
+  </div>
+
+  <div class="controls" role="toolbar" aria-label="Filters">
+    <button type="button" data-type="all" aria-pressed="true">All</button>
+    <button type="button" data-type="person" aria-pressed="false">People ({{ summary.by_type.get("person", 0) }})</button>
+    <button type="button" data-type="logo" aria-pressed="false">Logos ({{ summary.by_type.get("logo", 0) }})</button>
+    <button type="button" data-type="artwork" aria-pressed="false">Art &amp; archive ({{ summary.by_type.get("artwork", 0) }})</button>
+    <button type="button" data-type="location" aria-pressed="false">Locations ({{ summary.by_type.get("location", 0) }})</button>
+    <button type="button" data-type="music" aria-pressed="false">Music ({{ summary.by_type.get("music", 0) }})</button>
+    <select id="status" aria-label="Clearance status">
+      <option value="all">Any status</option>
+      <option value="uncleared">Uncleared</option>
+      <option value="needs_review">Needs review</option>
+      <option value="likely_cleared">Likely cleared</option>
+    </select>
+    <input id="search" type="search" placeholder="Search findings…" aria-label="Search">
+    <span class="spacer"></span>
+    <button type="button" id="export">Export JSON</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th data-sort="finding_id">ID</th>
+        <th data-sort="finding_type">Type</th>
+        <th data-sort="label">Finding</th>
+        <th data-sort="first">First seen</th>
+        <th data-sort="confidence">Confidence</th>
+        <th data-sort="clearance">Clearance</th>
+        <th>Release match</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  {% if report.unmatched_releases %}
+  <section class="unmatched">
+    <h3>Releases on file not matched to anyone on screen</h3>
+    <ul>
+      {% for r in report.unmatched_releases %}
+      <li>{{ r.release_id }} · {{ r.full_name }}{% if r.profession %} · {{ r.profession }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</main>
+
+<script id="report-data" type="application/json">{{ report_json|tojson }}</script>
+<script>
+(() => {
+  "use strict";
+  const report = JSON.parse(document.getElementById("report-data").textContent);
+  const framePrefix = {{ frame_url_prefix|tojson }};
+  const STATUS_LABEL = { likely_cleared: "Likely cleared", needs_review: "Needs review",
+                         uncleared: "Uncleared", not_required: "Not required" };
+  const STATUS_RANK = { uncleared: 0, needs_review: 1, likely_cleared: 2, not_required: 3 };
+  const state = { type: "all", status: "all", q: "", sort: "clearance", dir: 1, open: new Set() };
+
+  const tc = (s) => {
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = (s % 60).toFixed(1);
+    return [h, m].map(v => String(v).padStart(2, "0")).join(":") + ":" + sec.padStart(4, "0");
+  };
+  const first = (f) => f.appearances.length ? f.appearances[0].start_s : 0;
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    children.flat().forEach(c => node.append(c instanceof Node ? c : document.createTextNode(String(c))));
+    return node;
+  };
+
+  function sortKey(f) {
+    switch (state.sort) {
+      case "first": return first(f);
+      case "confidence": return f.confidence;
+      case "clearance": return STATUS_RANK[f.clearance];
+      default: return String(f[state.sort]).toLowerCase();
+    }
+  }
+
+  function visible() {
+    const q = state.q.toLowerCase();
+    return report.findings
+      .filter(f => state.type === "all" || f.finding_type === state.type)
+      .filter(f => state.status === "all" || f.clearance === state.status)
+      .filter(f => !q || JSON.stringify(f).toLowerCase().includes(q))
+      .sort((a, b) => (sortKey(a) > sortKey(b) ? 1 : sortKey(a) < sortKey(b) ? -1 : 0) * state.dir);
+  }
+
+  function detailRow(f) {
+    const grid = el("div", { className: "detail-grid" });
+    const thumb = f.attributes.thumbnail_frame;
+    grid.append(thumb !== undefined && framePrefix
+      ? el("img", { src: framePrefix + thumb, alt: "Frame for " + f.label, loading: "lazy" })
+      : el("div"));
+    const body = el("div", { className: "detail" });
+    body.append(el("h4", {}, "Appearances"),
+      el("div", {}, f.appearances.map(a => tc(a.start_s) + " – " + tc(a.end_s)).join(", ") || "—"));
+    const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
+    if (attrs.length) {
+      const dl = el("dl", { className: "kv" });
+      attrs.forEach(([k, v]) => dl.append(el("dt", {}, k.replaceAll("_", " ")), el("dd", {}, v)));
+      body.append(el("h4", {}, "Attributes"), dl);
+    }
+    const ev = [...f.evidence, ...(f.release_match ? f.release_match.evidence : [])];
+    if (ev.length) {
+      body.append(el("h4", {}, "Evidence"), el("ul", {}, ev.map(e => {
+        const li = el("li", {}, e.detail);
+        if (e.source_url) {
+          li.append(" ", el("a", { href: e.source_url, target: "_blank", rel: "noopener noreferrer" }, "source"));
+        }
+        return li;
+      })));
+    }
+    if (f.alternative_matches.length) {
+      body.append(el("h4", {}, "Alternative matches"), el("ul", {}, f.alternative_matches.map(m =>
+        el("li", {}, `${m.full_name} (${m.release_id}) — ${Math.round(m.confidence * 100)}%`))));
+    }
+    grid.append(body);
+    return el("tr", { className: "detail" }, el("td", { colSpan: 7 }, grid));
+  }
+
+  function render() {
+    const tbody = document.getElementById("rows");
+    tbody.replaceChildren();
+    const rows = visible();
+    if (!rows.length) {
+      tbody.append(el("tr", {}, el("td", { colSpan: 7, className: "empty" }, "No findings match the current filters.")));
+      return;
+    }
+    rows.forEach(f => {
+      const pct = Math.round(f.confidence * 100);
+      const bar = el("div", { className: "bar" }, el("span"));
+      bar.firstChild.style.width = pct + "%";
+      const tr = el("tr", { className: "row", tabIndex: 0 },
+        el("td", {}, f.finding_id),
+        el("td", {}, f.finding_type),
+        el("td", {}, f.label),
+        el("td", { className: "num" }, tc(first(f))),
+        el("td", { className: "num" }, pct + "%", bar),
+        el("td", {}, el("span", { className: "badge " + f.clearance }, STATUS_LABEL[f.clearance])),
+        el("td", {}, f.release_match
+          ? `${f.release_match.release_id} (${Math.round(f.release_match.confidence * 100)}%)` : "—"));
+      const toggle = () => { state.open.has(f.finding_id) ? state.open.delete(f.finding_id) : state.open.add(f.finding_id); render(); };
+      tr.addEventListener("click", toggle);
+      tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+      tbody.append(tr);
+      if (state.open.has(f.finding_id)) tbody.append(detailRow(f));
+    });
+  }
+
+  document.querySelectorAll("[data-type]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-type]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    state.type = b.dataset.type; render();
+  }));
+  document.getElementById("status").addEventListener("change", e => { state.status = e.target.value; render(); });
+  document.getElementById("search").addEventListener("input", e => { state.q = e.target.value; render(); });
+  document.querySelectorAll("th[data-sort]").forEach(th => th.addEventListener("click", () => {
+    state.dir = state.sort === th.dataset.sort ? -state.dir : 1;
+    state.sort = th.dataset.sort; render();
+  }));
+  document.getElementById("export").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: `release-me-${report.job_id}.json` });
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  render();
+})();
+</script>
+</body>
+</html>
