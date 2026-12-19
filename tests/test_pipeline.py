@@ -96,3 +96,16 @@ def test_tight_budget_trims_paid_stages(sample_video: Path, sample_releases: Pat
     assert report.cost is not None and report.cost.trimmed
     assert report.cost.total_usd <= 0.019
     assert any("Budget cap" in n for n in report.notices)
+
+
+def test_public_figure_lookup_needs_a_wholly_adult_estimate() -> None:
+    from release_me.models import AgeBand, PersonCandidate, TimeRange
+    from release_me.pipeline import _public_figure_candidates
+
+    def person(tid, low, high):
+        return PersonCandidate(track_id=tid, appearances=[TimeRange(start_s=0, end_s=1)],
+                               age_band=AgeBand.ADULT, estimated_age_low=low,
+                               estimated_age_high=high)
+
+    chosen = _public_figure_candidates([person("a", 30, 40), person("b", 16, 26)])
+    assert [p.track_id for p in chosen] == ["a"]  # HSE-01 / CHD-08

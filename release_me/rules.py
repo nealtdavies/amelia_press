@@ -9,6 +9,8 @@ guideline clause it implements. Quotations are verbatim from:
   Contributors" (text supplied by the product owner).
 * Ofcom Broadcasting Code, Section Nine, Rule 9.5 (via ofcom.org.uk search
   results; full page not retrievable from the build environment).
+* Release Me house policy (``HSE-*``): instructions from the product owner,
+  quoted as given. House policy may be stricter than the guidelines, never looser.
 
 Numeric thresholds (``Thresholds``) are Release Me review-triage defaults. The
 guidelines set no numbers; editorial justification is always a human decision.
@@ -132,7 +134,15 @@ _RULES = (
     Rule("CHD-09", "Incidental children in public places", "BBC Editorial Guidelines s7",
          "Pending: Section 7 Privacy text not yet supplied.",
          RuleStatus.PLANNED),
+    Rule("HSE-01", "Who is treated as a child",
+         "Release Me house policy (product owner, 2026-12-19)",
+         "Children should be anything clearly young. And under age of 18",
+         RuleStatus.IMPLEMENTED),
 )
+
+# HSE-01: every under-18 gets the strictest handling, so the BBC's 16-17
+# "young people" band is reported but not treated more leniently.
+CHILD_AGE_LIMIT = 18
 
 RULES: dict[str, Rule] = {r.rule_id: r for r in _RULES}
 

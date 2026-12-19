@@ -22,7 +22,7 @@ from .models import (
     TimeRange,
     TranscriptSegment,
 )
-from .rules import RULES, Thresholds
+from .rules import CHILD_AGE_LIMIT, RULES, Thresholds
 
 # OCR identifier categories -> BBC 9.4.20 identifying-feature categories.
 _IDENTIFIER_CATEGORY = {"school": "school", "street_sign": "location",
@@ -114,19 +114,43 @@ class ProgrammeContext:
     archive: list[DetectedItem] = field(default_factory=list)
 
 
-def is_possible_minor(person: PersonCandidate, release: ReleaseRecord | None) -> bool:
-    if release is not None and (release.is_minor or (release.age is not None and release.age < 18)):
-        return True
+def appears_clearly_young(person: PersonCandidate) -> bool:
+    """HSE-01: the face alone says under 18 (whole estimated range below the limit)."""
     if person.age_band in (AgeBand.UNDER_16, AgeBand.AGE_16_17):
         return True
-    # Fail-safe: an undetermined age with no release to say otherwise.
-    return person.age_band is AgeBand.UNKNOWN and release is None
+    return person.estimated_age_high is not None and person.estimated_age_high < CHILD_AGE_LIMIT
 
 
-def _likely_under_16(person: PersonCandidate, release: ReleaseRecord | None) -> bool:
-    if release is not None and release.age is not None:
-        return release.age < 16
-    return person.age_band in (AgeBand.UNDER_16, AgeBand.UNKNOWN)
+def _release_states_adult(release: ReleaseRecord | None) -> bool:
+    return (release is not None and not release.is_minor
+            and release.age is not None and release.age >= CHILD_AGE_LIMIT)
+
+
+def minor_reason(person: PersonCandidate, release: ReleaseRecord | None) -> str | None:
+    """Why HSE-01 treats this person as a child, or ``None`` if it does not.
+
+    * The release says under 18.
+    * The face looks clearly young. This wins over paperwork that says adult.
+    * The age is in doubt (unknown, or the estimate reaches below 18), and no
+      matched release states an adult age.
+    """
+    if release is not None and (release.is_minor or
+                                (release.age is not None and release.age < CHILD_AGE_LIMIT)):
+        return "release states under 18"
+    if appears_clearly_young(person):
+        if _release_states_adult(release):
+            return (f"appears clearly young although the release states age {release.age}: "
+                    "verify age before relying on it")
+        return "appears clearly young"
+    in_doubt = person.age_band is AgeBand.UNKNOWN or (
+        person.estimated_age_low is not None and person.estimated_age_low < CHILD_AGE_LIMIT)
+    if in_doubt and not _release_states_adult(release):
+        return "age not confirmed as 18 or over"
+    return None
+
+
+def is_possible_minor(person: PersonCandidate, release: ReleaseRecord | None) -> bool:
+    return minor_reason(person, release) is not None
 
 
 def _identification_breach(person: PersonCandidate, level: IdentificationLevel) -> str | None:
@@ -153,8 +177,9 @@ def assess_minor(
     if release is not None and release.age is not None:
         band_text += f"; release states age {release.age}"
     flags = [
-        flag("CHD-01", Severity.WARN if band is AgeBand.AGE_16_17 else Severity.HIGH,
-             f"Possible minor ({band_text})."),
+        flag("HSE-01", Severity.HIGH,
+             f"Treated as a child: {minor_reason(person, release) or 'possible under-18'}."),
+        flag("CHD-01", Severity.HIGH, f"Possible minor ({band_text})."),
         flag("CHD-02", Severity.WARN,
              "Welfare and editorial justification must be assessed irrespective of consent."),
         flag("CHD-08", Severity.INFO, "Face not sent to any third-party recognition service."),
@@ -163,15 +188,15 @@ def assess_minor(
     if clearance is ClearanceStatus.LIKELY_CLEARED:
         clearance = ClearanceStatus.NEEDS_REVIEW
 
-    # CHD-03: parental consent.
+    # CHD-03 under HSE-01: parental consent is required for every under-18, not
+    # only under-16s, so 16-17s without it are uncleared too.
     consent = release is not None and release.signed and bool(release.consent_by)
-    if _likely_under_16(person, release) and not consent:
-        who = "an under-16" if release is not None and release.age is not None else "a possible under-16"
-        flags.append(flag("CHD-03", Severity.HIGH, f"No parental consent on file for {who}."))
+    if not consent:
+        stated = release is not None and release.age is not None and release.age < CHILD_AGE_LIMIT
+        who = f"an under-18 (age {release.age})" if stated else "a possible under-18"
+        flags.append(flag("CHD-03", Severity.HIGH,
+                          f"No signed parental consent on file for {who} (house policy HSE-01)."))
         clearance = ClearanceStatus.UNCLEARED
-    elif not _likely_under_16(person, release) and not consent:
-        flags.append(flag("CHD-03", Severity.WARN,
-                          "Aged 16-17: consider whether parental consent is appropriate."))
 
     # CHD-04: agreed identification level.
     if release is not None:

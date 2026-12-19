@@ -182,6 +182,7 @@ def _public_figure_candidates(people: list[PersonCandidate]) -> list[PersonCandi
 
     unmatched = [p for p in people
                  if p.age_band is AgeBand.ADULT  # CHD-08: never send a possible minor's face
+                 and not is_possible_minor(p, None)  # HSE-01: estimate must be wholly adult
                  and max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
                  and not p.on_screen_name and not p.spoken_name]
     return sorted(unmatched, key=screen_time, reverse=True)
@@ -240,7 +241,8 @@ def run_pipeline(
     if providers.name in {"mock", "local"}:
         notices.insert(0, MOCK_NOTICE)
     # Faces that would otherwise have been looked up, held back only for age (CHD-08).
-    skipped = sum(1 for p in people if p.age_band is not AgeBand.ADULT
+    skipped = sum(1 for p in people
+                  if (p.age_band is not AgeBand.ADULT or is_possible_minor(p, None))
                   and max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
                   and not p.on_screen_name and not p.spoken_name)
     if allow_public_figures and skipped:

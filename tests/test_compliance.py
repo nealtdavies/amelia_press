@@ -9,6 +9,7 @@ from release_me.compliance import (
     brand_prominence,
     find_mentions,
     is_possible_minor,
+    minor_reason,
 )
 from release_me.models import (
     AgeBand,
@@ -123,13 +124,31 @@ def test_under_16_without_parental_consent_is_uncleared() -> None:
     assert status is ClearanceStatus.UNCLEARED and "CHD-03" in _ids(flags)
 
 
-def test_16_17_without_consent_is_a_warning_not_a_block() -> None:
+def test_16_17_without_consent_is_uncleared_under_house_policy() -> None:
+    # HSE-01 is stricter than BBC 9.4.4: every under-18 needs parental consent.
     release = ReleaseRecord(release_id="R1", full_name="Sam", age=17, is_minor=True)
     status, flags = assess_minor(_child(AgeBand.AGE_16_17), release,
                                  ClearanceStatus.LIKELY_CLEARED, ProgrammeContext())
-    assert status is ClearanceStatus.NEEDS_REVIEW
-    chd3 = next(f for f in flags if f.rule_id == "CHD-03")
-    assert chd3.severity.value == "warn"
+    assert status is ClearanceStatus.UNCLEARED
+    by_id = {f.rule_id: f for f in flags}
+    assert by_id["CHD-03"].severity.value == "high" and "age 17" in by_id["CHD-03"].message
+    assert by_id["CHD-01"].severity.value == "high"
+    assert by_id["HSE-01"].message == "Treated as a child: release states under 18."
+
+
+def test_house_policy_who_counts_as_a_child() -> None:
+    adult = ReleaseRecord(release_id="R1", full_name="A", age=40)
+    no_age = ReleaseRecord(release_id="R2", full_name="B")
+    straddling = _child(AgeBand.ADULT, estimated_age_low=15, estimated_age_high=25)
+    young = _child(AgeBand.ADULT, estimated_age_low=12, estimated_age_high=16)
+    grown = _child(AgeBand.ADULT, estimated_age_low=30, estimated_age_high=40)
+
+    assert minor_reason(_child(AgeBand.UNKNOWN), no_age) == "age not confirmed as 18 or over"
+    assert minor_reason(straddling, None) == "age not confirmed as 18 or over"
+    assert minor_reason(straddling, adult) is None          # paperwork resolves doubt
+    assert minor_reason(young, None) == "appears clearly young"
+    assert "verify age" in minor_reason(young, adult)        # appearance beats paperwork
+    assert minor_reason(grown, None) is None
 
 
 def test_identification_level_breach() -> None:

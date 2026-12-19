@@ -18,6 +18,8 @@ Those are human decisions.
 | s9 | BBC Editorial Guidelines, Section 9: *Children and Young People as Contributors* | Text supplied by the product owner. Quotes checked by hand |
 | Ofcom 9.5 | Ofcom Broadcasting Code, Section Nine, Rule 9.5 | ofcom.org.uk pages via search; full page not reachable from the build environment |
 | s7 | BBC Editorial Guidelines, Section 7: *Privacy* | **Not yet supplied**. Needed for incidental/background people (CHD-09) |
+| Ofcom s1, s7, s8 | Ofcom Broadcasting Code: Section One (under-eighteens), Seven (fairness), Eight (privacy) | **Not yet obtained.** ofcom.org.uk is now an allowed host, but the site serves an anti-bot (Cloudflare) challenge to automated requests, which Release Me does not bypass. Needs the PDFs or text from the product owner |
+| House | Release Me house policy (`HSE-*`) | Instructions from the product owner, quoted as given. House policy may be stricter than the guidelines, never looser |
 
 Only the clauses the tool uses are quoted here. The BBC retains copyright in the guidelines.
 
@@ -48,13 +50,24 @@ Only the clauses the tool uses are quoted here. The BBC retains copyright in the
 | BRD-13 | Output appealing to children | 15.4.1: "minimise references in output designed to appeal to children." | Depends on the programme's audience; noted for reviewers | Human |
 | OFC-9.5 | Ofcom undue prominence | Rule 9.5: "No undue prominence may be given in programming to a product, service or trade mark." | Referenced in every BRD-01 prompt as the parallel Ofcom rule | Implemented |
 
+## House policy
+
+| ID | Rule | Instruction (verbatim) | What the tool does | Status |
+|---|---|---|---|---|
+| HSE-01 | Who is treated as a child | Product owner, 2026-12-19: "Children should be anything clearly young. And under age of 18" | A person is treated as a child if **any** of these holds: (1) the release says under 18; (2) the face **looks clearly young**, meaning the whole estimated age range is under 18 or the band is under 16 / 16–17. This **overrides a release that says adult**, and the flag asks for the age to be verified; (3) the age is **in doubt**: unknown, or the estimate reaches below 18, and no matched release states an adult age. **Every under-18 gets the strictest handling**: the BBC's 16–17 band is still shown, but it is not treated more leniently (see CHD-01, CHD-03) | Implemented |
+
+House policy is deliberately stricter than BBC s9, which allows editorial
+judgement for 16- and 17-year-olds (9.4.4). Until an age-estimation model is
+added, real faces are banded *unknown*, so (3) flags every face that is not
+matched to a release stating an adult age.
+
 ## Children and young people (s9)
 
 | ID | Rule | Clause (verbatim) | What the tool does | Status |
 |---|---|---|---|---|
-| CHD-01 | Possible minor | 9.1: "a child is someone under the age of 16 years. Young people are those aged 16 and 17." | Every face gets an age band: under 16, 16–17, adult, or **unknown**. **Unknown is treated as a possible minor** unless a release says otherwise. **High** for under-16/unknown, *warn* for 16–17 | Implemented |
+| CHD-01 | Possible minor | 9.1: "a child is someone under the age of 16 years. Young people are those aged 16 and 17." | Every face gets an age band: under 16, 16–17, adult, or **unknown**. Who counts as a possible minor is set by HSE-01. **High** for every possible minor, 16–17 included (HSE-01) | Implemented |
 | CHD-02 | Welfare irrespective of consent | 9.2.1: "Content makers must take due care over the physical and emotional welfare and the dignity of under-18s … This is irrespective of any consent given by the child or young person or by a parent" | A possible minor is **never** marked "likely cleared", even with a signed parental release. Best case is "needs review" | Implemented |
-| CHD-03 | Parental consent | 9.4.3: "parental consent should normally be sought before interviewing anyone under the age of 16, or otherwise involving them in output." | Under-16 (or unknown age) with no signed release naming who consented → **high**, *uncleared*. Aged 16–17 without consent → *warn* (9.4.4: "it may still be appropriate") | Implemented |
+| CHD-03 | Parental consent | 9.4.3: "parental consent should normally be sought before interviewing anyone under the age of 16, or otherwise involving them in output." | Any possible under-18 with no signed release naming who consented → **high**, *uncleared*. The guideline sets this for under-16s; HSE-01 extends it to 16–17s | Implemented |
 | CHD-04 | Agreed identification level | 9.4.6: "consent should also be sought from a parent or person acting in loco parentis, about the amount of identifying information to include about a child." | Release field `identification_allowed` (full / first_name / none) is checked against caption and spoken names. Breach → **high**, *uncleared* | Implemented |
 | CHD-05 | Identifying features | 9.4.20: "Identifying features include name, age, location, school and specific details about their family or life." | Lists every identifying feature found **anywhere in the programme**: names (caption/spoken), school names and badges, street signs, number plates, house numbers (OCR), identified places | Implemented |
 | CHD-06 | Jigsaw identification | 9.4.21: "If an under-18's location should not be disclosed, it must not be revealed inadvertently by 'jigsaw identification'. This is when several pieces of information can be pieced together to make it easy to identify and locate the person." | **High** when **two or more kinds** of identifying feature appear, even if minutes apart. Information already in the public domain (9.4.21) is for the reviewer to weigh | Implemented |
@@ -71,7 +84,7 @@ criminal behaviour (9.4.22), and safeguarding referrals (9.3.2–9.3.4).
 | Field | Values | Used by |
 |---|---|---|
 | `is_minor` | yes / no | CHD-01, CHD-03 |
-| `age` | whole years | CHD-01, CHD-03 (under 16 vs 16–17) |
+| `age` | whole years | HSE-01 (under 18; an adult age resolves a doubtful estimate), CHD-01 band shown |
 | `consent_by` | e.g. parent, guardian, head teacher (9.4.3), local authority (9.4.4) | CHD-03 |
 | `identification_allowed` | full / first_name / none | CHD-04 |
 
