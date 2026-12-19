@@ -1,6 +1,7 @@
 # Release Me — Architecture & Delivery Plan
 
-Status: **v0.1 scaffold** (end-to-end pipeline running on mock analysers).
+Status: **v0.2**: end-to-end pipeline with a cost budget of ≤ $6 per 45 min (see [COSTS.md](COSTS.md)).
+Local face analysis is implemented; other analysers are still mocked.
 Audience: engineering, product, legal/compliance.
 
 ---
@@ -33,20 +34,23 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
            Job queue ──► Workers
                            1. Ingest   ffprobe validation, quote
                            2. Extract  scene-change + periodic frames, 16 kHz audio
-                           3. Analyse  faces │ logos │ art/archive │ locations │ music │ speech
-                           4. Match    people ↔ releases, items ↔ material/location/music releases
-                           5. Report   JSON + interactive HTML
+                           3. Dedupe   256-bit dHash, 10 s coverage floor
+                           4. Faces    local detect + cluster + headshot match (free)
+                           5. Plan     budget planner sets paid-call allowance per stage
+                           6. Analyse  celebrities │ logos │ art/archive │ locations │ music │ speech
+                           7. Match    people ↔ releases, items ↔ material/location/music releases
+                           8. Report   JSON + interactive HTML, incl. cost breakdown
 ```
 
-### v0.1 (this commit) vs. target
+### Current build vs. target
 
-| Concern | v0.1 | Target (production) |
+| Concern | Current | Target (production) |
 |---|---|---|
 | API | FastAPI, single process | FastAPI behind load balancer, authenticated (SSO/OAuth), per-organisation tenancy |
 | Jobs | FastAPI `BackgroundTasks` | Durable queue (e.g. SQS / Celery + Redis), GPU worker pool, retries |
 | Storage | Local disk + SQLite | S3/GCS with encryption at rest, signed URLs, PostgreSQL |
 | Billing | Stub (auto-paid) | Stripe Checkout, fulfil on verified `checkout.session.completed` webhook |
-| Analysers | Deterministic mocks | Vendor adapters (§4) behind the same `Protocol` interfaces |
+| Analysers | Local faces (OpenCV) + deterministic mocks | Vendor adapters (§4) behind the same `Protocol` interfaces |
 | Upload | Single multipart POST | Resumable direct-to-bucket upload (broadcast masters are 10–100+ GB) |
 
 ## 3. Code map
@@ -56,7 +60,9 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/config.py` | Environment-driven immutable settings |
 | `release_me/models.py` | Pydantic domain models: jobs, releases, findings, report |
 | `release_me/media.py` | ffprobe/ffmpeg: probe, frame sampling, audio extraction |
-| `release_me/providers/` | Analyser contracts (`base.py`), mock set, registry |
+| `release_me/providers/` | Analyser contracts (`base.py`), local faces (`local_faces.py`), mock set, registry |
+| `release_me/keyframes.py` | Near-duplicate frame removal (dHash) and even sampling |
+| `release_me/pricing.py` | Verified unit prices, call planner, budget guard |
 | `release_me/releases.py` | CSV/JSON release-document parsing and validation |
 | `release_me/matching.py` | Weighted multi-signal person ↔ release matching |
 | `release_me/pipeline.py` | Orchestration and clearance rules |
@@ -90,10 +96,10 @@ None are wired in yet. Each slots in behind an existing `Protocol`.
 
 | Capability | Candidate | Documented operation | Source |
 |---|---|---|---|
-| Face ↔ release headshot | AWS Rekognition | `StartFaceSearch` / `GetFaceSearch` against a per-job face collection (video in S3, async) | [API_StartFaceSearch](https://docs.aws.amazon.com/rekognition/latest/APIReference/API_StartFaceSearch.html), [CLI get-face-search](https://docs.aws.amazon.com/cli/latest/reference/rekognition/get-face-search.html) |
-| Public figures | AWS Rekognition | `StartCelebrityRecognition` / `GetCelebrityRecognition` | [API_StartCelebrityRecognition](https://docs.aws.amazon.com/rekognition/latest/APIReference/API_StartCelebrityRecognition.html), [Dev guide](https://docs.aws.amazon.com/rekognition/latest/dg/celebrities-video-sqs.html) |
-| Logos (video) | Google Video Intelligence | `LOGO_RECOGNITION`, 100k+ brands, screen-time tracking | [Logo recognition](https://docs.cloud.google.com/video-intelligence/docs/feature-logo-recognition), [How-to](https://docs.cloud.google.com/video-intelligence/docs/logo-recognition) |
-| Logos (stills) | Google Cloud Vision | `LOGO_DETECTION` | [Detect logos](https://docs.cloud.google.com/vision/docs/detecting-logos) |
+| Face ↔ release headshot | **Self-hosted** OpenCV YuNet (MIT) + SFace (Apache-2.0) | `cv.FaceDetectorYN`, `cv.FaceRecognizerSF`; cosine threshold 0.363 (**implemented**) | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) |
+| Public figures | AWS Rekognition | `RecognizeCelebrities` (image API, $0.001/image), once per unidentified person | [StartCelebrityRecognition / RecognizeCelebrities refs](https://docs.aws.amazon.com/rekognition/latest/APIReference/API_StartCelebrityRecognition.html) |
+| Logos | Google Cloud Vision | `LOGO_DETECTION` on de-duplicated keyframes | [Detect logos](https://docs.cloud.google.com/vision/docs/detecting-logos) |
+| *Rejected for cost* | Rekognition video APIs, Video Intelligence | $0.10–0.15 per programme minute per feature | [COSTS.md](COSTS.md) §1 |
 | Art / archive provenance | Google Cloud Vision | `WEB_DETECTION`: matching images and pages | [Detect web entities](https://docs.cloud.google.com/vision/docs/detecting-web) |
 | Locations | Google Cloud Vision | `LANDMARK_DETECTION`: name and lat/lng | [Detect landmarks](https://docs.cloud.google.com/vision/docs/detecting-landmarks), [Codelab](https://developers.google.com/codelabs/cloud-vision-intro) |
 | Music | ACRCloud | File/stream identification, broadcast monitoring | [ACRCloud docs](https://docs.acrcloud.com/tutorials/recognize-music), [Broadcast monitoring](https://acrcloud.com/broadcast-monitoring) |
@@ -128,7 +134,8 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Scaffold** ✅ | Pipeline, matching, report, API, mocks, tests | 19 tests green; end-to-end run verified in a browser |
+| **0. Scaffold** ✅ | Pipeline, matching, report, API, mocks, tests | End-to-end run verified in a browser |
+| **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | 45-min run measured at $3.36; worst case $4.05 |
 | **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** | Rekognition (faces + celebrities), Google Video Intelligence / Vision, ACRCloud, speech-to-text, OCR of lower-thirds | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |
@@ -137,7 +144,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 
 ## 7. Open decisions for the product owner
 
-1. Cloud vendor: AWS-first (Rekognition) or GCP-first (Video Intelligence), or both.
+1. ACRCloud commercial quote (largest, only unverified cost line), or an alternative music-ID vendor.
 2. Pricing model: per programme minute (implemented: £1.50/started minute, configurable) vs. subscription.
 3. Release-document intake: structured CSV/JSON (implemented) vs. OCR of signed PDF forms (Phase 2+).
 4. Legal position on public-figure recognition per territory.

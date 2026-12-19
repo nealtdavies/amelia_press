@@ -1,11 +1,13 @@
 """Provider contracts. Each analysis capability is a swappable adapter.
 
 Candidate production adapters (verified against vendor docs, see
-docs/ARCHITECTURE.md §4) — none are implemented in v0.1:
+docs/ARCHITECTURE.md §4). Per-minute video APIs are deliberately avoided
+for cost (docs/COSTS.md):
 
-* Faces: AWS Rekognition StartFaceSearch (match against a per-job collection
-  built from release headshots) and StartCelebrityRecognition (public figures).
-* Logos: Google Video Intelligence LOGO_RECOGNITION; Vision API LOGO_DETECTION.
+* Faces: self-hosted OpenCV YuNet + SFace (``local_faces.py``) for detection,
+  clustering and release-headshot matching; AWS Rekognition RecognizeCelebrities
+  (image API, $0.001/image) once per unidentified person for public figures.
+* Logos: Google Vision LOGO_DETECTION on de-duplicated keyframes.
 * Artwork / archive provenance: Google Vision WEB_DETECTION (matching pages).
 * Locations: Google Vision LANDMARK_DETECTION + transcript cues.
 * Music: ACRCloud identification (commercial + production-library catalogues).
@@ -25,32 +27,41 @@ from ..models import DetectedItem, Frame, PersonCandidate, ReleaseRecord
 
 @runtime_checkable
 class FaceProvider(Protocol):
+    """Faces are detected and clustered locally (free); public-figure lookup is
+    a separate, paid, per-person step whose call count the budget planner sets."""
+
     name: str
 
-    def analyse(
-        self,
-        frames: list[Frame],
-        references: list[ReleaseRecord],
-        allow_public_figures: bool,
-    ) -> list[PersonCandidate]: ...
+    def analyse(self, frames: list[Frame], references: list[ReleaseRecord]) -> list[PersonCandidate]: ...
+
+    def lookup_public_figures(self, people: list[PersonCandidate], limit: int) -> int:
+        """Identify up to ``limit`` of ``people``; return the number of paid calls made."""
+        ...
 
 
 @runtime_checkable
 class VisualItemProvider(Protocol):
-    """Logos, artwork/archive and locations from sampled frames."""
+    """Logos, artwork/archive and locations from de-duplicated keyframes.
+
+    ``price_key`` names the per-image price in ``pricing.PRICES``; the pipeline
+    passes at most the planner's allowance of frames for that key.
+    """
 
     name: str
+    price_key: str
 
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]: ...
 
 
 @runtime_checkable
 class AudioProvider(Protocol):
-    """Music identification and audio-derived location cues."""
+    """Music identification. ``max_requests`` is the planner's paid-call allowance."""
 
     name: str
 
-    def analyse(self, audio_path: Path | None, duration_s: float) -> list[DetectedItem]: ...
+    def analyse(
+        self, audio_path: Path | None, duration_s: float, max_requests: int
+    ) -> list[DetectedItem]: ...
 
 
 class ProviderSet:

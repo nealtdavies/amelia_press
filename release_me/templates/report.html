@@ -56,7 +56,9 @@
   .kv dt { color: var(--muted); }
   .kv dd { margin: 0; }
   .empty { padding: 24px; text-align: center; color: var(--muted); }
-  section.unmatched { margin-top: 28px; }
+  section.unmatched, section.cost { margin-top: 28px; }
+  section.cost th { cursor: default; }
+  .cost .meta { color: var(--muted); }
   @media print { .controls { display: none; } tr.detail { display: table-row !important; } }
 </style>
 </head>
@@ -113,6 +115,24 @@
     </thead>
     <tbody id="rows"></tbody>
   </table>
+
+  {% if report.cost %}
+  <section class="cost">
+    <h3>Processing cost (estimated, list prices)</h3>
+    <p class="meta">{{ report.frames_sampled }} frames sampled · {{ report.frames_unique }} unique ·
+      budget ${{ "%.2f"|format(report.cost.budget_usd) }}</p>
+    <table>
+      <thead><tr><th>Item</th><th>Quantity</th><th>Cost (USD)</th></tr></thead>
+      <tbody>
+      {% for l in report.cost.lines %}
+        <tr><td>{{ l.description }}{% if not l.verified %} <span class="badge needs_review">quote needed</span>{% endif %}</td>
+            <td class="num">{{ l.quantity }} {{ l.unit }}</td><td class="num">${{ "%.4f"|format(l.usd) }}</td></tr>
+      {% endfor %}
+        <tr><th>Total</th><th></th><th class="num">${{ "%.2f"|format(report.cost.total_usd) }}</th></tr>
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
 
   {% if report.unmatched_releases %}
   <section class="unmatched">

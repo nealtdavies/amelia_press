@@ -7,6 +7,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from .pricing import CostSummary
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -149,6 +151,9 @@ class Report(BaseModel):
     findings: list[Finding]
     unmatched_releases: list[ReleaseRecord] = Field(default_factory=list)
     notices: list[str] = Field(default_factory=list)
+    frames_sampled: int = 0
+    frames_unique: int = 0
+    cost: CostSummary | None = None
 
 
 class Job(BaseModel):

@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 from . import media
+from .keyframes import evenly_sample, unique_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
 from .models import (
     ClearanceStatus,
@@ -18,14 +19,15 @@ from .models import (
     ReleaseRecord,
     Report,
 )
+from .pricing import StageCaps, plan_calls
 from .providers.base import ProviderSet
 
 log = logging.getLogger(__name__)
 
 LABEL_MATCH_THRESHOLD = 0.85
 MOCK_NOTICE = (
-    "MOCK PROVIDERS: this report was generated with synthetic placeholder analysers. "
-    "Findings are illustrative only and must not be relied on for clearance."
+    "MOCK PROVIDERS: some or all findings in this report come from synthetic placeholder "
+    "analysers. They are illustrative only and must not be relied on for clearance."
 )
 REVIEW_NOTICE = (
     "Automated findings are decision support only. Final clearance must be confirmed "
@@ -135,6 +137,17 @@ def build_findings(
     return findings
 
 
+def _public_figure_candidates(people: list[PersonCandidate]) -> list[PersonCandidate]:
+    """People worth a paid lookup: no strong release match, longest on screen first."""
+    def screen_time(p: PersonCandidate) -> float:
+        return sum(a.end_s - a.start_s for a in p.appearances)
+
+    unmatched = [p for p in people
+                 if max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
+                 and not p.on_screen_name and not p.spoken_name]
+    return sorted(unmatched, key=screen_time, reverse=True)
+
+
 def run_pipeline(
     *,
     job_id: str,
@@ -145,26 +158,47 @@ def run_pipeline(
     providers: ProviderSet,
     scene_threshold: float,
     allow_public_figures: bool,
+    budget_usd: float,
+    caps: StageCaps = StageCaps(),
 ) -> Report:
     log.info("job %s: probing", job_id)
     info = media.probe(video)
+    source_gb = video.stat().st_size / 1024**3
     log.info("job %s: extracting frames", job_id)
     frames = media.extract_frames(video, work_dir / "frames", scene_threshold=scene_threshold)
     audio = media.extract_audio(video, work_dir / "audio.wav") if info.has_audio else None
+    keyframes = unique_frames(frames)
+    log.info("job %s: %d frames sampled, %d unique", job_id, len(frames), len(keyframes))
 
-    log.info("job %s: analysing %d frames", job_id, len(frames))
-    people = providers.faces.analyse(frames, releases, allow_public_figures)
+    # Free, local stage: detect and cluster every face in every sampled frame.
+    people = providers.faces.analyse(frames, releases)
+    lookup = _public_figure_candidates(people)
+
+    plan = plan_calls(
+        duration_s=info.duration_s, unique_frames=len(keyframes), face_clusters=len(lookup),
+        source_gb=source_gb, budget_usd=budget_usd, caps=caps,
+        has_audio=info.has_audio, public_figures=allow_public_figures,
+    )
+    allowance = {"vision_logo": plan.logo_frames, "vision_landmark": plan.landmark_frames,
+                 "vision_web": plan.web_frames}
+
+    # Paid stages, each limited to the planner's allowance.
+    providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
     items: list[DetectedItem] = []
     for vp in providers.visual:
-        items.extend(vp.analyse(frames))
+        items.extend(vp.analyse(evenly_sample(keyframes, allowance[vp.price_key])))
     for ap in providers.audio:
-        items.extend(ap.analyse(audio, info.duration_s))
+        items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
 
     findings = build_findings(people, items, releases, frames)
     matched = {f.release_match.release_id for f in findings if f.release_match}
+    cost = plan.cost(budget_usd)
     notices = [REVIEW_NOTICE]
-    if providers.name == "mock":
+    if providers.name in {"mock", "local"}:
         notices.insert(0, MOCK_NOTICE)
+    if cost.trimmed:
+        dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
+        notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")
     return Report(
         job_id=job_id,
         title=title,
@@ -174,4 +208,7 @@ def run_pipeline(
         unmatched_releases=[r for r in releases
                             if r.release_type == "contributor" and r.release_id not in matched],
         notices=notices,
+        frames_sampled=len(frames),
+        frames_unique=len(keyframes),
+        cost=cost,
     )

@@ -1,0 +1,93 @@
+"""Local face pipeline logic, tested with a fake backend (real ONNX weights are
+fetched at deploy time). The OpenCV API surface itself is checked separately."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from release_me.models import Frame, ReleaseRecord
+from release_me.providers.local_faces import (
+    SFACE_COSINE_THRESHOLD,
+    LocalFaceProvider,
+    cosine_to_score,
+)
+
+# Each "image" is a tag; the fake backend maps tags to faces with fixed embeddings.
+ALICE = np.array([1.0, 0.0, 0.0])
+BOB = np.array([0.0, 1.0, 0.0])
+ALICE_NOISY = np.array([0.95, 0.2, 0.0])
+SCENES = {"a": [ALICE], "b": [BOB], "ab": [ALICE_NOISY, BOB], "none": []}
+
+
+class FakeImage(str):
+    """A path standing in for pixels; slicing (face crop) returns itself."""
+
+    def __getitem__(self, key):  # type: ignore[override]
+        return self if isinstance(key, tuple) else str.__getitem__(self, key)
+
+
+def _tag(image: str) -> str:
+    return Path(image).stem.split("_")[0]
+
+
+class FakeBackend:
+    """YuNet row layout: [x, y, w, h, 10 landmark values, score]. The fake
+    stores the face's position in the scene in the first landmark slot."""
+
+    def load(self, path: str):
+        return FakeImage(path)
+
+    def detect(self, image):
+        faces = SCENES[_tag(image)]
+        if not faces:
+            return np.empty((0, 15))
+        return np.array([[10, 10, 20, 20, i, *([0] * 9), 0.95] for i in range(len(faces))])
+
+    def embed(self, image, face):
+        return SCENES[_tag(image)][int(face[4])]
+
+
+class FakeCelebrity:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def recognise(self, image):
+        self.calls += 1
+        return ("Famous Person", 0.99) if self.calls == 1 else None
+
+
+def _frames(*tags: str) -> list[Frame]:
+    return [Frame(index=i, timestamp_s=i * 2.0, path=f"{t}_{i}.jpg") for i, t in enumerate(tags)]
+
+
+def test_cosine_to_score_anchors() -> None:
+    assert cosine_to_score(SFACE_COSINE_THRESHOLD) == pytest.approx(0.5)
+    assert cosine_to_score(1.0) == pytest.approx(1.0)
+    assert cosine_to_score(0.0) == 0.0
+
+
+def test_clusters_people_across_frames() -> None:
+    provider = LocalFaceProvider(FakeBackend())
+    people = provider.analyse(_frames("a", "a", "none", "b", "ab"), [])
+    assert len(people) == 2  # Alice (incl. noisy view) and Bob
+    alice, bob = people
+    assert [(r.start_s, r.end_s) for r in alice.appearances] == [(0.0, 2.0), (8.0, 8.0)]
+    assert [(r.start_s, r.end_s) for r in bob.appearances] == [(6.0, 8.0)]
+
+
+def test_reference_similarity_and_celebrity_cap() -> None:
+    celeb = FakeCelebrity()
+    provider = LocalFaceProvider(FakeBackend(), celebrity=celeb)
+    refs = [ReleaseRecord(release_id="R1", full_name="Alice", reference_image="a_ref.jpg")]
+    people = provider.analyse(_frames("a", "b"), refs)
+    assert people[0].reference_similarity["R1"] > 0.9  # Alice vs her headshot
+    assert people[1].reference_similarity["R1"] < 0.5  # Bob vs Alice's headshot
+    assert provider.lookup_public_figures(people, limit=1) == 1
+    assert celeb.calls == 1 and people[0].public_figure_name == "Famous Person"
+
+
+def test_opencv_api_surface() -> None:
+    cv2 = pytest.importorskip("cv2")
+    assert {"create", "detect", "setInputSize"} <= set(dir(cv2.FaceDetectorYN))
+    assert {"create", "alignCrop", "feature", "match"} <= set(dir(cv2.FaceRecognizerSF))

@@ -31,15 +31,13 @@ def _span(frames: list[Frame], start: int, length: int) -> list[TimeRange]:
 class MockFaceProvider:
     name = "mock-faces"
 
-    def analyse(
-        self,
-        frames: list[Frame],
-        references: list[ReleaseRecord],
-        allow_public_figures: bool,
-    ) -> list[PersonCandidate]:
+    def __init__(self) -> None:
+        self.public_figure_calls = 0
+
+    def analyse(self, frames: list[Frame], references: list[ReleaseRecord]) -> list[PersonCandidate]:
         people: list[PersonCandidate] = []
         # One tracked person per release record: strong reference similarity
-        # for the first, caption-only evidence for the second, and so on.
+        # for the first and third, caption-only evidence for the second.
         for i, ref in enumerate(references[:3]):
             people.append(
                 PersonCandidate(
@@ -53,31 +51,34 @@ class MockFaceProvider:
                     reference_similarity={ref.release_id: 0.93} if i != 1 else {},
                 )
             )
-        # An unreleased contributor with no name evidence.
-        people.append(
-            PersonCandidate(
-                track_id=f"track-{len(people) + 1}",
-                appearances=_span(frames, len(frames) // 2, 1),
-                estimated_age_low=30,
-                estimated_age_high=45,
-            )
-        )
-        if allow_public_figures:
+        # Two people with no release evidence: one private, one public figure.
+        for _ in range(2):
             people.append(
                 PersonCandidate(
                     track_id=f"track-{len(people) + 1}",
-                    appearances=_span(frames, max(len(frames) - 1, 0), 1),
-                    public_figure_name="Example Public Figure",
-                    public_figure_confidence=0.97,
+                    appearances=_span(frames, len(frames) // 2 + len(people) % 2, 1),
+                    estimated_age_low=30,
+                    estimated_age_high=45,
                 )
             )
         return people
 
+    def lookup_public_figures(self, people: list[PersonCandidate], limit: int) -> int:
+        looked_up = people[: max(limit, 0)]
+        if looked_up:  # deterministic: the last person looked up is "recognised"
+            looked_up[-1].public_figure_name = "Example Public Figure"
+            looked_up[-1].public_figure_confidence = 0.97
+        self.public_figure_calls += len(looked_up)
+        return len(looked_up)
+
 
 class MockLogoProvider:
     name = "mock-logos"
+    price_key = "vision_logo"
 
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
+        if not frames:
+            return []
         return [
             DetectedItem(
                 label="Example Cola",
@@ -92,8 +93,11 @@ class MockLogoProvider:
 
 class MockArtworkProvider:
     name = "mock-artwork"
+    price_key = "vision_web"
 
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
+        if not frames:
+            return []
         return [
             DetectedItem(
                 label="Framed photograph (archive)",
@@ -114,8 +118,11 @@ class MockArtworkProvider:
 
 class MockLocationProvider:
     name = "mock-locations"
+    price_key = "vision_landmark"
 
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
+        if not frames:
+            return []
         return [
             DetectedItem(
                 label="Example Market Square",
@@ -131,8 +138,10 @@ class MockLocationProvider:
 class MockMusicProvider:
     name = "mock-music"
 
-    def analyse(self, audio_path: Path | None, duration_s: float) -> list[DetectedItem]:
-        if audio_path is None:
+    def analyse(
+        self, audio_path: Path | None, duration_s: float, max_requests: int
+    ) -> list[DetectedItem]:
+        if audio_path is None or max_requests <= 0:
             return []
         end = round(min(duration_s, 30.0), 2)
         return [

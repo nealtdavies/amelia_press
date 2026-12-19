@@ -5,9 +5,10 @@ release paperwork, and get an interactive report of every **person, logo, artwor
 item, location and music cue**, with timecodes, confidence scores, evidence and
 clearance status.
 
-> **Status: v0.1 scaffold.** The full pipeline runs end to end on **mock analysers**.
-> No real recognition is performed yet. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-> for the design, vendor plan, legal constraints and roadmap.
+> **Status: v0.2.** The full pipeline runs end to end. Local face analysis (OpenCV) is
+> implemented; the paid analysers are still **mocks**. Each job is held to a **$6 cost budget**
+> (a measured 45-min run costs $3.36). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and
+> [`docs/COSTS.md`](docs/COSTS.md).
 
 ## Requirements
 
@@ -25,14 +26,22 @@ python3 -m venv .venv
 
 Configuration is via environment variables, listed in [`.env.example`](.env.example).
 
+### Local face analysis
+
+Set `RELEASE_ME_PROVIDER_SET=local` and `RELEASE_ME_FACE_MODEL_DIR` to a folder containing
+`face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` from
+[opencv_zoo](https://github.com/opencv/opencv_zoo) (fetch with Git LFS). Install with
+`pip install -e ".[local]"`.
+
 ## Tests
 
 ```bash
 .venv/bin/python -m pytest -q
 ```
 
-The tests generate a synthetic clip with FFmpeg and cover media extraction, release
-parsing, matching, the full pipeline, HTML escaping and the HTTP API.
+The tests generate a synthetic clip with FFmpeg and cover media extraction, frame
+de-duplication, release parsing, matching, local face clustering, the cost planner and budget
+guard, the full pipeline, HTML escaping and the HTTP API.
 
 ## API
 

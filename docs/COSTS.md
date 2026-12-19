@@ -1,0 +1,67 @@
+# Release Me — Cost Model
+
+**Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
+**Result:** **$3.36** on a measured 45-minute run. The worst case, with every stage at its cap, is **$4.05**.
+The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design.
+
+## 1. Why v0.1's design cost ~$34
+
+v0.1 planned per-minute *video* APIs: Rekognition face search, celebrity and text
+($0.10/min each) and Video Intelligence logos ($0.15/min). That is $20+ before any
+other stage. Per-minute pricing charges for every second of the programme, even
+when nothing new is on screen.
+
+## 2. What changed (v0.2)
+
+| Change | Effect |
+|---|---|
+| **Faces run locally** on OpenCV YuNet (detector, MIT) + SFace (recogniser, Apache-2.0) | Face detection, clustering into people and matching to release headshots cost $0 |
+| **Celebrity lookup per person, not per minute**: Rekognition image API, $0.001/image, only for people with no release/caption match | $4.50 → about $0.01–0.10 |
+| **Near-duplicate frames removed** (256-bit dHash) with a 10 s coverage floor | Paid calls scale with *visual change*, not runtime |
+| **Per-image Vision APIs on keyframes**, capped per stage (logos 600, landmarks 300, web 100) | Logos $6.75 → ≤ $0.90 |
+| **Master deleted after processing** (`RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING`) | Storage about $0.40 → ≤ $0.06 |
+| **Budget planner** (`pricing.plan_calls`) trims least-critical stages first (web → landmarks → logos → celebrities → music) | Never exceeds budget; the report states what was reduced |
+| **Compute scales with length**: 1 worker-hour per 45 min budgeted | No flat charge on short clips |
+
+## 3. 45-minute programme (measured run, US East list prices)
+
+Run: 45 min 720p synthetic programme, mock analysers, real extraction and dedupe.
+1,350 frames sampled, 270 kept after dedupe, ffmpeg 142 CPU-seconds (68 s wall).
+
+| Item | Quantity | Unit price | Cost |
+|---|---|---|---|
+| Rekognition RecognizeCelebrities | up to 100 people | $0.001 / image | $0.00–0.10 |
+| Vision LOGO_DETECTION | 270 frames | $1.50 / 1,000 | $0.41 |
+| Vision LANDMARK_DETECTION | 270 frames | $1.50 / 1,000 | $0.41 |
+| Vision WEB_DETECTION | 100 frames | $3.50 / 1,000 | $0.35 |
+| Transcribe (standard batch) | 2,700 s | $0.0001 / s | $0.27 |
+| ACRCloud (10 s windows) ⚠ | 270 requests | $5.80 / 1,000 (unverified) | $1.57 |
+| EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
+| S3 Standard (deleted after job) | ≤ 75 GB × 1 day | $0.023 / GB-month | ≤ $0.06 |
+| **Total** | | | **$3.36 (measured) · $4.05 (worst case)** |
+
+Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
+frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.
+
+## 4. Price sources
+
+| Price | Source | As of |
+|---|---|---|
+| Rekognition image $0.001; EC2 c7i.2xlarge $0.357/h; Transcribe $0.0001/s; S3 $0.023/GB-mo; data in $0 | AWS public price-list files, `pricing.us-east-1.amazonaws.com/offers/v1.0/aws/…` | Sep–Dec 2026 |
+| Vision logo/landmark $1.50, web $3.50 per 1,000 (first 1,000/month free) | https://cloud.google.com/vision/pricing | 2026-12-19 |
+| ACRCloud $5.80 / 1,000 requests | dBpoweramp forum, 2020. **Not published. Obtain a quote.** | 2020 |
+| YuNet licence MIT; SFace licence Apache-2.0; SFace cosine threshold 0.363 | `opencv/opencv_zoo` model directories and `sface.py` | 2026-12 |
+
+## 5. Risks and remaining levers
+
+* **ACRCloud is the largest and only unverified line (~47% of the measured total).** Mitigations: a
+  vendor quote, or running music ID only on segments a local music/speech
+  classifier flags as music. Even at 2× the assumed price, the total stays under $6.
+* **Local face compute is budgeted, not measured.** The ONNX weights are Git LFS
+  objects and could not be fetched in the build environment. Measure on the first
+  real worker. The 1 h/45 min allowance leaves ~57 min after extraction.
+* **Dedupe threshold** (24/256 bits) and **coverage floor** (10 s) are conservative
+  defaults. Tune them on real programmes in Phase 3, checking that no clearance item is lost.
+* Free tiers (Vision: first 1,000 units/month per feature) are not counted. They lower
+  real cost during a pilot.
+* Not included: Stripe fees, web/API hosting, database, VAT.

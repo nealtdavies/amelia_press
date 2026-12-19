@@ -28,9 +28,13 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
     assert resp.status_code == 200 and resp.json()["paid"] is True
     status = client.get(f"/api/jobs/{job['job_id']}").json()
     assert status["status"] == "complete", status
+    job_dir = tmp_path / "jobs" / job["job_id"]
+    assert not list(job_dir.glob("source.*"))  # master deleted after processing
+    assert list((job_dir / "frames").glob("*.jpg"))  # frames kept for the report
 
     report = client.get(f"/api/jobs/{job['job_id']}/report").json()
     assert report["title"] == "Market Day" and report["findings"]
+    assert report["cost"]["total_usd"] <= report["cost"]["budget_usd"] == 6.0
     page = client.get(f"/jobs/{job['job_id']}/report")
     assert page.status_code == 200 and "Market Day" in page.text
     assert client.get(f"/api/jobs/{job['job_id']}/frames/0").headers["content-type"] == "image/jpeg"

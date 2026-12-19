@@ -31,6 +31,9 @@ class Settings:
     billing_mode: str
     provider_set: str
     allow_public_figure_recognition: bool
+    job_budget_usd: float
+    face_model_dir: Path | None
+    delete_source_after_processing: bool
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,5 +47,13 @@ class Settings:
             provider_set=os.environ.get("RELEASE_ME_PROVIDER_SET", "mock"),
             allow_public_figure_recognition=_env_bool(
                 "RELEASE_ME_ALLOW_PUBLIC_FIGURE_RECOGNITION", True
+            ),
+            job_budget_usd=float(os.environ.get("RELEASE_ME_JOB_BUDGET_USD", "6.00")),
+            face_model_dir=(
+                Path(os.environ["RELEASE_ME_FACE_MODEL_DIR"]).resolve()
+                if os.environ.get("RELEASE_ME_FACE_MODEL_DIR") else None
+            ),
+            delete_source_after_processing=_env_bool(
+                "RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING", True
             ),
         )

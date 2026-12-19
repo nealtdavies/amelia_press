@@ -97,8 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = JobStore(settings.data_dir)
     billing = get_billing_gateway(settings)
-    providers = get_provider_set(settings.provider_set)
-    app = FastAPI(title="Release Me", version="0.1.0")
+    providers = get_provider_set(settings.provider_set, settings.face_model_dir)
+    app = FastAPI(title="Release Me", version="0.2.0")
 
     def _job_or_404(job_id: str) -> Job:
         try:
@@ -122,8 +122,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 releases=releases, providers=providers,
                 scene_threshold=settings.scene_threshold,
                 allow_public_figures=settings.allow_public_figure_recognition,
+                budget_usd=settings.job_budget_usd,
             )
             store.save_report(report)
+            if settings.delete_source_after_processing:
+                video.unlink(missing_ok=True)  # masters are large; frames suffice for the report
             store.set_status(job_id, JobStatus.COMPLETE)
         except Exception as exc:  # noqa: BLE001 - job boundary: record and surface failure
             log.exception("job %s failed", job_id)
