@@ -201,3 +201,38 @@ def test_report_states_all_facts_checked(sample_video, sample_releases, tmp_path
     report = _run(sample_video, sample_releases, tmp_path)
     assert any(n.startswith("All 3 fact(s) found were checked (HSE-03)") for n in report.notices)
     assert report.cost.outside_budget_usd == 0.255
+
+
+# ---- coverage notices and length scaling
+
+def test_full_coverage_gives_no_coverage_notice(sample_video: Path, sample_releases: Path, tmp_path: Path) -> None:
+    report = _run(sample_video, sample_releases, tmp_path)
+    assert not [n for n in report.notices if " covered " in n]
+
+
+def test_a_stage_that_checks_fewer_shots_than_exist_says_so(
+        sample_video: Path, sample_releases: Path, tmp_path: Path) -> None:
+    from release_me.pricing import StageCaps
+    report = run_pipeline(
+        job_id="test", title="T", video=sample_video, work_dir=tmp_path,
+        releases=parse_releases(sample_releases), providers=get_provider_set("mock"),
+        scene_threshold=0.4, allow_public_figures=True, budget_usd=6.0,
+        caps=StageCaps(logo_frames=1, music_requests=0),
+    )
+    shots = report.frames_unique
+    assert shots >= 2
+    assert f"Logo detection covered 1 of {shots} distinct shots (spread evenly through the programme); " \
+           "the rest were not analysed." in report.notices
+    music = [n for n in report.notices if n.startswith("Music identification covered")]
+    assert music == ["Music identification covered 0 of 1 ten-second windows (spread evenly through the "
+                     "programme); the rest were not analysed."]
+    assert not [n for n in report.notices if n.startswith("Location detection")]  # untouched stages stay quiet
+
+
+def test_a_three_hour_programme_gets_four_times_the_budget(
+        sample_video: Path, sample_releases: Path, tmp_path: Path, monkeypatch) -> None:
+    from release_me import media
+    real_probe = media.probe
+    monkeypatch.setattr(media, "probe", lambda path: real_probe(path).model_copy(update={"duration_s": 10_800.0}))
+    report = _run(sample_video, sample_releases, tmp_path)
+    assert report.cost.budget_usd == 24.0

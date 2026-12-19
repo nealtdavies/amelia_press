@@ -32,6 +32,23 @@ def sample_video(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
+@pytest.fixture(scope="session")
+def hq_video(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """3 s of noisy 720p at about 11 Mbps (constant bitrate): passes the 8 Mbps quality minimum."""
+    out = tmp_path_factory.mktemp("media") / "hq.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25:duration=3,noise=alls=100:allf=t",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+            "-c:v", "libx264", "-b:v", "10M", "-minrate", "10M", "-maxrate", "10M", "-bufsize", "10M",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(out),
+        ],
+        check=True,
+    )
+    return out
+
+
 @pytest.fixture()
 def sample_releases() -> Path:
     return ROOT / "examples" / "releases_sample.csv"

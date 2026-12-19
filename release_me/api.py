@@ -19,7 +19,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from . import media
 from .billing import get_billing_gateway, quote_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
-from .models import Job, JobStatus, Report, utcnow
+from .intake import IntakeError, assess_quality, check_duration
+from .models import Job, JobStatus, QualityStatus, Report, utcnow
 from .pdf import PdfUnavailable, render_pdf
 from .pipeline import run_pipeline
 from .providers import get_provider_set
@@ -66,6 +67,8 @@ UPLOAD_PAGE = """<!DOCTYPE html>
  <label for="series">Series (optional, enables series-wide brand totals)</label><input id="series" name="series">
  <label for="transmission_date">Transmission date (optional)</label><input id="transmission_date" name="transmission_date" type="date">
  <label for="video">Video file</label><input id="video" name="video" type="file" required>
+ <div class="hint">Programmes up to 3 hours. Best results from a master of at least 8 Mbps
+ (10 Mbps recommended); lower quality is accepted with a warning.</div>
  <label for="releases">Release documents (CSV or JSON, optional)</label>
  <input id="releases" name="releases" type="file" accept=".csv,.json">
  <div class="hint">Columns: release_id, full_name, age, profession, location, release_type, signed,
@@ -85,7 +88,10 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   let job = await r.json();
   if (!r.ok) { out.textContent = "Error: " + job.detail; return; }
   const price = (job.quote_pence / 100).toFixed(2) + " " + job.currency.toUpperCase();
-  if (!confirm("Quote: " + price + ". Proceed to payment?")) { out.textContent = "Cancelled."; return; }
+  const mark = {ok: "\\u2713 ", low: "\\u26A0 ", unknown: "? "}[job.quality.status];
+  if (!confirm("Quote: " + price + ".\\n\\n" + mark + job.quality.message + "\\n\\nProceed to payment?")) {
+    out.textContent = "Cancelled."; return;
+  }
   r = await fetch(`/api/jobs/${job.job_id}/checkout`, {method: "POST"});
   job = await r.json();
   if (!r.ok) { out.textContent = "Error: " + job.detail; return; }
@@ -150,9 +156,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 releases=releases, providers=providers,
                 scene_threshold=settings.scene_threshold,
                 allow_public_figures=settings.allow_public_figure_recognition,
-                budget_usd=settings.job_budget_usd,
+                budget_usd=settings.budget_usd_per_45_min,
                 series=job.series, transmission_date=job.transmission_date,
             )
+            if job.quality is not None and job.quality.status is QualityStatus.LOW:
+                report.notices.append(f"Upload quality: {job.quality.message}")
             store.save_report(report)
             if settings.keep_proxy:
                 try:
@@ -200,6 +208,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await _save_upload(releases, release_path, 10 * 1024 * 1024)
                 parse_releases(release_path)  # validate early, fail fast
             info = media.probe(source)
+            check_duration(info, settings.max_duration_s)
+        except IntakeError as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            raise HTTPException(422, str(exc)) from exc
         except ReleaseParseError as exc:
             shutil.rmtree(work, ignore_errors=True)
             raise HTTPException(422, f"Release file invalid: {exc}") from exc
@@ -212,7 +224,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job = Job(
             job_id=job_id, title=title.strip(), status=JobStatus.AWAITING_PAYMENT,
             video_filename=Path(video.filename or "").name, duration_s=info.duration_s,
-            quote_pence=quote_pence(info.duration_s, settings.price_per_minute_pence),
+            quote_pence=quote_pence(info.duration_s, settings.block_minutes, settings.price_per_block_pence),
+            quality=assess_quality(info, source.stat().st_size, settings.min_bitrate_mbps,
+                                   settings.recommended_bitrate_mbps),
             currency=settings.currency, series=series, transmission_date=tx_date,
         )
         return store.save(job)

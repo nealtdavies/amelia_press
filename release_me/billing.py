@@ -1,4 +1,4 @@
-"""Billing gateway: per-minute quote and checkout.
+"""Billing gateway: per-block quote and checkout.
 
 v0.1 ships only the StubBillingGateway (auto-approves, for development).
 The production adapter is Stripe Checkout, fulfilling on the
@@ -16,10 +16,13 @@ from .config import Settings
 from .models import Job
 
 
-def quote_pence(duration_s: float, price_per_minute_pence: int) -> int:
-    """Charge per started minute, minimum one minute."""
-    minutes = max(1, math.ceil(duration_s / 60))
-    return minutes * price_per_minute_pence
+def quote_pence(duration_s: float, block_minutes: int, price_per_block_pence: int) -> int:
+    """Charge per started block of ``block_minutes``, minimum one block.
+
+    At the default 15 minutes and 500p: 45 minutes costs 1500p, and 45 minutes 1 second costs 2000p.
+    """
+    blocks = max(1, math.ceil(duration_s / (block_minutes * 60)))
+    return blocks * price_per_block_pence
 
 
 @dataclass(frozen=True)

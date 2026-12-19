@@ -99,3 +99,35 @@ def test_fixed_costs_including_extraction_must_fit_the_budget() -> None:
     with pytest.raises(BudgetError):
         plan_calls(duration_s=FORTY_FIVE_MIN, unique_frames=0, face_clusters=0, source_gb=0,
                    budget_usd=0.30)
+
+
+# ---- caps and budget grow with programme length
+
+def test_scale_factor_is_one_up_to_45_minutes_then_proportional() -> None:
+    from release_me.pricing import scale_factor
+    assert [scale_factor(s) for s in (1, 15 * 60, 45 * 60)] == [1.0, 1.0, 1.0]
+    assert scale_factor(90 * 60) == 2.0 and scale_factor(180 * 60) == 4.0
+
+
+def test_scaled_caps_multiply_only_the_per_stage_ceilings() -> None:
+    caps = StageCaps().scaled(4.0)
+    assert (caps.logo_frames, caps.landmark_frames, caps.web_frames, caps.text_frames) == (2400, 1200, 400, 1200)
+    assert (caps.celebrity_faces, caps.music_requests) == (400, 1200)
+    base = StageCaps()
+    assert (caps.claim_input_tokens, caps.searches_per_claim, caps.compute_hours_per_programme_hour) == (
+        base.claim_input_tokens, base.searches_per_claim, base.compute_hours_per_programme_hour)
+    assert StageCaps().scaled(1.0) == StageCaps()
+
+
+@pytest.mark.parametrize(("minutes", "budget"), [(45, 6.0), (90, 12.0), (180, 24.0)])
+def test_worst_case_scales_linearly_and_fits_the_scaled_budget_untrimmed(minutes, budget) -> None:
+    from release_me.pricing import scale_factor
+    seconds = minutes * 60
+    factor = scale_factor(seconds)
+    plan = plan_calls(duration_s=seconds, unique_frames=100_000, face_clusters=100_000,
+                      source_gb=minutes / 45 * 3.4, budget_usd=6.0 * factor,
+                      caps=StageCaps().scaled(factor), fact_checking=False)
+    summary = plan.cost(6.0 * factor)
+    assert 6.0 * factor == budget
+    assert not summary.trimmed and summary.total_usd < budget
+    assert summary.total_usd == pytest.approx(4.4456 * factor, rel=0.01)

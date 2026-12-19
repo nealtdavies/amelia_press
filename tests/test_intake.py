@@ -1,0 +1,123 @@
+"""Upload checks: programme length, bitrate tick/warning, the quote, and the upload endpoint."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from release_me.api import UPLOAD_PAGE, create_app
+from release_me.billing import quote_pence
+from release_me.config import Settings
+from release_me.intake import IntakeError, assess_quality, check_duration
+from release_me.models import MediaInfo, QualityStatus
+
+THREE_HOURS = 180 * 60
+
+
+def _info(duration_s=2700.0, bitrate_bps=None) -> MediaInfo:
+    return MediaInfo(duration_s=duration_s, has_audio=True, bitrate_bps=bitrate_bps)
+
+
+# ---- duration
+
+def test_a_programme_up_to_three_hours_is_accepted() -> None:
+    check_duration(_info(THREE_HOURS), THREE_HOURS)
+    check_duration(_info(1.0), THREE_HOURS)
+
+
+def test_over_three_hours_is_refused_with_both_lengths_in_the_message() -> None:
+    with pytest.raises(IntakeError, match=r"3:00:01 long; the maximum is 3:00:00"):
+        check_duration(_info(THREE_HOURS + 1), THREE_HOURS)
+
+
+@pytest.mark.parametrize("duration", [0.0, -1.0])
+def test_an_unreadable_length_is_refused_because_it_cannot_be_priced(duration) -> None:
+    with pytest.raises(IntakeError, match="cannot be priced"):
+        check_duration(_info(duration), THREE_HOURS)
+
+
+# ---- quality tick / warning
+
+@pytest.mark.parametrize(("bps", "status"), [
+    (10_000_000, QualityStatus.OK),   # the recommended rate
+    (8_000_000, QualityStatus.OK),    # exactly the minimum ticks
+    (7_990_000, QualityStatus.LOW),   # just under warns
+    (25_000_000, QualityStatus.OK),   # above the recommended rate is fine
+    (500_000, QualityStatus.LOW),
+])
+def test_bitrate_thresholds(bps, status) -> None:
+    check = assess_quality(_info(bitrate_bps=bps), file_bytes=1, minimum_mbps=8, recommended_mbps=10)
+    assert check.status is status and check.mbps == round(bps / 1e6, 2)
+
+
+def test_messages_name_the_minimum_and_the_recommendation() -> None:
+    ok = assess_quality(_info(bitrate_bps=9_000_000), 1, 8, 10)
+    low = assess_quality(_info(bitrate_bps=3_000_000), 1, 8, 10)
+    assert "9 Mbps meets the 8 Mbps minimum (10 Mbps recommended)" in ok.message
+    assert "3 Mbps is below the 8 Mbps minimum (10 Mbps recommended)" in low.message
+    assert "You can still continue" in low.message
+
+
+def test_without_a_declared_bitrate_it_falls_back_to_size_over_duration() -> None:
+    # 1.125 GB over 15 minutes is exactly 10 Mbps.
+    check = assess_quality(_info(900.0), file_bytes=1_125_000_000, minimum_mbps=8, recommended_mbps=10)
+    assert check.status is QualityStatus.OK and check.mbps == 10.0
+
+
+def test_a_bitrate_that_cannot_be_measured_is_unknown_not_a_failure() -> None:
+    check = assess_quality(_info(0.0), file_bytes=0, minimum_mbps=8, recommended_mbps=10)
+    assert check.status is QualityStatus.UNKNOWN and check.mbps is None
+
+
+# ---- quote: 500p per started 15 minutes
+
+@pytest.mark.parametrize(("seconds", "pence"), [
+    (1, 500), (900, 500), (901, 1000), (45 * 60, 1500), (45 * 60 + 1, 2000), (THREE_HOURS, 6000),
+])
+def test_quote_is_per_started_fifteen_minute_block(seconds, pence) -> None:
+    assert quote_pence(seconds, 15, 500) == pence
+
+
+def test_defaults_are_the_agreed_product_settings() -> None:
+    s = Settings.from_env()
+    assert (s.price_per_block_pence, s.block_minutes) == (500, 15)
+    assert (s.min_bitrate_mbps, s.recommended_bitrate_mbps) == (8, 10)
+    assert s.max_duration_s == THREE_HOURS
+    # 3 hours at the recommended 10 Mbps is 13.5 GB, so the size cap must leave room for it.
+    assert s.max_upload_bytes >= THREE_HOURS * 10_000_000 / 8
+
+
+# ---- upload endpoint
+
+def _client(tmp_path: Path, **overrides) -> TestClient:
+    settings = Settings.from_env()
+    return TestClient(create_app(Settings(**{**settings.__dict__, "data_dir": tmp_path, **overrides})))
+
+
+def _post(client: TestClient, video: Path):
+    with video.open("rb") as v:
+        return client.post("/api/jobs", data={"title": "T"}, files={"video": ("show.mp4", v, "video/mp4")})
+
+
+def test_a_high_bitrate_upload_gets_the_tick(tmp_path: Path, hq_video: Path) -> None:
+    resp = _post(_client(tmp_path), hq_video)
+    assert resp.status_code == 201, resp.text
+    quality = resp.json()["quality"]
+    assert quality["status"] == "ok" and quality["mbps"] > 10 and "meets" in quality["message"]
+
+
+def test_a_low_bitrate_upload_is_warned_but_accepted(tmp_path: Path, sample_video: Path) -> None:
+    resp = _post(_client(tmp_path), sample_video)
+    assert resp.status_code == 201
+    assert resp.json()["quality"]["status"] == "low"
+
+
+def test_too_long_is_refused_and_leaves_nothing_behind(tmp_path: Path, sample_video: Path) -> None:
+    resp = _post(_client(tmp_path, max_duration_s=5.0), sample_video)  # the sample is 6 s
+    assert resp.status_code == 422 and "maximum is 0:00:05" in resp.json()["detail"]
+    assert not list((tmp_path / "jobs").iterdir())
+
+
+def test_the_upload_page_states_the_rules_and_shows_the_quality_line() -> None:
+    assert "up to 3 hours" in UPLOAD_PAGE and "10 Mbps recommended" in UPLOAD_PAGE
+    assert "job.quality.message" in UPLOAD_PAGE

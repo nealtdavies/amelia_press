@@ -6,8 +6,8 @@ item, location and music cue**, with timecodes, confidence scores, evidence and
 clearance status.
 
 > **Status: v0.4.** The full pipeline runs end to end. Local face analysis (OpenCV) is
-> implemented; the paid analysers are still **mocks**. Each job is held to a **$6 cost budget**
-> (about $3.76 per 45 min); fact checks run on top for every fact found ($0.085 each). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
+> implemented; the paid analysers are still **mocks**. Each job is held to a **cost budget** of $6 per
+> 45 minutes, scaled up for longer programmes (up to 3 hours); about $3.76 per 45 min; fact checks run on top for every fact found ($0.085 each). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
 > and s9 (children)**, the **Ofcom Broadcasting Code** (s1, s7, s8, s9) and house policy (anyone
 > under 18 or clearly young is a child; incidental adults; facts need three approved sources),
 > each flag citing its clause. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
@@ -53,7 +53,7 @@ guard, the full pipeline, HTML escaping, the HTTP API, the reviewer workflow and
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/` | Upload page |
-| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns job + quote |
+| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (500p per started 15 minutes) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
 | `POST` | `/api/jobs/{id}/checkout` | Start payment. The stub gateway approves it immediately and queues processing |
 | `GET` | `/api/jobs/{id}` | Job status |
 | `GET` | `/api/jobs/{id}/report` | Report (JSON) |

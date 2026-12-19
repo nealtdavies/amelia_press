@@ -100,6 +100,23 @@ class MediaInfo(BaseModel):
     height: int | None = None
     fps: float | None = None
     has_audio: bool
+    bitrate_bps: int | None = None  # video stream if declared, else the whole file; None if unknown
+
+
+class QualityStatus(str, Enum):
+    OK = "ok"  # meets the minimum bitrate: shown as a tick
+    LOW = "low"  # below it: shown as a warning, upload still accepted
+    UNKNOWN = "unknown"  # no bitrate could be measured
+
+
+class QualityCheck(BaseModel):
+    """Is the upload good enough for the analysis to see small logos and distant faces?"""
+
+    status: QualityStatus
+    mbps: float | None = None
+    minimum_mbps: float
+    recommended_mbps: float
+    message: str
 
 
 class Frame(BaseModel):
@@ -264,6 +281,7 @@ class Job(BaseModel):
     video_filename: str
     duration_s: float | None = None
     quote_pence: int | None = None
+    quality: QualityCheck | None = None
     currency: str = "gbp"
     error: str | None = None
     series: str | None = None

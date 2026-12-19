@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from .models import (
     Finding,
     FindingType,
     Frame,
+    MediaInfo,
     PersonCandidate,
     ReleaseRecord,
     Report,
@@ -34,7 +36,7 @@ from .models import (
     TranscriptSegment,
 )
 from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
-from .pricing import CallPlan, StageCaps, plan_calls
+from .pricing import MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
 from .rules import Thresholds
 
@@ -260,6 +262,26 @@ def _fact_findings(
     return findings
 
 
+def _coverage_notices(plan: CallPlan, shots: int, faces: int, info: MediaInfo) -> list[str]:
+    """Say so whenever a paid stage looked at fewer items than the programme has, whether the cap
+    or the budget caused it. Coverage that is silently partial would read as an all-clear."""
+    notices = []
+    for label, checked, total, unit in (
+        ("Logo detection", plan.logo_frames, shots, "distinct shots"),
+        ("Location detection", plan.landmark_frames, shots, "distinct shots"),
+        ("Web matching of artwork and archive", plan.web_frames, shots, "distinct shots"),
+        ("On-screen text reading", plan.text_frames, shots, "distinct shots"),
+        ("Public-figure lookup", plan.celebrity_faces, faces, "faces"),
+        ("Music identification", plan.music_requests,
+         math.ceil(info.duration_s / MUSIC_WINDOW_S) if info.has_audio else 0, "ten-second windows"),
+    ):
+        if checked < total:
+            spread = "spread evenly through the programme" if unit != "faces" else "the first in order"
+            notices.append(f"{label} covered {checked} of {total} {unit} ({spread}); "
+                           "the rest were not analysed.")
+    return notices
+
+
 def run_pipeline(
     *,
     job_id: str,
@@ -278,6 +300,10 @@ def run_pipeline(
 ) -> Report:
     log.info("job %s: probing", job_id)
     info = media.probe(video)
+    # ``budget_usd`` and ``caps`` are for a 45-minute programme; a longer one gets proportionally more.
+    factor = scale_factor(info.duration_s)
+    caps = caps.scaled(factor)
+    budget_usd = round(budget_usd * factor, 2)
     source_gb = video.stat().st_size / 1024**3
     log.info("job %s: extracting frames", job_id)
     frames = media.extract_frames(video, work_dir / "frames", scene_threshold=scene_threshold)
@@ -322,6 +348,7 @@ def run_pipeline(
     if allow_public_figures and skipped:
         notices.append(f"Public-figure lookup skipped for {skipped} face(s) not confirmed as adult "
                        "(CHD-08: possible minors are never sent to third parties).")
+    notices.extend(_coverage_notices(plan, len(keyframes), len(lookup), info))
     if cost.trimmed:
         dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
         notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")

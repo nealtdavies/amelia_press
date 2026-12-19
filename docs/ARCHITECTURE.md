@@ -54,7 +54,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | Storage | Local disk + SQLite | S3/GCS with encryption at rest, signed URLs, PostgreSQL |
 | Billing | Stub (auto-paid) | Stripe Checkout, fulfil on verified `checkout.session.completed` webhook |
 | Analysers | Local faces (OpenCV) + deterministic mocks | Vendor adapters (§4) behind the same `Protocol` interfaces |
-| Upload | Single multipart POST | Direct-to-bucket upload. Videos are capped at 3 GB (`RELEASE_ME_MAX_UPLOAD_MB`), so resumable upload is a convenience, not a requirement |
+| Upload | Single multipart POST | Direct-to-bucket upload. Files are capped at 16 GB (`RELEASE_ME_MAX_UPLOAD_MB`; 3 hours at the recommended 10 Mbps is 13.5 GB) and programmes at 3 hours. A single POST of that size is fragile, so resumable upload is needed before launch (Phase 1) |
 
 ## 3. Code map
 
@@ -159,6 +159,6 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 ## 7. Open decisions for the product owner
 
 1. Music-ID vendor decision (largest, only unverified cost line): adapter layer and test harness are built, see [MUSIC.md](MUSIC.md); needs real clips run through the vendors.
-2. Pricing model: per programme minute (implemented: £1.50/started minute, configurable) vs. subscription.
+2. Pricing model: per started 15-minute block (implemented: £5.00, so 45 minutes is £15.00; configurable) vs. subscription.
 3. Release-document intake: structured CSV/JSON (implemented) vs. OCR of signed PDF forms (Phase 2+).
 4. Legal position on public-figure recognition per territory.

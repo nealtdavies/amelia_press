@@ -14,7 +14,7 @@ Sources:
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import BaseModel
 
@@ -62,6 +62,17 @@ PRICES: dict[str, UnitPrice] = {
 
 MUSIC_WINDOW_S = 10.0
 
+# The caps and the budget are set for a programme of this length. A longer programme gets
+# them multiplied by its length over this, so a 3-hour show is covered as thoroughly as a
+# 45-minute one. A shorter programme keeps the full amounts: it cannot use them, and cutting
+# them would only risk trimming coverage for no saving.
+BASE_PROGRAMME_S = 45 * 60
+
+
+def scale_factor(duration_s: float) -> float:
+    """1 up to 45 minutes, then proportional to length (a 3-hour programme gives 4)."""
+    return max(1.0, duration_s / BASE_PROGRAMME_S)
+
 
 @dataclass(frozen=True)
 class StageCaps:
@@ -88,6 +99,14 @@ class StageCaps:
     compute_hours_per_programme_hour: float = 4 / 3  # = 1 worker-hour per 45 min
     min_compute_hours: float = 0.05
     source_retention_days: float = 1.0
+
+    def scaled(self, factor: float) -> "StageCaps":
+        """The per-stage ceilings multiplied for a longer programme. Token estimates and the
+        compute rate are per unit of work already, so they are left alone."""
+        grow = {name: math.ceil(getattr(self, name) * factor) for name in
+                ("logo_frames", "landmark_frames", "web_frames", "text_frames",
+                 "celebrity_faces", "music_requests")}
+        return replace(self, **grow)
 
 
 class CostLine(BaseModel):

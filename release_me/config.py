@@ -25,13 +25,17 @@ class Settings:
 
     data_dir: Path
     max_upload_bytes: int
+    max_duration_s: float
+    min_bitrate_mbps: float
+    recommended_bitrate_mbps: float
     scene_threshold: float
-    price_per_minute_pence: int
+    price_per_block_pence: int
+    block_minutes: int
     currency: str
     billing_mode: str
     provider_set: str
     allow_public_figure_recognition: bool
-    job_budget_usd: float
+    budget_usd_per_45_min: float
     face_model_dir: Path | None
     music_vendor: str
     delete_source_after_processing: bool
@@ -42,16 +46,20 @@ class Settings:
     def from_env(cls) -> "Settings":
         return cls(
             data_dir=Path(os.environ.get("RELEASE_ME_DATA_DIR", "./data")).resolve(),
-            max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "3072")) * 1024 * 1024,
+            max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "16384")) * 1024 * 1024,
+            max_duration_s=float(os.environ.get("RELEASE_ME_MAX_DURATION_MINUTES", "180")) * 60,
+            min_bitrate_mbps=float(os.environ.get("RELEASE_ME_MIN_BITRATE_MBPS", "8")),
+            recommended_bitrate_mbps=float(os.environ.get("RELEASE_ME_RECOMMENDED_BITRATE_MBPS", "10")),
             scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.4")),
-            price_per_minute_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_MINUTE_PENCE", "150")),
+            price_per_block_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_BLOCK_PENCE", "500")),
+            block_minutes=int(os.environ.get("RELEASE_ME_BLOCK_MINUTES", "15")),
             currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),
             billing_mode=os.environ.get("RELEASE_ME_BILLING_MODE", "stub"),
             provider_set=os.environ.get("RELEASE_ME_PROVIDER_SET", "mock"),
             allow_public_figure_recognition=_env_bool(
                 "RELEASE_ME_ALLOW_PUBLIC_FIGURE_RECOGNITION", True
             ),
-            job_budget_usd=float(os.environ.get("RELEASE_ME_JOB_BUDGET_USD", "6.00")),
+            budget_usd_per_45_min=float(os.environ.get("RELEASE_ME_BUDGET_USD_PER_45_MIN", "6.00")),
             face_model_dir=(
                 Path(os.environ["RELEASE_ME_FACE_MODEL_DIR"]).resolve()
                 if os.environ.get("RELEASE_ME_FACE_MODEL_DIR") else None

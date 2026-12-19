@@ -62,8 +62,12 @@ def probe(video: Path) -> MediaInfo:
     if vstream is None:
         raise MediaError("No video stream found")
     duration = float(data.get("format", {}).get("duration") or vstream.get("duration") or 0)
+    # ffprobe reports bit_rate as a string, and omits it where the container does not store it
+    # (it is typically absent per stream in MKV and WebM). Prefer the video stream's own figure.
+    declared = vstream.get("bit_rate") or data.get("format", {}).get("bit_rate")
     return MediaInfo(
         duration_s=duration,
+        bitrate_bps=int(declared) if declared and str(declared).isdigit() else None,
         width=vstream.get("width"),
         height=vstream.get("height"),
         fps=_parse_rate(vstream.get("avg_frame_rate")),

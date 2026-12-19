@@ -1,8 +1,8 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.45**. Uploads are capped at **3 GB**. Fact checking adds **$0.06** to find claims plus **$0.085 per fact**, and **every fact is checked** (HSE-03: "No avoidance"): **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20, **$12.32** with 100.
-The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design for every stage except fact verification, which is never limited (see §3).
+**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.45**. Programmes run to 3 hours: the budget and the per-stage caps scale with length (a 3-hour programme gets 4x: **$24.00** budget, worst case **$17.78**). Fact checking adds **$0.06** to find claims plus **$0.085 per fact**, and **every fact is checked** (HSE-03: "No avoidance"): **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20, **$12.32** with 100.
+The hard budget guard (`RELEASE_ME_BUDGET_USD_PER_45_MIN`, default 6.00 for a 45-minute programme, scaled up for longer ones) makes overspend impossible by design for every stage except fact verification, which is never limited (see §3).
 
 ## 1. Why v0.1's design cost ~$34
 
@@ -19,7 +19,7 @@ when nothing new is on screen.
 | **Celebrity lookup per person, not per minute**: Rekognition image API, $0.001/image, only for people with no release/caption match | $4.50 → about $0.01–0.10 |
 | **Near-duplicate frames removed** (256-bit dHash) with a 10 s coverage floor | Paid calls scale with *visual change*, not runtime |
 | **Per-image Vision APIs on keyframes**, capped per stage (logos 600, landmarks 300, web 100) | Logos $6.75 → ≤ $0.90 |
-| **Master deleted after processing** (`RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING`) | Storage about $0.40 → ≤ $0.002 with the 3 GB upload cap |
+| **Master deleted after processing** (`RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING`) | Storage about $0.40 → ≤ $0.013 with the 16 GB upload cap |
 | **Budget planner** (`pricing.plan_calls`) trims least-critical stages first (web → landmarks → logos → celebrities → music) | Never exceeds budget; the report states what was reduced |
 | **Compute scales with length**: 1 worker-hour per 45 min budgeted | No flat charge on short clips |
 
@@ -39,7 +39,7 @@ before the OCR stage was added in v0.3; OCR adds 270 × $0.0015 = $0.41.
 | Transcribe (standard batch) | 2,700 s | $0.0001 / s | $0.27 |
 | ACRCloud (10 s windows) ⚠ | 270 requests | $5.80 / 1,000 (unverified) | $1.57 |
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
-| S3 Standard (deleted after job) | ≤ 3 GB (upload cap) × 1 day | $0.023 / GB-month | ≤ $0.002 |
+| S3 Standard (deleted after job) | ≤ 16 GB (upload cap) × 1 day | $0.023 / GB-month | ≤ $0.013 |
 | **Subtotal without fact checking** | | | **$3.76 · $4.45 (worst case)** |
 | Claude Sonnet 5.5 input: claim extraction (v0.9) | 3,000 + 45 min × 200 = 12,000 tokens (estimate) | $2 / MTok | $0.024 |
 | Claude Sonnet 5.5 output: claim extraction (v0.9) | 4,000 tokens (estimate) | $10 / MTok | $0.04 |
@@ -66,12 +66,23 @@ itself; the fact-check cost depends only on how many facts the programme holds. 
 report shows it separately ("fact checks $X, outside the budget") and adds a notice
 that all facts were checked. A programme with no speech and no on-screen text skips
 extraction. The prices are verified; the token volumes are planning estimates until
-measured on real programmes. **Pricing implication:** at £1.50 per minute a 45-minute
-programme earns £67.50, which still covers 100 facts several times over, but
-fact-heavy shows cost more to run.
+measured on real programmes. **Pricing implication:** at £5 per 15 minutes a 45-minute
+programme earns £15.00 against a worst-case scan of $4.45 before fact checks (the two are in
+different currencies; convert at the live rate). A fact-heavy show costs more to run: each
+fact adds $0.085, outside the budget.
 
 Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
-frames, 300 OCR frames, 100 celebrity lookups, a 3 GB file (the upload cap). Covered by `tests/test_pricing.py`.
+frames, 300 OCR frames, 100 celebrity lookups, a 3.4 GB file (45 minutes at 10 Mbps). Covered by `tests/test_pricing.py`.
+
+### Longer programmes (up to 3 hours)
+
+The budget and the per-stage caps above are for 45 minutes. A longer programme gets both
+multiplied by `length / 45 min` (`pricing.scale_factor`): 90 minutes doubles them, 3 hours
+gives 4x (2,400 logo frames, 1,200 OCR frames, a $24.00 budget). Cost is linear: a worst-case
+3-hour scan is $17.78. A programme shorter than 45 minutes keeps the full amounts, since it
+cannot use them. Whenever a stage still checks fewer shots than the programme has (because a
+cap or the budget bound), the report says so in a notice, for example "Logo detection covered
+600 of 1,150 distinct shots (spread evenly through the programme); the rest were not analysed."
 
 ## 4. Price sources
 
@@ -95,9 +106,10 @@ frames, 300 OCR frames, 100 celebrity lookups, a 3 GB file (the upload cap). Cov
   real worker. The 1 h/45 min allowance leaves ~57 min after extraction.
 * **Dedupe threshold** (24/256 bits) and **coverage floor** (10 s) are conservative
   defaults. Tune them on real programmes in Phase 3, checking that no clearance item is lost.
-* **Picture quality under the 3 GB cap is untested.** 3 GB is about 9.5 Mbit/s over 45 minutes but
-  about 4.8 Mbit/s over 90. Compare findings on a compressed copy of a real programme with
-  the full-quality file before promising coverage of small logos, distant faces and small text.
+* **Picture quality is advice, not a measured guarantee.** Uploads at or above 8 Mbps get a tick and
+  below get a warning (10 Mbps recommended). Those thresholds are product settings, not tested
+  limits. Compare findings on a compressed copy of a real programme with the full-quality file
+  before promising coverage of small logos, distant faces and small text.
 * Free tiers (Vision: first 1,000 units/month per feature) are not counted. They lower
   real cost during a pilot.
 * Not included: Stripe fees, web/API hosting, database, VAT.

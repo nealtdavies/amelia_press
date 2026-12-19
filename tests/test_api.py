@@ -22,7 +22,8 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
     assert resp.status_code == 201, resp.text
     job = resp.json()
     assert job["status"] == "awaiting_payment"
-    assert job["quote_pence"] == 150  # 6 s -> 1 started minute
+    assert job["quote_pence"] == 500  # 6 s -> one started 15-minute block at 500p
+    assert job["quality"]["status"] == "low"  # the 6 s sample is a tiny, heavily compressed clip
 
     # TestClient runs background tasks before returning the response.
     resp = client.post(f"/api/jobs/{job['job_id']}/checkout")
@@ -35,6 +36,7 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
 
     report = client.get(f"/api/jobs/{job['job_id']}/report").json()
     assert report["title"] == "Market Day" and report["findings"]
+    assert any(n.startswith("Upload quality: Bitrate") for n in report["notices"])
     assert report["cost"]["total_usd"] <= report["cost"]["budget_usd"] == 6.0
     page = client.get(f"/jobs/{job['job_id']}/report")
     assert page.status_code == 200 and "Market Day" in page.text
@@ -89,9 +91,11 @@ def test_bad_transmission_date_rejected(tmp_path: Path, sample_video: Path) -> N
     assert resp.status_code == 422
 
 
-def test_default_upload_cap_is_three_gigabytes(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_upload_cap_is_sixteen_gigabytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 3 hours at the recommended 10 Mbps is 13.5 GB (45 minutes is 3.4 GB), so the earlier 3 GB
+    # cap could not hold a programme at the quality the tick asks for. 16 GB leaves headroom.
     monkeypatch.delenv("RELEASE_ME_MAX_UPLOAD_MB", raising=False)
-    assert Settings.from_env().max_upload_bytes == 3 * 1024**3
+    assert Settings.from_env().max_upload_bytes == 16 * 1024**3
 
 
 def test_video_over_the_upload_cap_is_rejected_and_cleaned_up(tmp_path: Path) -> None:
