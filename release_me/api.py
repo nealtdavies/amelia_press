@@ -104,7 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = JobStore(settings.data_dir)
     billing = get_billing_gateway(settings)
-    providers = get_provider_set(settings.provider_set, settings.face_model_dir)
+    providers = get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
     app = FastAPI(title="Release Me", version="0.4.0")
 
     def _job_or_404(job_id: str) -> Job:

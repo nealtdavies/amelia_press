@@ -18,8 +18,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx2>=2.0", "opencv-python-headless>=4.8"]
+dev = ["pytest>=8", "httpx2>=2.0", "opencv-python-headless>=4.8", "audd>=1.5,<2"]
 local = ["opencv-python-headless>=4.8"]
+audd = ["audd>=1.5,<2"]
 
 [tool.setuptools.packages.find]
 include = ["release_me*"]

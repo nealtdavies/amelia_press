@@ -12,7 +12,8 @@ for cost (docs/COSTS.md):
 * Locations: Google Vision LANDMARK_DETECTION + transcript cues.
 * On-screen text: Google Vision TEXT_DETECTION (school names, signs, plates).
 * Speech: AWS Transcribe standard batch.
-* Music: ACRCloud identification (commercial + production-library catalogues).
+* Music: vendor under evaluation (docs/MUSIC.md). ``music.MusicProvider`` wraps any
+  ``MusicRecogniser``; the AudD adapter is built, ACRCloud and BMAT are not.
 
 Privacy rule enforced by contract: providers must NOT attempt open-web
 identification of private individuals. Names for non-public people come only

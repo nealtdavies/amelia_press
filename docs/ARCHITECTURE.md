@@ -156,7 +156,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 
 ## 7. Open decisions for the product owner
 
-1. ACRCloud commercial quote (largest, only unverified cost line), or an alternative music-ID vendor.
+1. Music-ID vendor decision (largest, only unverified cost line): adapter layer and test harness are built, see [MUSIC.md](MUSIC.md); needs real clips run through the vendors.
 2. Pricing model: per programme minute (implemented: £1.50/started minute, configurable) vs. subscription.
 3. Release-document intake: structured CSV/JSON (implemented) vs. OCR of signed PDF forms (Phase 2+).
 4. Legal position on public-figure recognition per territory.

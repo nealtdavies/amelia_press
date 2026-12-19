@@ -33,6 +33,7 @@ class Settings:
     allow_public_figure_recognition: bool
     job_budget_usd: float
     face_model_dir: Path | None
+    music_vendor: str
     delete_source_after_processing: bool
 
     @classmethod
@@ -53,6 +54,7 @@ class Settings:
                 Path(os.environ["RELEASE_ME_FACE_MODEL_DIR"]).resolve()
                 if os.environ.get("RELEASE_ME_FACE_MODEL_DIR") else None
             ),
+            music_vendor=os.environ.get("RELEASE_ME_MUSIC_VENDOR", "mock"),
             delete_source_after_processing=_env_bool(
                 "RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING", True
             ),

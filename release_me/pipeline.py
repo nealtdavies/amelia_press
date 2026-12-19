@@ -302,14 +302,16 @@ def run_pipeline(
     items: list[DetectedItem] = []
     for vp in providers.visual:
         items.extend(vp.analyse(evenly_sample(keyframes, allowance[vp.price_key])))
+    provider_notices: list[str] = []
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
+        provider_notices.extend(getattr(ap, "notices", []))  # e.g. "music was NOT checked"
     transcript = providers.speech.transcribe(audio, info.duration_s)
     findings = build_findings(people, items, releases, frames, transcript, thresholds)
     findings += _fact_findings(providers, transcript, items, frames, plan)
     matched = {f.release_match.release_id for f in findings if f.release_match}
     cost = plan.cost(budget_usd)
-    notices = [REVIEW_NOTICE]
+    notices = [REVIEW_NOTICE, *provider_notices]
     if providers.name in {"mock", "local"}:
         notices.insert(0, MOCK_NOTICE)
     # Faces that would otherwise have been looked up, held back only for age (CHD-08).
