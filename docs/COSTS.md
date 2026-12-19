@@ -1,7 +1,7 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.50**. Fact checking adds **$0.06** to find claims plus **$0.085 per fact**, and **every fact is checked** (HSE-03: "No avoidance"): **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20, **$12.32** with 100.
+**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.45**. Uploads are capped at **3 GB**. Fact checking adds **$0.06** to find claims plus **$0.085 per fact**, and **every fact is checked** (HSE-03: "No avoidance"): **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20, **$12.32** with 100.
 The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design for every stage except fact verification, which is never limited (see §3).
 
 ## 1. Why v0.1's design cost ~$34
@@ -19,7 +19,7 @@ when nothing new is on screen.
 | **Celebrity lookup per person, not per minute**: Rekognition image API, $0.001/image, only for people with no release/caption match | $4.50 → about $0.01–0.10 |
 | **Near-duplicate frames removed** (256-bit dHash) with a 10 s coverage floor | Paid calls scale with *visual change*, not runtime |
 | **Per-image Vision APIs on keyframes**, capped per stage (logos 600, landmarks 300, web 100) | Logos $6.75 → ≤ $0.90 |
-| **Master deleted after processing** (`RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING`) | Storage about $0.40 → ≤ $0.06 |
+| **Master deleted after processing** (`RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING`) | Storage about $0.40 → ≤ $0.002 with the 3 GB upload cap |
 | **Budget planner** (`pricing.plan_calls`) trims least-critical stages first (web → landmarks → logos → celebrities → music) | Never exceeds budget; the report states what was reduced |
 | **Compute scales with length**: 1 worker-hour per 45 min budgeted | No flat charge on short clips |
 
@@ -39,20 +39,20 @@ before the OCR stage was added in v0.3; OCR adds 270 × $0.0015 = $0.41.
 | Transcribe (standard batch) | 2,700 s | $0.0001 / s | $0.27 |
 | ACRCloud (10 s windows) ⚠ | 270 requests | $5.80 / 1,000 (unverified) | $1.57 |
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
-| S3 Standard (deleted after job) | ≤ 75 GB × 1 day | $0.023 / GB-month | ≤ $0.06 |
-| **Subtotal without fact checking** | | | **$3.76 · $4.50 (worst case)** |
+| S3 Standard (deleted after job) | ≤ 3 GB (upload cap) × 1 day | $0.023 / GB-month | ≤ $0.002 |
+| **Subtotal without fact checking** | | | **$3.76 · $4.45 (worst case)** |
 | Claude Sonnet 5.5 input: claim extraction (v0.9) | 3,000 + 45 min × 200 = 12,000 tokens (estimate) | $2 / MTok | $0.024 |
 | Claude Sonnet 5.5 output: claim extraction (v0.9) | 4,000 tokens (estimate) | $10 / MTok | $0.04 |
 | **Per fact checked** (v0.9) | 20,000 input + 1,500 output tokens (estimate), 3 web searches | $2 / $10 per MTok; $10 / 1,000 searches | **$0.085** |
 
 | 45-minute programme | Facts found and checked | Total | Worst case |
 |---|---|---|---|
-| No speech or on-screen text | — (extraction skipped) | $3.76 | $4.50 |
-| No facts | 0 | $3.82 | $4.56 |
-| A handful of facts | 5 | $4.25 | $4.99 |
-| Many facts | 20 | $5.52 | $6.26 |
-| Full of facts | 50 | $8.07 | $8.81 |
-| Full of facts | 100 | $12.32 | $13.06 |
+| No speech or on-screen text | — (extraction skipped) | $3.76 | $4.45 |
+| No facts | 0 | $3.82 | $4.51 |
+| A handful of facts | 5 | $4.25 | $4.93 |
+| Many facts | 20 | $5.52 | $6.21 |
+| Full of facts | 50 | $8.07 | $8.76 |
+| Full of facts | 100 | $12.32 | $13.01 |
 
 **Model.** Claude Sonnet 5.5, the lowest-priced current top-tier Claude model
 (product owner: "the cheapest but still frontier model"). Claude Haiku 5.5 is cheaper
@@ -71,7 +71,7 @@ programme earns £67.50, which still covers 100 facts several times over, but
 fact-heavy shows cost more to run.
 
 Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
-frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.
+frames, 300 OCR frames, 100 celebrity lookups, a 3 GB file (the upload cap). Covered by `tests/test_pricing.py`.
 
 ## 4. Price sources
 
@@ -88,13 +88,16 @@ frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests
 * **ACRCloud is the largest and only unverified line (~42% of the typical total).** Mitigations: a
   vendor quote, or running music ID only on segments a local music/speech
   classifier flags as music. At 2× the assumed price a typical run is $5.33. The
-  worst case would reach $6.07, so the budget guard would trim web, then landmark
+  worst case would reach $6.01, so the budget guard would trim web, then landmark
   frames to stay at $6.00.
 * **Local face compute is budgeted, not measured.** The ONNX weights are Git LFS
   objects and could not be fetched in the build environment. Measure on the first
   real worker. The 1 h/45 min allowance leaves ~57 min after extraction.
 * **Dedupe threshold** (24/256 bits) and **coverage floor** (10 s) are conservative
   defaults. Tune them on real programmes in Phase 3, checking that no clearance item is lost.
+* **Picture quality under the 3 GB cap is untested.** 3 GB is about 9.5 Mbit/s over 45 minutes but
+  about 4.8 Mbit/s over 90. Compare findings on a compressed copy of a real programme with
+  the full-quality file before promising coverage of small logos, distant faces and small text.
 * Free tiers (Vision: first 1,000 units/month per feature) are not counted. They lower
   real cost during a pilot.
 * Not included: Stripe fees, web/API hosting, database, VAT.

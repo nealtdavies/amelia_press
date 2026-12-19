@@ -39,7 +39,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         return cls(
             data_dir=Path(os.environ.get("RELEASE_ME_DATA_DIR", "./data")).resolve(),
-            max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "20480")) * 1024 * 1024,
+            max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "3072")) * 1024 * 1024,
             scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.4")),
             price_per_minute_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_MINUTE_PENCE", "150")),
             currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),

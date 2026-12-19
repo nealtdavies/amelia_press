@@ -54,7 +54,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | Storage | Local disk + SQLite | S3/GCS with encryption at rest, signed URLs, PostgreSQL |
 | Billing | Stub (auto-paid) | Stripe Checkout, fulfil on verified `checkout.session.completed` webhook |
 | Analysers | Local faces (OpenCV) + deterministic mocks | Vendor adapters (§4) behind the same `Protocol` interfaces |
-| Upload | Single multipart POST | Resumable direct-to-bucket upload (broadcast masters are 10–100+ GB) |
+| Upload | Single multipart POST | Direct-to-bucket upload. Videos are capped at 3 GB (`RELEASE_ME_MAX_UPLOAD_MB`), so resumable upload is a convenience, not a requirement |
 
 ## 3. Code map
 

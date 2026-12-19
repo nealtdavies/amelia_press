@@ -10,9 +10,9 @@ def test_only_acrcloud_is_unverified() -> None:
 
 
 def test_45_minute_worst_case_without_fact_checks_is_under_six_dollars() -> None:
-    # Worst case: every stage saturates its cap; 75 GB master (broadcast mezzanine).
+    # Worst case: every stage saturates its cap; a 3 GB file (the upload cap).
     plan = plan_calls(duration_s=FORTY_FIVE_MIN, unique_frames=10_000, face_clusters=10_000,
-                      source_gb=75, budget_usd=6.0, fact_checking=False)
+                      source_gb=3, budget_usd=6.0, fact_checking=False)
     summary = plan.cost(6.0)
     assert summary.total_usd < 6.0
     assert not summary.trimmed
@@ -21,7 +21,7 @@ def test_45_minute_worst_case_without_fact_checks_is_under_six_dollars() -> None
     assert by_key["transcribe"] == pytest.approx(0.27)
     assert by_key["compute"] == pytest.approx(0.357)  # one worker-hour per 45 min
     assert by_key["vision_text"] == pytest.approx(0.45)  # OCR cap 300 frames
-    assert summary.total_usd == pytest.approx(4.5005)
+    assert summary.total_usd == pytest.approx(4.4453, abs=1e-4)
 
 
 def test_over_budget_trims_least_critical_first() -> None:

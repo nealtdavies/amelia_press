@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from release_me.api import create_app
@@ -86,3 +87,19 @@ def test_bad_transmission_date_rejected(tmp_path: Path, sample_video: Path) -> N
         resp = client.post("/api/jobs", data={"title": "x", "transmission_date": "04/01/2027"},
                            files={"video": ("ep.mp4", v, "video/mp4")})
     assert resp.status_code == 422
+
+
+def test_default_upload_cap_is_three_gigabytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RELEASE_ME_MAX_UPLOAD_MB", raising=False)
+    assert Settings.from_env().max_upload_bytes == 3 * 1024**3
+
+
+def test_video_over_the_upload_cap_is_rejected_and_cleaned_up(tmp_path: Path) -> None:
+    settings = Settings(**{**Settings.from_env().__dict__, "data_dir": tmp_path,
+                           "max_upload_bytes": 1024})
+    client = TestClient(create_app(settings))
+    resp = client.post("/api/jobs", data={"title": "x"},
+                       files={"video": ("big.mp4", b"x" * 2048, "video/mp4")})
+    assert resp.status_code == 413
+    jobs = tmp_path / "jobs"
+    assert not jobs.exists() or not any(jobs.iterdir())
