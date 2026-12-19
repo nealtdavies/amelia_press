@@ -1,7 +1,9 @@
 from pathlib import Path
 
-from release_me.models import ClearanceStatus, FindingType
-from release_me.pipeline import MOCK_NOTICE, run_pipeline
+from release_me.models import ClearanceStatus, FindingType, TranscriptSegment
+from release_me.pipeline import MOCK_NOTICE, _fact_findings, run_pipeline
+from release_me.pricing import plan_calls
+from release_me.providers.mock import MOCK_SPOKEN_FACTS
 from release_me.providers import get_provider_set
 from release_me.releases import parse_releases
 from release_me.report import render_html
@@ -156,3 +158,40 @@ def test_cost_counts_claims_checked_not_reserved(sample_video, sample_releases, 
     assert searches.quantity == 3 * 3  # three mock claims, three searches each
     disputed = next(f for f in report.findings if f.label == "Population: 52,000")
     assert disputed.confidence == 0.0
+
+
+def _fact_plan(budget: float):
+    return plan_calls(duration_s=60, unique_frames=0, face_clusters=0, source_gb=0,
+                      budget_usd=budget, has_audio=False, public_figures=False)
+
+
+def test_claims_the_budget_cannot_cover_are_reported_not_checked() -> None:
+    providers = get_provider_set("mock")
+    transcript = [TranscriptSegment(start_s=0, end_s=10, text=" ".join(MOCK_SPOKEN_FACTS))]
+    plan = _fact_plan(100)
+    plan.fact_claims = 0
+    # Room for exactly one check once extraction and the fixed costs are paid.
+    budget = plan.cost(100).total_usd + 1.5 * plan.claim_usd()
+    findings = _fact_findings(providers, transcript, [], [], plan, budget)
+    assert [f.attributes["verification"] for f in findings] == ["verified", "not_checked"]
+    unchecked = findings[1]
+    assert unchecked.clearance is ClearanceStatus.UNCLEARED
+    assert [(fl.rule_id, fl.severity.value) for fl in unchecked.flags] == [("HSE-03", "high")]
+    assert plan.fact_claims == 1
+    assert plan.cost(budget).total_usd <= budget
+
+
+def test_no_speech_or_on_screen_text_skips_extraction() -> None:
+    providers = get_provider_set("mock")
+    plan = _fact_plan(6.0)
+    assert _fact_findings(providers, [], [], [], plan, 6.0) == []
+    lines = {l.key: l for l in plan.cost(6.0).lines}
+    assert lines["claude_input"].usd == lines["web_search"].usd == 0
+
+
+def test_programme_without_facts_pays_for_extraction_only() -> None:
+    plan = _fact_plan(6.0)
+    transcript = [TranscriptSegment(start_s=0, end_s=5, text="Welcome back to the show.")]
+    assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan, 6.0) == []
+    lines = {l.key: l for l in plan.cost(6.0).lines}
+    assert lines["web_search"].quantity == 0 and lines["claude_input"].quantity > 0

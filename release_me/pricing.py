@@ -51,9 +51,9 @@ PRICES: dict[str, UnitPrice] = {
                   "AWS price list (AmazonEC2)", "2026-12-01"),
         UnitPrice("storage", "AWS S3 Standard", 0.023, "GB-month",
                   "AWS price list (AmazonS3)", "2026-12"),
-        UnitPrice("claude_input", "Claude Opus 5.5 input tokens (incl. search results)",
-                  4.0 / 1_000_000, "token", "platform.claude.com pricing", "2026-12-19"),
-        UnitPrice("claude_output", "Claude Opus 5.5 output tokens", 20.0 / 1_000_000, "token",
+        UnitPrice("claude_input", "Claude Sonnet 5.5 input tokens (incl. search results)",
+                  2.0 / 1_000_000, "token", "platform.claude.com pricing", "2026-12-19"),
+        UnitPrice("claude_output", "Claude Sonnet 5.5 output tokens", 10.0 / 1_000_000, "token",
                   "platform.claude.com pricing", "2026-12-19"),
         UnitPrice("web_search", "Claude API web search", 10.0 / 1000, "search",
                   "platform.claude.com pricing", "2026-12-19"),
@@ -75,7 +75,11 @@ class StageCaps:
     music_requests: int = 300
     # Fact checking (HSE-03). Prices are verified; the token volumes are planning
     # estimates to be replaced with measured usage from real runs.
-    fact_claims: int = 20
+    fact_claims: int = 20  # most claims checked in one programme
+    # Claims budgeted before the programme's claims are known. The rest are paid
+    # for from what is left once they are counted (CallPlan.allocate_claims), so a
+    # programme with few or no facts does not lose coverage elsewhere.
+    fact_claims_reserved: int = 10
     searches_per_claim: int = 3  # one per independent source sought
     extract_prompt_tokens: int = 3_000
     extract_tokens_per_minute: int = 200  # ~150 spoken words a minute
@@ -121,7 +125,8 @@ class CallPlan:
     text_frames: int
     celebrity_faces: int
     music_requests: int
-    fact_claims: int
+    fact_claims: int  # reserved at planning; claims actually checked after allocate_claims
+    fact_claims_cap: int
     searches_per_claim: int
     claude_input_tokens_fixed: int  # claim extraction
     claude_output_tokens_fixed: int
@@ -152,6 +157,22 @@ class CallPlan:
         return CostSummary(budget_usd=budget_usd, total_usd=round(sum(l.usd for l in lines), 4),
                            lines=lines, trimmed=dict(self.trimmed))
 
+    def skip_extraction(self) -> None:
+        """No transcript and no on-screen text: nothing to extract claims from."""
+        self.claude_input_tokens_fixed = self.claude_output_tokens_fixed = 0
+        self.fact_claims = 0
+
+    def allocate_claims(self, found: int, budget_usd: float) -> int:
+        """Set how many of ``found`` claims to check: up to the cap, within the budget.
+
+        Every other stage has run by now, so this spends what is left of the
+        budget (which always includes the reserve) on the claims that exist.
+        """
+        self.fact_claims = 0
+        spare = budget_usd - self.cost(budget_usd).total_usd
+        affordable = max(0, math.floor(spare / self.claim_usd() + 1e-9))
+        self.fact_claims = min(found, self.fact_claims_cap, affordable)
+        return self.fact_claims
 
     def claim_usd(self) -> float:
         """Cost of verifying one claim."""
@@ -191,7 +212,8 @@ def plan_calls(
         celebrity_faces=min(face_clusters, caps.celebrity_faces) if public_figures else 0,
         music_requests=min(math.ceil(duration_s / MUSIC_WINDOW_S), caps.music_requests)
         if has_audio else 0,
-        fact_claims=caps.fact_claims if fact_checking else 0,
+        fact_claims=min(caps.fact_claims_reserved, caps.fact_claims) if fact_checking else 0,
+        fact_claims_cap=caps.fact_claims if fact_checking else 0,
         searches_per_claim=caps.searches_per_claim,
         claude_input_tokens_fixed=(caps.extract_prompt_tokens + math.ceil(
             duration_s / 60 * caps.extract_tokens_per_minute)) if fact_checking else 0,

@@ -1,7 +1,7 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$3.76** for a 45-minute programme (frame counts measured on a real 45-min run). The worst case, with every stage at its cap, is **$4.50**.
+**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.50**. Fact checking adds **$0.06** to find claims plus **$0.085 per claim checked**: **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20.
 The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design.
 
 ## 1. Why v0.1's design cost ~$34
@@ -41,19 +41,31 @@ before the OCR stage was added in v0.3; OCR adds 270 × $0.0015 = $0.41.
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
 | S3 Standard (deleted after job) | ≤ 75 GB × 1 day | $0.023 / GB-month | ≤ $0.06 |
 | **Subtotal without fact checking** | | | **$3.76 · $4.50 (worst case)** |
-| Claude Opus 5.5 input: claim extraction + search results (v0.9) | 12,000 + 20 × 20,000 tokens (estimate) | $4 / MTok | $1.65 |
-| Claude Opus 5.5 output (v0.9) | 4,000 + 20 × 1,500 tokens (estimate) | $20 / MTok | $0.68 |
-| Claude web search (v0.9) | 20 claims × 3 searches | $10 / 1,000 | $0.60 |
-| **Total with 20 fact checks** | | | **$6.69 typical · $7.43 worst case, over the $6 budget** |
+| Claude Sonnet 5.5 input: claim extraction (v0.9) | 3,000 + 45 min × 200 = 12,000 tokens (estimate) | $2 / MTok | $0.024 |
+| Claude Sonnet 5.5 output: claim extraction (v0.9) | 4,000 tokens (estimate) | $10 / MTok | $0.04 |
+| **Per claim checked** (v0.9) | 20,000 input + 1,500 output tokens (estimate), 3 web searches | $2 / $10 per MTok; $10 / 1,000 searches | **$0.085** |
 
-**Fact checking breaks the $6 budget.** The prices are verified; the token volumes are
-planning estimates until measured on real programmes. Each claim costs about $0.14 to
-check three times. The budget guard reserves room for the full 20-claim cap before the
-claim count is known, and trims fact checks last (HSE-03). At $6 it therefore cuts the
-art/archive web search and nearly all landmark frames on a typical 45-minute
-programme. The cost summary then reports only the claims actually checked.
-**Product decision pending:** raise the budget, cap claims lower, or verify with a
-cheaper model.
+| 45-minute programme | Claims found | Claims checked | Total |
+|---|---|---|---|
+| Typical, no speech or on-screen text | — | 0 (extraction skipped) | $3.76 |
+| Typical, no facts | 0 | 0 | $3.82 |
+| Typical, a handful of facts | 5 | 5 | $4.25 |
+| Typical, many facts | 20 (cap) | 20 | $5.52 |
+| Worst case, many facts | 20 | 16; 4 reported *not checked* | $5.92 |
+
+**Model.** Claude Sonnet 5.5, the lowest-priced current top-tier Claude model
+(product owner: "the cheapest but still frontier model"). Claude Haiku 5.5 is cheaper
+but is the lightweight tier.
+
+**Pay for what the programme contains.** The planner reserves budget for 10 claims
+before the claim count is known, which never displaces another stage, even in the
+worst case ($5.41 planned). After extraction, `CallPlan.allocate_claims` checks as many
+of the claims found as the cap (20) and the remaining budget allow. A programme with no
+speech and no on-screen text skips extraction too. Claims the budget can't cover are
+still listed in the report as **not checked** (*uncleared*, HSE-03 high), so none
+are silently dropped. The cost summary reports only the claims actually checked.
+The prices are verified; the token volumes are planning estimates until measured on
+real programmes.
 
 Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
 frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.
@@ -65,7 +77,7 @@ frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests
 | Rekognition image $0.001; EC2 c7i.2xlarge $0.357/h; Transcribe $0.0001/s; S3 $0.023/GB-mo; data in $0 | AWS public price-list files, `pricing.us-east-1.amazonaws.com/offers/v1.0/aws/…` | Sep–Dec 2026 |
 | Vision logo/landmark/text $1.50, web $3.50 per 1,000 (first 1,000/month free) | https://cloud.google.com/vision/pricing | 2026-12-19 |
 | ACRCloud $5.80 / 1,000 requests | dBpoweramp forum, 2020. **Not published. Obtain a quote.** | 2020 |
-| Claude Opus 5.5 $4 / $20 per MTok; web search $10 / 1,000 searches, results billed as input tokens | https://platform.claude.com/docs/en/about-claude/pricing (also the Claude API reference bundled with Claude Code) | 2026-12-19 |
+| Claude Sonnet 5.5 $2 / $10 per MTok; web search $10 / 1,000 searches, results billed as input tokens | https://platform.claude.com/docs/en/about-claude/pricing (also the Claude API reference bundled with Claude Code) | 2026-12-19 |
 | YuNet licence MIT; SFace licence Apache-2.0; SFace cosine threshold 0.363 | `opencv/opencv_zoo` model directories and `sface.py` | 2026-12 |
 
 ## 5. Risks and remaining levers
