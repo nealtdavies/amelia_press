@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from pathlib import Path
 
 from . import media
+from .compliance import ProgrammeContext, assess_minor, brand_prominence, flag, is_possible_minor
 from .keyframes import evenly_sample, unique_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
 from .models import (
+    AgeBand,
     ClearanceStatus,
     DetectedItem,
     Evidence,
@@ -18,9 +21,12 @@ from .models import (
     PersonCandidate,
     ReleaseRecord,
     Report,
+    Severity,
+    TranscriptSegment,
 )
 from .pricing import StageCaps, plan_calls
 from .providers.base import ProviderSet
+from .rules import Thresholds
 
 log = logging.getLogger(__name__)
 
@@ -42,20 +48,23 @@ def _nearest_frame(frames: list[Frame], t: float) -> int | None:
 
 
 def _person_finding(
-    idx: int, person: PersonCandidate, releases: list[ReleaseRecord]
+    idx: int, person: PersonCandidate, releases: list[ReleaseRecord], ctx: ProgrammeContext
 ) -> Finding:
     by_id = {r.release_id: r for r in releases}
     matches = rank_matches(person, releases)
     best = matches[0] if matches else None
+    release = by_id[best.release_id] if best else None
     evidence: list[Evidence] = []
-    attributes: dict[str, str] = {"track_id": person.track_id}
+    attributes: dict[str, str] = {"track_id": person.track_id, "age_band": person.age_band.value}
     if person.thumbnail_frame is not None:
         attributes["thumbnail_frame"] = str(person.thumbnail_frame)
     if person.estimated_age_low is not None:
         attributes["estimated_age"] = f"{person.estimated_age_low}-{person.estimated_age_high}"
+    if person.max_frame_share is not None:
+        attributes["max_frame_share"] = f"{person.max_frame_share:.0%}"
+    minor = is_possible_minor(person, release)
 
-    if best is not None:
-        release = by_id[best.release_id]
+    if best is not None and release is not None:
         label, confidence = best.full_name, best.confidence
         if not release.signed:
             clearance = ClearanceStatus.UNCLEARED
@@ -64,7 +73,7 @@ def _person_finding(
             clearance = ClearanceStatus.LIKELY_CLEARED
         else:
             clearance = ClearanceStatus.NEEDS_REVIEW
-    elif person.public_figure_name:
+    elif person.public_figure_name and not minor:
         label = person.public_figure_name
         confidence = person.public_figure_confidence or 0.0
         clearance = ClearanceStatus.NEEDS_REVIEW
@@ -72,10 +81,14 @@ def _person_finding(
         evidence.append(Evidence(kind="public_figure",
                                  detail="Recognised as a public figure; no release on file"))
     else:
-        label = f"Unidentified person {idx}"
+        label = f"Unidentified person {idx}" + (" (possible minor)" if minor else "")
         confidence = 0.0
         clearance = ClearanceStatus.UNCLEARED
         evidence.append(Evidence(kind="release_status", detail="No matching release found"))
+
+    flags = []
+    if minor:
+        clearance, flags = assess_minor(person, release, clearance, ctx)
 
     return Finding(
         finding_id=f"P{idx:03d}",
@@ -88,6 +101,7 @@ def _person_finding(
         evidence=evidence,
         release_match=best,
         alternative_matches=matches[1:3],
+        flags=flags,
     )
 
 
@@ -111,15 +125,33 @@ def build_findings(
     items: list[DetectedItem],
     releases: list[ReleaseRecord],
     frames: list[Frame],
+    transcript: list[TranscriptSegment] | None = None,
+    thresholds: Thresholds = Thresholds(),
 ) -> list[Finding]:
-    findings = [_person_finding(i + 1, p, releases) for i, p in enumerate(people)]
+    transcript = transcript or []
+    reportable = [i for i in items if i.finding_type is not FindingType.IDENTIFIER]
+    ctx = ProgrammeContext(
+        identifiers=[i for i in items if i.finding_type is FindingType.IDENTIFIER],
+        locations=[i for i in items if i.finding_type is FindingType.LOCATION],
+        archive=[i for i in items if i.finding_type is FindingType.ARTWORK
+                 and i.attributes.get("material") == "archive"],
+    )
+    findings = [_person_finding(i + 1, p, releases, ctx) for i, p in enumerate(people)]
     prefix = {FindingType.LOGO: "L", FindingType.ARTWORK: "A",
               FindingType.LOCATION: "G", FindingType.MUSIC: "M"}
     counters: dict[FindingType, int] = {}
-    for item in items:
+    for item in reportable:
         counters[item.finding_type] = counters.get(item.finding_type, 0) + 1
         clearance, extra = _item_clearance(item, releases)
         attributes = dict(item.attributes)
+        flags = []
+        if item.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
+            measures, flags = brand_prominence(item, transcript, thresholds)
+            attributes.update(measures)
+        elif item.finding_type is FindingType.MUSIC:
+            flags = [flag("BRD-01", Severity.INFO,
+                          "Check editorial justification for this musical reference (also Ofcom 9.5)."),
+                     flag("BRD-09", Severity.INFO, "Musical tracks count as products.")]
         if item.finding_type is not FindingType.MUSIC and item.appearances:
             thumb = _nearest_frame(frames, item.appearances[0].start_s)
             if thumb is not None:
@@ -133,17 +165,22 @@ def build_findings(
             appearances=item.appearances,
             attributes=attributes,
             evidence=item.evidence + extra,
+            flags=flags,
         ))
     return findings
 
 
 def _public_figure_candidates(people: list[PersonCandidate]) -> list[PersonCandidate]:
-    """People worth a paid lookup: no strong release match, longest on screen first."""
+    """Adults worth a paid lookup: no strong release match, longest on screen first.
+
+    Faces whose age is unknown are excluded too (fail-safe for CHD-08).
+    """
     def screen_time(p: PersonCandidate) -> float:
         return sum(a.end_s - a.start_s for a in p.appearances)
 
     unmatched = [p for p in people
-                 if max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
+                 if p.age_band is AgeBand.ADULT  # CHD-08: never send a possible minor's face
+                 and max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
                  and not p.on_screen_name and not p.spoken_name]
     return sorted(unmatched, key=screen_time, reverse=True)
 
@@ -160,6 +197,9 @@ def run_pipeline(
     allow_public_figures: bool,
     budget_usd: float,
     caps: StageCaps = StageCaps(),
+    thresholds: Thresholds = Thresholds(),
+    series: str | None = None,
+    transmission_date: date | None = None,
 ) -> Report:
     log.info("job %s: probing", job_id)
     info = media.probe(video)
@@ -180,7 +220,7 @@ def run_pipeline(
         has_audio=info.has_audio, public_figures=allow_public_figures,
     )
     allowance = {"vision_logo": plan.logo_frames, "vision_landmark": plan.landmark_frames,
-                 "vision_web": plan.web_frames}
+                 "vision_web": plan.web_frames, "vision_text": plan.text_frames}
 
     # Paid stages, each limited to the planner's allowance.
     providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
@@ -189,13 +229,21 @@ def run_pipeline(
         items.extend(vp.analyse(evenly_sample(keyframes, allowance[vp.price_key])))
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
+    transcript = providers.speech.transcribe(audio, info.duration_s)
 
-    findings = build_findings(people, items, releases, frames)
+    findings = build_findings(people, items, releases, frames, transcript, thresholds)
     matched = {f.release_match.release_id for f in findings if f.release_match}
     cost = plan.cost(budget_usd)
     notices = [REVIEW_NOTICE]
     if providers.name in {"mock", "local"}:
         notices.insert(0, MOCK_NOTICE)
+    # Faces that would otherwise have been looked up, held back only for age (CHD-08).
+    skipped = sum(1 for p in people if p.age_band is not AgeBand.ADULT
+                  and max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
+                  and not p.on_screen_name and not p.spoken_name)
+    if allow_public_figures and skipped:
+        notices.append(f"Public-figure lookup skipped for {skipped} face(s) not confirmed as adult "
+                       "(CHD-08: possible minors are never sent to third parties).")
     if cost.trimmed:
         dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
         notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")
@@ -211,4 +259,7 @@ def run_pipeline(
         frames_sampled=len(frames),
         frames_unique=len(keyframes),
         cost=cost,
+        series=series,
+        transmission_date=transmission_date,
+        transcript=transcript,
     )

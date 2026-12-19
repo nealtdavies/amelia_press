@@ -1,0 +1,102 @@
+# Release Me — Compliance Rules
+
+Every flag in a Release Me report cites one of the rules below, and every rule
+cites the guideline clause it implements. The registry in code is
+[`release_me/rules.py`](../release_me/rules.py); this document and that file
+must stay in step (`tests/test_compliance.py` checks that every rule cited in
+code exists).
+
+**Principle:** the tool **measures and flags**. It never decides whether a
+reference is editorially justified, and it never marks a child as cleared.
+Those are human decisions.
+
+## Sources
+
+| Ref | Document | How obtained |
+|---|---|---|
+| s15 | BBC Editorial Guidelines, Section 15: *Independence from Commercial and other External Interests* | PDF supplied by the product owner (file produced 2025-06-23). Quotes verified verbatim by script |
+| s9 | BBC Editorial Guidelines, Section 9: *Children and Young People as Contributors* | Text supplied by the product owner. Quotes checked by hand |
+| Ofcom 9.5 | Ofcom Broadcasting Code, Section Nine, Rule 9.5 | ofcom.org.uk pages via search; full page not reachable from the build environment |
+| s7 | BBC Editorial Guidelines, Section 7: *Privacy* | **Not yet supplied**. Needed for incidental/background people (CHD-09) |
+
+Only the clauses the tool uses are quoted here. The BBC retains copyright in the guidelines.
+
+## Status key
+
+* **Implemented:** detected and flagged automatically.
+* **Planned:** in the registry, not yet automated.
+* **Human:** surfaced for reviewers; not automatable.
+
+---
+
+## Brands, products and artistic works (s15)
+
+| ID | Rule | Clause (verbatim) | What the tool does | Status |
+|---|---|---|---|---|
+| BRD-01 | No undue prominence | 15.2.3: "Brands, products, organisations, services and trade marks can be referred to where it is editorially justified, but must not be given undue prominence." | Every brand, artwork and music finding carries this as an *info* prompt, with prominence measures: appearances, screen time, longest continuous shot, largest size on screen, spoken mentions | Implemented |
+| BRD-02 | Close-ups | 15.4.1: "avoid lingering on, or showing close-ups of, brand names or logos" | *Warn* when the logo's bounding box reaches **≥ 10 % of the frame** | Implemented |
+| BRD-03 | Lingering | 15.4.1 (as above); 15.4.9: "When real products are used as set dressing, lingering shots should be avoided" | *Warn* when one continuous appearance lasts **≥ 5 s** | Implemented |
+| BRD-04 | Aural references | 15.4.1: "use aural references sparingly unless it is editorially justified to do so" | *Warn* with the timecode of each spoken mention (whole-phrase match in the transcript) | Implemented |
+| BRD-05 | Verbal + visual combined | 15.4.1: "References to products may be verbal or visual but a combination of the two is likely to create a greater risk of undue prominence than one or the other." | **High** when a spoken mention falls within 1 s of an on-screen appearance of the same brand | Implemented |
+| BRD-06 | Recurring visibility | 15.4.9: "content makers should try to avoid their visibility in other shots" | *Warn* when visible in **≥ 3 separate shots** in one programme | Implemented |
+| BRD-07 | Cumulative effect | 15.4.2: "Content producers should consider the cumulative effect of repeated references when planning to feature a brand … over a limited period to ensure it does not become unduly prominent." | Series report: per-brand totals across episodes. *Warn* when present in **≥ 3 episodes** | Implemented |
+| BRD-08 | Same-day referral | 15.3.1: "When planning to feature a brand … in a number of pieces of editorial content (excluding daily news output), broadcast or published in a limited period, such as a single day, referral must be made" | Series report: **high** when a brand appears in **≥ 2 programmes with the same transmission date**; suggests referral to the output controller and Editorial Policy | Implemented |
+| BRD-09 | Artistic works are products | 15.4.1: "A product can include … artistic works, such as films, books or musical tracks." | Artwork and archive findings are treated as products, with BRD-01 prompts and prominence measures. Music cues get BRD-01 and BRD-09 prompts | Implemented |
+| BRD-10 | Contributor's own work as a prop | 15.4.6: "Any related products should not be used as a prop unless editorially justified and any references, particularly close-ups, must be editorially justified and appropriately limited." | Planned: link a contributor's release (profession, new work) to book/album/poster detections near them | Planned |
+| BRD-11 | Slogans | 15.4.1: "… brands, products, organisations, services, trade marks, and slogans are editorially justified" | Planned: match on-screen text (OCR) and transcript against a slogan list | Planned |
+| BRD-12 | Product placement in acquisitions | 15.4.31: "Product placement should normally be removed or obscured." | Planned: export timecodes and on-screen positions for blurring | Planned |
+| BRD-13 | Output appealing to children | 15.4.1: "minimise references in output designed to appeal to children." | Depends on the programme's audience; noted for reviewers | Human |
+| OFC-9.5 | Ofcom undue prominence | Rule 9.5: "No undue prominence may be given in programming to a product, service or trade mark." | Referenced in every BRD-01 prompt as the parallel Ofcom rule | Implemented |
+
+## Children and young people (s9)
+
+| ID | Rule | Clause (verbatim) | What the tool does | Status |
+|---|---|---|---|---|
+| CHD-01 | Possible minor | 9.1: "a child is someone under the age of 16 years. Young people are those aged 16 and 17." | Every face gets an age band: under 16, 16–17, adult, or **unknown**. **Unknown is treated as a possible minor** unless a release says otherwise. **High** for under-16/unknown, *warn* for 16–17 | Implemented |
+| CHD-02 | Welfare irrespective of consent | 9.2.1: "Content makers must take due care over the physical and emotional welfare and the dignity of under-18s … This is irrespective of any consent given by the child or young person or by a parent" | A possible minor is **never** marked "likely cleared", even with a signed parental release. Best case is "needs review" | Implemented |
+| CHD-03 | Parental consent | 9.4.3: "parental consent should normally be sought before interviewing anyone under the age of 16, or otherwise involving them in output." | Under-16 (or unknown age) with no signed release naming who consented → **high**, *uncleared*. Aged 16–17 without consent → *warn* (9.4.4: "it may still be appropriate") | Implemented |
+| CHD-04 | Agreed identification level | 9.4.6: "consent should also be sought from a parent or person acting in loco parentis, about the amount of identifying information to include about a child." | Release field `identification_allowed` (full / first_name / none) is checked against caption and spoken names. Breach → **high**, *uncleared* | Implemented |
+| CHD-05 | Identifying features | 9.4.20: "Identifying features include name, age, location, school and specific details about their family or life." | Lists every identifying feature found **anywhere in the programme**: names (caption/spoken), school names and badges, street signs, number plates, house numbers (OCR), identified places | Implemented |
+| CHD-06 | Jigsaw identification | 9.4.21: "If an under-18's location should not be disclosed, it must not be revealed inadvertently by 'jigsaw identification'. This is when several pieces of information can be pieced together to make it easy to identify and locate the person." | **High** when **two or more kinds** of identifying feature appear, even if minutes apart. Information already in the public domain (9.4.21) is for the reviewer to weigh | Implemented |
+| CHD-07 | Archive featuring children | 9.4.11: "Archive content featuring children when they were unable to give informed consent may become more sensitive over time." | **High** when a possible minor is on screen at the same time as archive material | Implemented |
+| CHD-08 | No disclosure to third parties | 9.4.28: "Any proposal to reveal an under-18's personal details to a third party without their consent must be referred to a senior editorial figure" | **System rule:** faces not confirmed as adult are **never sent to any external service** (including celebrity recognition). Analysis stays on Release Me's own servers | Implemented |
+| CHD-09 | Incidental children in public places | s7 Privacy (not yet supplied) | Pending the Privacy section; currently every unconfirmed-age face is flagged under CHD-01 regardless | Planned |
+
+Not automated, left to reviewers (s9): editorial justification for identifying a
+child (9.4.20), welfare and impact assessments (9.4.7, 9.4.30), anti-social or
+criminal behaviour (9.4.22), and safeguarding referrals (9.3.2–9.3.4).
+
+## Release document fields for minors
+
+| Field | Values | Used by |
+|---|---|---|
+| `is_minor` | yes / no | CHD-01, CHD-03 |
+| `age` | whole years | CHD-01, CHD-03 (under 16 vs 16–17) |
+| `consent_by` | e.g. parent, guardian, head teacher (9.4.3), local authority (9.4.4) | CHD-03 |
+| `identification_allowed` | full / first_name / none | CHD-04 |
+
+## Thresholds
+
+The guidelines set **no numeric limits**. The figures below are Release Me
+review-triage defaults (`rules.Thresholds`), chosen to surface items for a
+human. They are not compliance limits. Tune them with the customer's compliance team.
+
+| Threshold | Default | Rule |
+|---|---|---|
+| Close-up frame share | 10 % | BRD-02 |
+| Lingering | 5 s continuous | BRD-03 |
+| Recurrence | 3 shots | BRD-06 |
+| Verbal/visual overlap window | 1 s | BRD-05 |
+| Series spread | 3 episodes | BRD-07 |
+| Same-day programmes | 2 | BRD-08 |
+
+## Known limitations (v0.3)
+
+* **Analysers are mocked** except local face detection. No age-estimation model
+  yet, so real faces are banded *unknown* and flagged (fail-safe). This also means
+  no public-figure lookups happen on real footage until an age model is added.
+* Screen time is measured from sampled frames: at least one every 10 s after dedupe,
+  every 2 s before. Short appearances between samples can be under-counted. Dense
+  tracking for prominence is planned.
+* Series totals need the series name and transmission date on upload, and only count
+  completed jobs on this deployment. Repeats and marketing (15.4.2) are outside the tool's view.

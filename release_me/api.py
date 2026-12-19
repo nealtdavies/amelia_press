@@ -8,9 +8,10 @@ from __future__ import annotations
 import logging
 import shutil
 import uuid
+from datetime import date
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import media
@@ -20,7 +21,8 @@ from .models import Job, JobStatus, Report
 from .pipeline import run_pipeline
 from .providers import get_provider_set
 from .releases import ReleaseParseError, parse_releases
-from .report import render_html
+from .report import render_html, render_series_html
+from .series import SeriesReport, build_series_report
 from .storage import JobStore
 
 log = logging.getLogger(__name__)
@@ -40,10 +42,13 @@ UPLOAD_PAGE = """<!DOCTYPE html>
 <p>Upload a programme and its release documents to generate a clearance report.</p>
 <form id="f">
  <label for="title">Programme title</label><input id="title" name="title" required>
+ <label for="series">Series (optional, enables series-wide brand totals)</label><input id="series" name="series">
+ <label for="transmission_date">Transmission date (optional)</label><input id="transmission_date" name="transmission_date" type="date">
  <label for="video">Video file</label><input id="video" name="video" type="file" required>
  <label for="releases">Release documents (CSV or JSON, optional)</label>
  <input id="releases" name="releases" type="file" accept=".csv,.json">
- <div class="hint">Columns: release_id, full_name, age, profession, location, release_type, signed</div>
+ <div class="hint">Columns: release_id, full_name, age, profession, location, release_type, signed,
+ is_minor, consent_by, identification_allowed (full / first_name / none)</div>
  <button type="submit">Upload &amp; get quote</button>
 </form>
 <p id="out" role="status"></p>
@@ -54,6 +59,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   out.textContent = "Uploading…";
   const fd = new FormData(e.target);
   if (!fd.get("releases") || !fd.get("releases").size) fd.delete("releases");
+  for (const k of ["series", "transmission_date"]) if (!fd.get(k)) fd.delete(k);
   let r = await fetch("/api/jobs", {method: "POST", body: fd});
   let job = await r.json();
   if (!r.ok) { out.textContent = "Error: " + job.detail; return; }
@@ -98,7 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store = JobStore(settings.data_dir)
     billing = get_billing_gateway(settings)
     providers = get_provider_set(settings.provider_set, settings.face_model_dir)
-    app = FastAPI(title="Release Me", version="0.2.0")
+    app = FastAPI(title="Release Me", version="0.3.0")
 
     def _job_or_404(job_id: str) -> Job:
         try:
@@ -123,6 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 scene_threshold=settings.scene_threshold,
                 allow_public_figures=settings.allow_public_figure_recognition,
                 budget_usd=settings.job_budget_usd,
+                series=job.series, transmission_date=job.transmission_date,
             )
             store.save_report(report)
             if settings.delete_source_after_processing:
@@ -145,7 +152,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title: str = Form(..., min_length=1, max_length=200),
         video: UploadFile = File(...),
         releases: UploadFile | None = File(None),
+        series: str | None = Form(None, max_length=200),
+        transmission_date: str | None = Form(None),
     ) -> Job:
+        try:
+            tx_date = date.fromisoformat(transmission_date) if transmission_date else None
+        except ValueError:
+            raise HTTPException(422, "transmission_date must be YYYY-MM-DD") from None
+        series = series.strip() if series and series.strip() else None
         video_ext = _extension(video, ALLOWED_VIDEO_EXTENSIONS, "video")
         release_ext = _extension(releases, ALLOWED_RELEASE_EXTENSIONS, "release file") if releases else None
         job_id = str(uuid.uuid4())
@@ -172,7 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job_id=job_id, title=title.strip(), status=JobStatus.AWAITING_PAYMENT,
             video_filename=Path(video.filename or "").name, duration_s=info.duration_s,
             quote_pence=quote_pence(info.duration_s, settings.price_per_minute_pence),
-            currency=settings.currency,
+            currency=settings.currency, series=series, transmission_date=tx_date,
         )
         return store.save(job)
 
@@ -206,6 +220,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if index < 0 or not path.is_file():
             raise HTTPException(404, "Frame not found")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/api/series")
+    def get_series(name: str = Query(..., min_length=1, max_length=200)) -> SeriesReport:
+        reports = [r for j in store.list_jobs()
+                   if j.series == name and j.status is JobStatus.COMPLETE
+                   and (r := store.load_report(j.job_id)) is not None]
+        if not reports:
+            raise HTTPException(404, "No completed episodes for this series")
+        return build_series_report(name, reports)
+
+    @app.get("/series", response_class=HTMLResponse)
+    def series_page(name: str = Query(..., min_length=1, max_length=200)) -> str:
+        return render_series_html(get_series(name))
 
     @app.get("/jobs/{job_id}/report", response_class=HTMLResponse)
     def report_page(job_id: str) -> str:

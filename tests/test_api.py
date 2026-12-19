@@ -52,3 +52,28 @@ def test_rejects_bad_inputs(tmp_path: Path) -> None:
     assert not any((tmp_path / "jobs").iterdir())  # failed uploads cleaned up
     assert client.get("/api/jobs/not-a-uuid").status_code == 404
     assert client.get("/api/jobs/00000000-0000-0000-0000-000000000000").status_code == 404
+
+
+def test_series_endpoint(tmp_path: Path, sample_video: Path) -> None:
+    client = _client(tmp_path)
+    for i, tx in enumerate(["2027-01-04", "2027-01-04"]):
+        with sample_video.open("rb") as v:
+            job = client.post("/api/jobs", data={"title": f"Ep {i + 1}", "series": "Market Day",
+                                                 "transmission_date": tx},
+                              files={"video": ("ep.mp4", v, "video/mp4")}).json()
+        client.post(f"/api/jobs/{job['job_id']}/checkout")
+    data = client.get("/api/series", params={"name": "Market Day"}).json()
+    assert len(data["episodes"]) == 2
+    brand = next(b for b in data["brands"] if b["label"] == "Example Cola")
+    assert {f["rule_id"] for f in brand["flags"]} == {"BRD-08"}  # 2 programmes, same day
+    page = client.get("/series", params={"name": "Market Day"})
+    assert page.status_code == 200 and "Example Cola" in page.text
+    assert client.get("/api/series", params={"name": "Unknown"}).status_code == 404
+
+
+def test_bad_transmission_date_rejected(tmp_path: Path, sample_video: Path) -> None:
+    client = _client(tmp_path)
+    with sample_video.open("rb") as v:
+        resp = client.post("/api/jobs", data={"title": "x", "transmission_date": "04/01/2027"},
+                           files={"video": ("ep.mp4", v, "video/mp4")})
+    assert resp.status_code == 422

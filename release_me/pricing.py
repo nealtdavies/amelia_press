@@ -40,6 +40,8 @@ PRICES: dict[str, UnitPrice] = {
                   "cloud.google.com/vision/pricing", "2026-12-19"),
         UnitPrice("vision_web", "Google Vision WEB_DETECTION", 0.0035, "image",
                   "cloud.google.com/vision/pricing", "2026-12-19"),
+        UnitPrice("vision_text", "Google Vision TEXT_DETECTION (OCR)", 0.0015, "image",
+                  "cloud.google.com/vision/pricing", "2026-12-19"),
         UnitPrice("transcribe", "AWS Transcribe standard batch", 0.0001, "second",
                   "AWS price list (transcribe)", "2026-11-21"),
         UnitPrice("acrcloud", "ACRCloud music identification (10 s window)", 0.0058, "request",
@@ -61,6 +63,7 @@ class StageCaps:
     logo_frames: int = 600
     landmark_frames: int = 300
     web_frames: int = 100
+    text_frames: int = 300
     celebrity_faces: int = 100
     music_requests: int = 300
     # Worker time budgeted per programme hour. Measured ffmpeg extraction is ~142 CPU-s per
@@ -99,6 +102,7 @@ class CallPlan:
     logo_frames: int
     landmark_frames: int
     web_frames: int
+    text_frames: int
     celebrity_faces: int
     music_requests: int
     transcribe_seconds: float
@@ -112,6 +116,7 @@ class CallPlan:
             line("vision_logo", self.logo_frames),
             line("vision_landmark", self.landmark_frames),
             line("vision_web", self.web_frames),
+            line("vision_text", self.text_frames),
             line("transcribe", self.transcribe_seconds),
             line("acrcloud", self.music_requests),
             line("compute", self.compute_hours),
@@ -121,11 +126,13 @@ class CallPlan:
                            lines=lines, trimmed=dict(self.trimmed))
 
 
-# Trim order when over budget: least critical stage first.
-_TRIM_ORDER = ("web_frames", "landmark_frames", "logo_frames", "celebrity_faces", "music_requests")
+# Trim order when over budget: least critical stage first. OCR is trimmed late
+# because it feeds child-identification checks (CHD-05/06).
+_TRIM_ORDER = ("web_frames", "landmark_frames", "logo_frames", "celebrity_faces",
+               "text_frames", "music_requests")
 _PRICE_OF = {"web_frames": "vision_web", "landmark_frames": "vision_landmark",
              "logo_frames": "vision_logo", "celebrity_faces": "rekognition_image",
-             "music_requests": "acrcloud"}
+             "text_frames": "vision_text", "music_requests": "acrcloud"}
 
 
 def plan_calls(
@@ -144,6 +151,7 @@ def plan_calls(
         logo_frames=min(unique_frames, caps.logo_frames),
         landmark_frames=min(unique_frames, caps.landmark_frames),
         web_frames=min(unique_frames, caps.web_frames),
+        text_frames=min(unique_frames, caps.text_frames),
         celebrity_faces=min(face_clusters, caps.celebrity_faces) if public_figures else 0,
         music_requests=min(math.ceil(duration_s / MUSIC_WINDOW_S), caps.music_requests)
         if has_audio else 0,

@@ -2,7 +2,13 @@
 
 Output is clearly synthetic and every report produced with this set carries a
 prominent MOCK notice. Results are derived from frame timestamps and the
-supplied release records only — no network calls are made.
+supplied release records only. No network calls are made.
+
+The scenario deliberately exercises the compliance rules: a recurring
+close-up logo that is also spoken (BRD-02/04/05/06), archive material on
+screen with a child (CHD-07), a child whose caption exceeds the agreed
+identification level (CHD-04), identifying text (CHD-05/06) and a background
+face of undetermined age (CHD-01 fail-safe).
 """
 
 from __future__ import annotations
@@ -10,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..models import (
+    AgeBand,
     DetectedItem,
     Evidence,
     FindingType,
@@ -17,8 +24,11 @@ from ..models import (
     PersonCandidate,
     ReleaseRecord,
     TimeRange,
+    TranscriptSegment,
 )
 from .base import ProviderSet
+
+MOCK_BRAND = "Example Cola"
 
 
 def _span(frames: list[Frame], start: int, length: int) -> list[TimeRange]:
@@ -26,6 +36,16 @@ def _span(frames: list[Frame], start: int, length: int) -> list[TimeRange]:
     if not chosen:
         return [TimeRange(start_s=0, end_s=0)]
     return [TimeRange(start_s=chosen[0].timestamp_s, end_s=chosen[-1].timestamp_s)]
+
+
+def age_band_for(age: int | None) -> AgeBand:
+    if age is None:
+        return AgeBand.UNKNOWN
+    if age < 16:
+        return AgeBand.UNDER_16
+    if age < 18:
+        return AgeBand.AGE_16_17
+    return AgeBand.ADULT
 
 
 class MockFaceProvider:
@@ -36,31 +56,34 @@ class MockFaceProvider:
 
     def analyse(self, frames: list[Frame], references: list[ReleaseRecord]) -> list[PersonCandidate]:
         people: list[PersonCandidate] = []
-        # One tracked person per release record: strong reference similarity
-        # for the first and third, caption-only evidence for the second.
-        for i, ref in enumerate(references[:3]):
-            people.append(
-                PersonCandidate(
-                    track_id=f"track-{i + 1}",
-                    appearances=_span(frames, i, 2),
-                    thumbnail_frame=frames[min(i, len(frames) - 1)].index if frames else None,
-                    estimated_age_low=(ref.age - 5) if ref.age else None,
-                    estimated_age_high=(ref.age + 5) if ref.age else None,
-                    on_screen_name=ref.full_name if i == 1 else None,
-                    on_screen_role=ref.profession if i == 1 else None,
-                    reference_similarity={ref.release_id: 0.93} if i != 1 else {},
-                )
-            )
-        # Two people with no release evidence: one private, one public figure.
-        for _ in range(2):
-            people.append(
-                PersonCandidate(
-                    track_id=f"track-{len(people) + 1}",
-                    appearances=_span(frames, len(frames) // 2 + len(people) % 2, 1),
-                    estimated_age_low=30,
-                    estimated_age_high=45,
-                )
-            )
+        # Released people: the first three releases plus every minor's release.
+        chosen = references[:3] + [r for r in references[3:] if r.is_minor]
+        for i, ref in enumerate(chosen):
+            caption_only = i == 1
+            people.append(PersonCandidate(
+                track_id=f"track-{i + 1}",
+                appearances=_span(frames, i, 2),
+                thumbnail_frame=frames[min(i, len(frames) - 1)].index if frames else None,
+                estimated_age_low=(ref.age - 5) if ref.age else None,
+                estimated_age_high=(ref.age + 5) if ref.age else None,
+                age_band=age_band_for(ref.age),
+                on_screen_name=ref.full_name if caption_only or ref.is_minor else None,
+                on_screen_role=ref.profession if caption_only else None,
+                spoken_name=ref.full_name.split()[0] if ref.is_minor else None,
+                reference_similarity={} if caption_only else {ref.release_id: 0.93},
+            ))
+        # Unreleased people: two adults (one is a public figure) and one
+        # background face whose age could not be estimated.
+        middle = len(frames) // 2
+        for band in (AgeBand.ADULT, AgeBand.ADULT, AgeBand.UNKNOWN):
+            people.append(PersonCandidate(
+                track_id=f"track-{len(people) + 1}",
+                appearances=_span(frames, middle, 1),
+                age_band=band,
+                estimated_age_low=30 if band is AgeBand.ADULT else None,
+                estimated_age_high=45 if band is AgeBand.ADULT else None,
+                max_frame_share=0.01 if band is AgeBand.UNKNOWN else 0.08,
+            ))
         return people
 
     def lookup_public_figures(self, people: list[PersonCandidate], limit: int) -> int:
@@ -79,16 +102,19 @@ class MockLogoProvider:
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
         if not frames:
             return []
-        return [
-            DetectedItem(
-                label="Example Cola",
-                finding_type=FindingType.LOGO,
-                confidence=0.91,
-                appearances=_span(frames, 0, 2),
-                attributes={"placement": "background signage", "prominence": "low"},
-                evidence=[Evidence(kind="logo_model", detail="Mock logo classifier hit")],
-            )
+        # One held shot, then a brief reappearance in each later sampled frame.
+        appearances = _span(frames, 0, 2) + [
+            TimeRange(start_s=f.timestamp_s, end_s=f.timestamp_s) for f in frames[2:]
         ]
+        return [DetectedItem(
+            label=MOCK_BRAND,
+            finding_type=FindingType.LOGO,
+            confidence=0.91,
+            appearances=appearances,
+            max_frame_share=0.18,
+            attributes={"placement": "fridge in shot"},
+            evidence=[Evidence(kind="logo_model", detail="Mock logo classifier hit")],
+        )]
 
 
 class MockArtworkProvider:
@@ -98,22 +124,17 @@ class MockArtworkProvider:
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
         if not frames:
             return []
-        return [
-            DetectedItem(
-                label="Framed photograph (archive)",
-                finding_type=FindingType.ARTWORK,
-                confidence=0.74,
-                appearances=_span(frames, 1, 1),
-                attributes={"web_matches": "2", "likely_origin": "stock library"},
-                evidence=[
-                    Evidence(
-                        kind="web_source",
-                        detail="Mock: visually matching image found on 2 pages",
-                        source_url="https://example.com/stock/12345",
-                    )
-                ],
-            )
-        ]
+        return [DetectedItem(
+            label="Framed photograph (archive)",
+            finding_type=FindingType.ARTWORK,
+            confidence=0.74,
+            appearances=_span(frames, 1, 3),
+            attributes={"web_matches": "2", "likely_origin": "stock library",
+                        "material": "archive"},
+            evidence=[Evidence(kind="web_source",
+                               detail="Mock: visually matching image found on 2 pages",
+                               source_url="https://example.com/stock/12345")],
+        )]
 
 
 class MockLocationProvider:
@@ -123,15 +144,32 @@ class MockLocationProvider:
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
         if not frames:
             return []
+        return [DetectedItem(
+            label="Example Market Square",
+            finding_type=FindingType.LOCATION,
+            confidence=0.68,
+            appearances=_span(frames, 0, max(len(frames), 1)),
+            attributes={"lat": "51.5072", "lng": "-0.1276"},
+            evidence=[Evidence(kind="landmark_model", detail="Mock landmark detection")],
+        )]
+
+
+class MockTextProvider:
+    """On-screen text that can identify or locate a person (CHD-05/06)."""
+
+    name = "mock-ocr"
+    price_key = "vision_text"
+
+    def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
+        if not frames:
+            return []
         return [
-            DetectedItem(
-                label="Example Market Square",
-                finding_type=FindingType.LOCATION,
-                confidence=0.68,
-                appearances=_span(frames, 0, max(len(frames), 1)),
-                attributes={"lat": "51.5072", "lng": "-0.1276"},
-                evidence=[Evidence(kind="landmark_model", detail="Mock landmark detection")],
-            )
+            DetectedItem(label="St Mark's Primary School", finding_type=FindingType.IDENTIFIER,
+                         confidence=0.95, appearances=_span(frames, 1, 1),
+                         attributes={"identifying": "school"}),
+            DetectedItem(label="High Street", finding_type=FindingType.IDENTIFIER,
+                         confidence=0.90, appearances=_span(frames, len(frames) - 1, 1),
+                         attributes={"identifying": "street_sign"}),
         ]
 
 
@@ -150,12 +188,8 @@ class MockMusicProvider:
                 finding_type=FindingType.MUSIC,
                 confidence=0.88,
                 appearances=[TimeRange(start_s=0, end_s=end)],
-                attributes={
-                    "category": "commercial",
-                    "isrc": "XX-XXX-00-00000",
-                    "label": "Example Records",
-                    "composer": "Example Composer",
-                },
+                attributes={"category": "commercial", "isrc": "XX-XXX-00-00000",
+                            "label": "Example Records", "composer": "Example Composer"},
                 evidence=[Evidence(kind="fingerprint", detail="Mock audio fingerprint match")],
             ),
             DetectedItem(
@@ -169,10 +203,26 @@ class MockMusicProvider:
         ]
 
 
+class MockSpeechProvider:
+    name = "mock-speech"
+
+    def transcribe(self, audio_path: Path | None, duration_s: float) -> list[TranscriptSegment]:
+        if audio_path is None:
+            return []
+        return [
+            TranscriptSegment(start_s=0.0, end_s=min(2.0, duration_s),
+                              text=f"Grab an {MOCK_BRAND} from the fridge."),
+            TranscriptSegment(start_s=min(2.0, duration_s), end_s=duration_s,
+                              text="Welcome back to the market."),
+        ]
+
+
 def build_mock_set() -> ProviderSet:
     return ProviderSet(
         name="mock",
         faces=MockFaceProvider(),
-        visual=[MockLogoProvider(), MockArtworkProvider(), MockLocationProvider()],
+        visual=[MockLogoProvider(), MockArtworkProvider(), MockLocationProvider(),
+                MockTextProvider()],
         audio=[MockMusicProvider()],
+        speech=MockSpeechProvider(),
     )

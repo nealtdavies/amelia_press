@@ -5,10 +5,11 @@ release paperwork, and get an interactive report of every **person, logo, artwor
 item, location and music cue**, with timecodes, confidence scores, evidence and
 clearance status.
 
-> **Status: v0.2.** The full pipeline runs end to end. Local face analysis (OpenCV) is
+> **Status: v0.3.** The full pipeline runs end to end. Local face analysis (OpenCV) is
 > implemented; the paid analysers are still **mocks**. Each job is held to a **$6 cost budget**
-> (a measured 45-min run costs $3.36). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and
-> [`docs/COSTS.md`](docs/COSTS.md).
+> (about $3.76 per 45 min). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
+> and s9 (children)**, each flag citing its clause. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+> [`docs/COSTS.md`](docs/COSTS.md) and [`docs/COMPLIANCE_RULES.md`](docs/COMPLIANCE_RULES.md).
 
 ## Requirements
 
@@ -48,16 +49,18 @@ guard, the full pipeline, HTML escaping and the HTTP API.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/` | Upload page |
-| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON). Returns job + quote |
+| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns job + quote |
 | `POST` | `/api/jobs/{id}/checkout` | Start payment. The stub gateway approves it immediately and queues processing |
 | `GET` | `/api/jobs/{id}` | Job status |
 | `GET` | `/api/jobs/{id}/report` | Report (JSON) |
 | `GET` | `/jobs/{id}/report` | Interactive report (HTML) |
 | `GET` | `/api/jobs/{id}/frames/{n}` | Sampled frame image |
+| `GET` | `/api/series?name=…` | Series-wide brand totals (JSON) |
+| `GET` | `/series?name=…` | Series report (HTML) |
 | `GET` | `/healthz` | Liveness |
 
 ## Release document format
 
 CSV or JSON with fields `release_id, full_name, age, profession, location,
-release_type (contributor|location|material|music), signed`. Only `full_name` is
-required. See [`examples/releases_sample.csv`](examples/releases_sample.csv).
+release_type (contributor|location|material|music), signed, is_minor, consent_by,
+identification_allowed (full|first_name|none)`. Only `full_name` is required. See [`examples/releases_sample.csv`](examples/releases_sample.csv).

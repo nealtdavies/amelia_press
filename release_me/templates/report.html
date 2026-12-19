@@ -45,6 +45,15 @@
   .needs_review { color: var(--warn); background: var(--warn-bg); }
   .uncleared { color: var(--bad); background: var(--bad-bg); }
   .not_required { color: var(--na); background: var(--na-bg); }
+  .sev-high { color: var(--bad); background: var(--bad-bg); }
+  .sev-warn { color: var(--warn); background: var(--warn-bg); }
+  .sev-info { color: var(--na); background: var(--na-bg); }
+  .flags li { margin-bottom: 4px; }
+  .flags .badge { margin-right: 6px; font-family: ui-monospace, monospace; }
+  section.rules dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+  section.rules dt { font-weight: 600; font-family: ui-monospace, monospace; }
+  section.rules dd { margin: 0; }
+  section.rules q { color: var(--muted); }
   .bar { height: 6px; background: var(--line); border-radius: 3px; width: 90px; margin-top: 4px; }
   .bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
   tr.detail td { background: #fbfbfd; }
@@ -56,7 +65,7 @@
   .kv dt { color: var(--muted); }
   .kv dd { margin: 0; }
   .empty { padding: 24px; text-align: center; color: var(--muted); }
-  section.unmatched, section.cost { margin-top: 28px; }
+  section.unmatched, section.cost, section.rules { margin-top: 28px; }
   section.cost th { cursor: default; }
   .cost .meta { color: var(--muted); }
   @media print { .controls { display: none; } tr.detail { display: table-row !important; } }
@@ -70,6 +79,8 @@
     Duration {{ "%.1f"|format(report.media.duration_s) }} s ·
     {% if report.media.width %}{{ report.media.width }}×{{ report.media.height }} · {% endif %}
     Providers: {{ report.provider_set }}
+    {% if report.series %} · Series: <a href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a>{% endif %}
+    {% if report.transmission_date %} · TX {{ report.transmission_date.isoformat() }}{% endif %}
   </div>
 </header>
 <main>
@@ -111,6 +122,7 @@
         <th data-sort="confidence">Confidence</th>
         <th data-sort="clearance">Clearance</th>
         <th>Release match</th>
+        <th data-sort="flags">Flags</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
@@ -131,6 +143,19 @@
         <tr><th>Total</th><th></th><th class="num">${{ "%.2f"|format(report.cost.total_usd) }}</th></tr>
       </tbody>
     </table>
+  </section>
+  {% endif %}
+
+  {% if rules_cited %}
+  <section class="rules">
+    <h3>Rules cited in this report</h3>
+    <p class="meta">Flags are review prompts. Editorial justification is a human decision.</p>
+    <dl>
+    {% for r in rules_cited %}
+      <dt>{{ r.rule_id }}</dt>
+      <dd>{{ r.title }}: {{ r.source }}<br><q>{{ r.clause }}</q></dd>
+    {% endfor %}
+    </dl>
   </section>
   {% endif %}
 
@@ -162,6 +187,17 @@
     return [h, m].map(v => String(v).padStart(2, "0")).join(":") + ":" + sec.padStart(4, "0");
   };
   const first = (f) => f.appearances.length ? f.appearances[0].start_s : 0;
+  const SEV_RANK = { high: 100, warn: 10, info: 1 };
+  const flagScore = (f) => f.flags.reduce((n, x) => n + SEV_RANK[x.severity], 0);
+  const flagSummary = (f) => {
+    const hi = f.flags.filter(x => x.severity === "high").length;
+    const wa = f.flags.filter(x => x.severity === "warn").length;
+    const span = el("span");
+    if (hi) span.append(el("span", { className: "badge sev-high" }, hi + " high"), " ");
+    if (wa) span.append(el("span", { className: "badge sev-warn" }, wa + " warn"));
+    if (!hi && !wa) span.append(f.flags.length ? "info" : "—");
+    return span;
+  };
   const el = (tag, props = {}, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
     children.flat().forEach(c => node.append(c instanceof Node ? c : document.createTextNode(String(c))));
@@ -173,6 +209,7 @@
       case "first": return first(f);
       case "confidence": return f.confidence;
       case "clearance": return STATUS_RANK[f.clearance];
+      case "flags": return -flagScore(f);
       default: return String(f[state.sort]).toLowerCase();
     }
   }
@@ -193,6 +230,12 @@
       ? el("img", { src: framePrefix + thumb, alt: "Frame for " + f.label, loading: "lazy" })
       : el("div"));
     const body = el("div", { className: "detail" });
+    if (f.flags.length) {
+      const order = ["high", "warn", "info"];
+      const sorted = [...f.flags].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+      body.append(el("h4", {}, "Compliance flags"), el("ul", { className: "flags" }, sorted.map(x =>
+        el("li", {}, el("span", { className: "badge sev-" + x.severity }, x.rule_id), x.message))));
+    }
     body.append(el("h4", {}, "Appearances"),
       el("div", {}, f.appearances.map(a => tc(a.start_s) + " – " + tc(a.end_s)).join(", ") || "—"));
     const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
@@ -216,7 +259,7 @@
         el("li", {}, `${m.full_name} (${m.release_id}) — ${Math.round(m.confidence * 100)}%`))));
     }
     grid.append(body);
-    return el("tr", { className: "detail" }, el("td", { colSpan: 7 }, grid));
+    return el("tr", { className: "detail" }, el("td", { colSpan: 8 }, grid));
   }
 
   function render() {
@@ -224,7 +267,7 @@
     tbody.replaceChildren();
     const rows = visible();
     if (!rows.length) {
-      tbody.append(el("tr", {}, el("td", { colSpan: 7, className: "empty" }, "No findings match the current filters.")));
+      tbody.append(el("tr", {}, el("td", { colSpan: 8, className: "empty" }, "No findings match the current filters.")));
       return;
     }
     rows.forEach(f => {
@@ -239,7 +282,8 @@
         el("td", { className: "num" }, pct + "%", bar),
         el("td", {}, el("span", { className: "badge " + f.clearance }, STATUS_LABEL[f.clearance])),
         el("td", {}, f.release_match
-          ? `${f.release_match.release_id} (${Math.round(f.release_match.confidence * 100)}%)` : "—"));
+          ? `${f.release_match.release_id} (${Math.round(f.release_match.confidence * 100)}%)` : "—"),
+        el("td", {}, flagSummary(f)));
       const toggle = () => { state.open.has(f.finding_id) ? state.open.delete(f.finding_id) : state.open.add(f.finding_id); render(); };
       tr.addEventListener("click", toggle);
       tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });

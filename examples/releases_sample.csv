@@ -1,6 +1,7 @@
-release_id,full_name,age,profession,location,release_type,signed
-R0001,Jane Smith,42,Head Chef,London,contributor,yes
-R0002,Tom Okafor,35,Market Trader,London,contributor,yes
-R0003,Priya Patel,29,Florist,London,contributor,no
-R0004,Example Market Square,,,London,location,yes
-R0005,Sam Lee,51,Driver,Leeds,contributor,yes
+release_id,full_name,age,profession,location,release_type,signed,is_minor,consent_by,identification_allowed
+R0001,Jane Smith,42,Head Chef,London,contributor,yes,no,,full
+R0002,Tom Okafor,35,Market Trader,London,contributor,yes,no,,full
+R0003,Priya Patel,29,Florist,London,contributor,no,no,,full
+R0004,Example Market Square,,,London,location,yes,no,,full
+R0005,Sam Lee,51,Driver,Leeds,contributor,yes,no,,full
+R0006,Amy Jones,11,Pupil,London,contributor,yes,yes,parent,first_name

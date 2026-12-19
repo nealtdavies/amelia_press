@@ -1,7 +1,8 @@
 """Parse production release documents (CSV or JSON) into ReleaseRecords.
 
 CSV header (case-insensitive): release_id, full_name, age, profession,
-location, release_type, signed, reference_image. Only full_name is required.
+location, release_type, signed, reference_image, is_minor, consent_by,
+identification_allowed (full | first_name | none). Only full_name is required.
 """
 
 from __future__ import annotations
@@ -32,8 +33,13 @@ def _normalise(row: dict[str, object], index: int) -> dict[str, object]:
             clean["age"] = int(str(clean["age"]))
         except ValueError as exc:
             raise ReleaseParseError(f"Row {index + 1}: age must be a whole number") from exc
-    if "signed" in clean and isinstance(clean["signed"], str):
-        clean["signed"] = clean["signed"].lower() in _TRUE
+    for key in ("signed", "is_minor"):
+        if key in clean and isinstance(clean[key], str):
+            clean[key] = clean[key].lower() in _TRUE
+    if "identification_allowed" in clean:
+        clean["identification_allowed"] = (
+            str(clean["identification_allowed"]).lower().replace(" ", "_").replace("-", "_")
+        )
     return clean
 
 

@@ -1,7 +1,7 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$3.36** on a measured 45-minute run. The worst case, with every stage at its cap, is **$4.05**.
+**Result:** **$3.76** for a 45-minute programme (frame counts measured on a real 45-min run). The worst case, with every stage at its cap, is **$4.50**.
 The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design.
 
 ## 1. Why v0.1's design cost ~$34
@@ -23,10 +23,11 @@ when nothing new is on screen.
 | **Budget planner** (`pricing.plan_calls`) trims least-critical stages first (web → landmarks → logos → celebrities → music) | Never exceeds budget; the report states what was reduced |
 | **Compute scales with length**: 1 worker-hour per 45 min budgeted | No flat charge on short clips |
 
-## 3. 45-minute programme (measured run, US East list prices)
+## 3. 45-minute programme (US East list prices)
 
-Run: 45 min 720p synthetic programme, mock analysers, real extraction and dedupe.
-1,350 frames sampled, 270 kept after dedupe, ffmpeg 142 CPU-seconds (68 s wall).
+Frame counts from a measured run: 45 min 720p synthetic programme, real extraction and dedupe,
+1,350 frames sampled, 270 kept, ffmpeg 142 CPU-seconds (68 s wall). Measured total was $3.36
+before the OCR stage was added in v0.3; OCR adds 270 × $0.0015 = $0.41.
 
 | Item | Quantity | Unit price | Cost |
 |---|---|---|---|
@@ -34,29 +35,32 @@ Run: 45 min 720p synthetic programme, mock analysers, real extraction and dedupe
 | Vision LOGO_DETECTION | 270 frames | $1.50 / 1,000 | $0.41 |
 | Vision LANDMARK_DETECTION | 270 frames | $1.50 / 1,000 | $0.41 |
 | Vision WEB_DETECTION | 100 frames | $3.50 / 1,000 | $0.35 |
+| Vision TEXT_DETECTION (OCR, v0.3) | 270 frames | $1.50 / 1,000 | $0.41 |
 | Transcribe (standard batch) | 2,700 s | $0.0001 / s | $0.27 |
 | ACRCloud (10 s windows) ⚠ | 270 requests | $5.80 / 1,000 (unverified) | $1.57 |
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
 | S3 Standard (deleted after job) | ≤ 75 GB × 1 day | $0.023 / GB-month | ≤ $0.06 |
-| **Total** | | | **$3.36 (measured) · $4.05 (worst case)** |
+| **Total** | | | **$3.76 · $4.50 (worst case)** |
 
 Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
-frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.
+frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.
 
 ## 4. Price sources
 
 | Price | Source | As of |
 |---|---|---|
 | Rekognition image $0.001; EC2 c7i.2xlarge $0.357/h; Transcribe $0.0001/s; S3 $0.023/GB-mo; data in $0 | AWS public price-list files, `pricing.us-east-1.amazonaws.com/offers/v1.0/aws/…` | Sep–Dec 2026 |
-| Vision logo/landmark $1.50, web $3.50 per 1,000 (first 1,000/month free) | https://cloud.google.com/vision/pricing | 2026-12-19 |
+| Vision logo/landmark/text $1.50, web $3.50 per 1,000 (first 1,000/month free) | https://cloud.google.com/vision/pricing | 2026-12-19 |
 | ACRCloud $5.80 / 1,000 requests | dBpoweramp forum, 2020. **Not published. Obtain a quote.** | 2020 |
 | YuNet licence MIT; SFace licence Apache-2.0; SFace cosine threshold 0.363 | `opencv/opencv_zoo` model directories and `sface.py` | 2026-12 |
 
 ## 5. Risks and remaining levers
 
-* **ACRCloud is the largest and only unverified line (~47% of the measured total).** Mitigations: a
+* **ACRCloud is the largest and only unverified line (~42% of the typical total).** Mitigations: a
   vendor quote, or running music ID only on segments a local music/speech
-  classifier flags as music. Even at 2× the assumed price, the total stays under $6.
+  classifier flags as music. At 2× the assumed price a typical run is $5.33. The
+  worst case would reach $6.07, so the budget guard would trim web, then landmark
+  frames to stay at $6.00.
 * **Local face compute is budgeted, not measured.** The ONNX weights are Git LFS
   objects and could not be fetched in the build environment. Measure on the first
   real worker. The 1 h/45 min allowance leaves ~57 min after extraction.

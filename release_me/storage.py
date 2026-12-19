@@ -62,6 +62,12 @@ class JobStore:
             row = conn.execute("SELECT body FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
         return Job.model_validate_json(row[0]) if row else None
 
+    def list_jobs(self) -> list[Job]:
+        """All jobs. Linear scan is fine for v1; index the series column on PostgreSQL."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT body FROM jobs").fetchall()
+        return [Job.model_validate_json(r[0]) for r in rows]
+
     def set_status(self, job_id: str, status: JobStatus, error: str | None = None) -> Job:
         job = self.get(job_id)
         if job is None:

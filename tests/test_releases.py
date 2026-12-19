@@ -8,7 +8,10 @@ from release_me.releases import ReleaseParseError, parse_releases
 
 def test_parse_sample_csv(sample_releases: Path) -> None:
     records = parse_releases(sample_releases)
-    assert len(records) == 5
+    assert len(records) == 6
+    child = records[5]
+    assert child.is_minor and child.consent_by == "parent"
+    assert child.identification_allowed.value == "first_name"
     assert records[0].full_name == "Jane Smith" and records[0].age == 42 and records[0].signed
     assert records[2].signed is False
     assert records[3].release_type == "location" and records[3].age is None
@@ -28,3 +31,10 @@ def test_invalid_csv_rejected(tmp_path: Path, body: str) -> None:
     p.write_text(body)
     with pytest.raises(ReleaseParseError):
         parse_releases(p)
+
+
+def test_identification_level_normalised(tmp_path: Path) -> None:
+    p = tmp_path / "r.csv"
+    p.write_text("full_name,is_minor,identification_allowed\nA B,yes,First Name\n")
+    r = parse_releases(p)[0]
+    assert r.is_minor and r.identification_allowed.value == "first_name"

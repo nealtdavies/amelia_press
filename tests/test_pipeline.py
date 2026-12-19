@@ -16,22 +16,52 @@ def _run(sample_video: Path, sample_releases: Path, tmp_path: Path, public: bool
     )
 
 
+def _flags(finding) -> set[str]:
+    return {f.rule_id for f in finding.flags}
+
+
 def test_pipeline_end_to_end(sample_video: Path, sample_releases: Path, tmp_path: Path) -> None:
     report = _run(sample_video, sample_releases, tmp_path)
     assert MOCK_NOTICE in report.notices
     types = {f.finding_type for f in report.findings}
-    assert types == set(FindingType)
+    assert types == set(FindingType) - {FindingType.IDENTIFIER}  # OCR text is never a finding
     people = {f.label: f for f in report.findings if f.finding_type is FindingType.PERSON}
     assert people["Jane Smith"].clearance is ClearanceStatus.LIKELY_CLEARED   # face + age
     assert people["Tom Okafor"].clearance is ClearanceStatus.NEEDS_REVIEW     # caption only
     assert people["Priya Patel"].clearance is ClearanceStatus.UNCLEARED       # release unsigned
-    assert people["Unidentified person 4"].clearance is ClearanceStatus.UNCLEARED
+    assert people["Unidentified person 5"].clearance is ClearanceStatus.UNCLEARED
     assert people["Example Public Figure"].clearance is ClearanceStatus.NEEDS_REVIEW
     location = next(f for f in report.findings if f.finding_type is FindingType.LOCATION)
     assert location.clearance is ClearanceStatus.LIKELY_CLEARED  # matched location release R0004
     music = {f.attributes["category"]: f for f in report.findings if f.finding_type is FindingType.MUSIC}
     assert music["commercial"].clearance is ClearanceStatus.UNCLEARED
+    assert {f.rule_id for f in music["commercial"].flags} == {"BRD-01", "BRD-09"}
     assert [r.release_id for r in report.unmatched_releases] == ["R0005"]
+
+
+def test_child_rules_applied(sample_video: Path, sample_releases: Path, tmp_path: Path) -> None:
+    report = _run(sample_video, sample_releases, tmp_path)
+    people = {f.label: f for f in report.findings if f.finding_type is FindingType.PERSON}
+    amy = people["Amy Jones"]
+    # Parental release on file, but caption shows full name against a first-name-only release.
+    assert amy.clearance is ClearanceStatus.UNCLEARED
+    assert {"CHD-01", "CHD-02", "CHD-04", "CHD-05", "CHD-06", "CHD-08"} <= _flags(amy)
+    assert "CHD-03" not in _flags(amy)  # parental consent present
+    unknown = people["Unidentified person 7 (possible minor)"]  # age undetermined: fail-safe
+    assert unknown.clearance is ClearanceStatus.UNCLEARED
+    assert {"CHD-01", "CHD-03"} <= _flags(unknown)
+    adults = [people[n] for n in ("Jane Smith", "Tom Okafor", "Priya Patel")]
+    assert not any(f.rule_id.startswith("CHD") for p in adults for f in p.flags)
+    assert any("skipped for 1 face(s)" in n for n in report.notices)  # only the unknown-age face
+
+
+def test_brand_rules_applied(sample_video: Path, sample_releases: Path, tmp_path: Path) -> None:
+    report = _run(sample_video, sample_releases, tmp_path)
+    logo = next(f for f in report.findings if f.finding_type is FindingType.LOGO)
+    assert {"BRD-01", "BRD-02", "BRD-04", "BRD-05"} <= _flags(logo)  # BRD-03/06: test_compliance
+    assert logo.attributes["spoken_mentions"] == "1"
+    html = render_html(report)
+    assert "Rules cited in this report" in html and "15.4.1" in html
 
 
 def test_public_figure_recognition_can_be_disabled(sample_video: Path, sample_releases: Path,

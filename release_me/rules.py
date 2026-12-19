@@ -1,0 +1,149 @@
+"""Compliance rule registry.
+
+Every flag the tool raises cites a rule here, and every rule cites the
+guideline clause it implements. Quotations are verbatim from:
+
+* BBC Editorial Guidelines, Section 15 "Independence from Commercial and other
+  External Interests" (PDF supplied by the product owner, produced 2025-06-23).
+* BBC Editorial Guidelines, Section 9 "Children and Young People as
+  Contributors" (text supplied by the product owner).
+* Ofcom Broadcasting Code, Section Nine, Rule 9.5 (via ofcom.org.uk search
+  results; full page not retrievable from the build environment).
+
+Numeric thresholds (``Thresholds``) are Release Me review-triage defaults. The
+guidelines set no numbers; editorial justification is always a human decision.
+See docs/COMPLIANCE_RULES.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class RuleStatus(str, Enum):
+    IMPLEMENTED = "implemented"
+    PLANNED = "planned"
+    HUMAN = "human judgement"  # surfaced for reviewers; not automatable
+
+
+@dataclass(frozen=True)
+class Rule:
+    rule_id: str
+    title: str
+    source: str
+    clause: str  # verbatim quotation
+    status: RuleStatus
+
+
+S15 = "BBC Editorial Guidelines s15"
+S9 = "BBC Editorial Guidelines s9"
+
+_RULES = (
+    # ------------------------------------------------------------ brands (s15)
+    Rule("BRD-01", "No undue prominence", f"{S15} 15.2.3",
+         "Brands, products, organisations, services and trade marks can be referred to where "
+         "it is editorially justified, but must not be given undue prominence.",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-02", "Close-up of brand name or logo", f"{S15} 15.4.1",
+         "avoid lingering on, or showing close-ups of, brand names or logos",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-03", "Lingering on brand name or logo", f"{S15} 15.4.1, 15.4.9",
+         "avoid lingering on, or showing close-ups of, brand names or logos ... When real "
+         "products are used as set dressing, lingering shots should be avoided",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-04", "Aural reference to a brand", f"{S15} 15.4.1",
+         "use aural references sparingly unless it is editorially justified to do so",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-05", "Verbal and visual reference combined", f"{S15} 15.4.1",
+         "References to products may be verbal or visual but a combination of the two is "
+         "likely to create a greater risk of undue prominence than one or the other.",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-06", "Recurring visibility across shots", f"{S15} 15.4.9",
+         "content makers should try to avoid their visibility in other shots",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-07", "Cumulative effect across a series", f"{S15} 15.4.2",
+         "Content producers should consider the cumulative effect of repeated references when "
+         "planning to feature a brand, product, organisation, service or trade mark in output "
+         "over a limited period to ensure it does not become unduly prominent.",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-08", "Same-day referral", f"{S15} 15.3.1",
+         "When planning to feature a brand, product, organisation, service or trade mark in a "
+         "number of pieces of editorial content (excluding daily news output), broadcast or "
+         "published in a limited period, such as a single day, referral must be made",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-09", "Artistic works are products", f"{S15} 15.4.1",
+         "A product can include references to organisations, to people, such as artists or "
+         "performers, or to artistic works, such as films, books or musical tracks.",
+         RuleStatus.IMPLEMENTED),
+    Rule("BRD-10", "Contributor's own work used as a prop", f"{S15} 15.4.6",
+         "Any related products should not be used as a prop unless editorially justified and "
+         "any references, particularly close-ups, must be editorially justified and "
+         "appropriately limited.",
+         RuleStatus.PLANNED),
+    Rule("BRD-11", "Slogans", f"{S15} 15.4.1",
+         "ensure that visual and aural references, including verbal and musical references, "
+         "to brands, products, organisations, services, trade marks, and slogans are "
+         "editorially justified",
+         RuleStatus.PLANNED),
+    Rule("BRD-12", "Product placement in acquisitions", f"{S15} 15.4.31",
+         "Product placement should normally be removed or obscured.",
+         RuleStatus.PLANNED),
+    Rule("BRD-13", "Output designed to appeal to children", f"{S15} 15.4.1",
+         "minimise references in output designed to appeal to children.",
+         RuleStatus.HUMAN),
+    Rule("OFC-9.5", "Ofcom: undue prominence", "Ofcom Broadcasting Code 9.5",
+         "No undue prominence may be given in programming to a product, service or trade mark.",
+         RuleStatus.IMPLEMENTED),
+    # ------------------------------------------------------------ children (s9)
+    Rule("CHD-01", "Possible minor on screen", f"{S9} 9.1",
+         "a child is someone under the age of 16 years. Young people are those aged 16 and 17.",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-02", "Welfare irrespective of consent", f"{S9} 9.2.1, 9.4.30",
+         "Content makers must take due care over the physical and emotional welfare and the "
+         "dignity of under-18s ... This is irrespective of any consent given by the child or "
+         "young person or by a parent",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-03", "Parental consent", f"{S9} 9.4.3, 9.4.4",
+         "parental consent should normally be sought before interviewing anyone under the age "
+         "of 16, or otherwise involving them in output.",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-04", "Agreed level of identifying information", f"{S9} 9.4.6",
+         "consent should also be sought from a parent or person acting in loco parentis, about "
+         "the amount of identifying information to include about a child.",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-05", "Identifying features of a minor", f"{S9} 9.4.20",
+         "Identifying features include name, age, location, school and specific details about "
+         "their family or life.",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-06", "Jigsaw identification", f"{S9} 9.4.21",
+         "If an under-18's location should not be disclosed, it must not be revealed "
+         "inadvertently by 'jigsaw identification'. This is when several pieces of information "
+         "can be pieced together to make it easy to identify and locate the person.",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-07", "Archive featuring children", f"{S9} 9.4.11",
+         "Archive content featuring children when they were unable to give informed consent "
+         "may become more sensitive over time.",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-08", "No disclosure of minors' data to third parties", f"{S9} 9.4.28",
+         "Any proposal to reveal an under-18's personal details to a third party without their "
+         "consent must be referred to a senior editorial figure",
+         RuleStatus.IMPLEMENTED),
+    Rule("CHD-09", "Incidental children in public places", "BBC Editorial Guidelines s7",
+         "Pending: Section 7 Privacy text not yet supplied.",
+         RuleStatus.PLANNED),
+)
+
+RULES: dict[str, Rule] = {r.rule_id: r for r in _RULES}
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """Review-triage defaults set by Release Me, not by the guidelines."""
+
+    closeup_frame_share: float = 0.10  # logo box >= 10% of frame area
+    linger_s: float = 5.0  # longest continuous appearance
+    recurrence_shots: int = 3  # separate appearances in one programme
+    mention_overlap_s: float = 1.0  # spoken mention within N s of an on-screen appearance
+    series_min_episodes: int = 3  # brand present in N+ episodes of a series
+    same_day_min_programmes: int = 2  # brand in N+ programmes on one transmission date

@@ -10,6 +10,8 @@ for cost (docs/COSTS.md):
 * Logos: Google Vision LOGO_DETECTION on de-duplicated keyframes.
 * Artwork / archive provenance: Google Vision WEB_DETECTION (matching pages).
 * Locations: Google Vision LANDMARK_DETECTION + transcript cues.
+* On-screen text: Google Vision TEXT_DETECTION (school names, signs, plates).
+* Speech: AWS Transcribe standard batch.
 * Music: ACRCloud identification (commercial + production-library catalogues).
 
 Privacy rule enforced by contract: providers must NOT attempt open-web
@@ -22,7 +24,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from ..models import DetectedItem, Frame, PersonCandidate, ReleaseRecord
+from ..models import DetectedItem, Frame, PersonCandidate, ReleaseRecord, TranscriptSegment
 
 
 @runtime_checkable
@@ -64,6 +66,15 @@ class AudioProvider(Protocol):
     ) -> list[DetectedItem]: ...
 
 
+@runtime_checkable
+class SpeechProvider(Protocol):
+    """Speech-to-text with timings: spoken brand mentions (BRD-04/05), names (CHD-05)."""
+
+    name: str
+
+    def transcribe(self, audio_path: Path | None, duration_s: float) -> list[TranscriptSegment]: ...
+
+
 class ProviderSet:
     """The bundle of adapters a pipeline run uses."""
 
@@ -73,8 +84,10 @@ class ProviderSet:
         faces: FaceProvider,
         visual: list[VisualItemProvider],
         audio: list[AudioProvider],
+        speech: SpeechProvider,
     ) -> None:
         self.name = name
         self.faces = faces
         self.visual = visual
         self.audio = audio
+        self.speech = speech

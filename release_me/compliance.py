@@ -1,0 +1,210 @@
+"""Turn detections into rule flags (see rules.py and docs/COMPLIANCE_RULES.md).
+
+The tool measures and flags; it never decides editorial justification.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+from .models import (
+    AgeBand,
+    ClearanceStatus,
+    DetectedItem,
+    FindingType,
+    IdentificationLevel,
+    PersonCandidate,
+    ReleaseRecord,
+    RuleFlag,
+    Severity,
+    TimeRange,
+    TranscriptSegment,
+)
+from .rules import RULES, Thresholds
+
+# OCR identifier categories -> BBC 9.4.20 identifying-feature categories.
+_IDENTIFIER_CATEGORY = {"school": "school", "street_sign": "location",
+                        "number_plate": "location", "house_number": "location"}
+
+
+def flag(rule_id: str, severity: Severity, message: str) -> RuleFlag:
+    if rule_id not in RULES:
+        raise KeyError(f"Unknown rule id {rule_id}")
+    return RuleFlag(rule_id=rule_id, severity=severity, message=message)
+
+
+def _tc(seconds: float) -> str:
+    m, s = divmod(int(seconds), 60)
+    h, m = divmod(m, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def normalise_label(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().casefold()
+    return re.sub(r"[^a-z0-9]+", " ", folded).strip()
+
+
+def find_mentions(label: str, transcript: list[TranscriptSegment]) -> list[TranscriptSegment]:
+    """Transcript segments that say ``label`` as a whole phrase (case/accents ignored)."""
+    phrase = normalise_label(label)
+    if not phrase:
+        return []
+    pattern = re.compile(rf"\b{re.escape(phrase)}\b")
+    return [seg for seg in transcript if pattern.search(normalise_label(seg.text))]
+
+
+def _overlaps(a: TimeRange | TranscriptSegment, b: TimeRange, slack: float = 0.0) -> bool:
+    return a.start_s <= b.end_s + slack and b.start_s <= a.end_s + slack
+
+
+# ------------------------------------------------------------------ brands
+
+
+def brand_prominence(
+    item: DetectedItem, transcript: list[TranscriptSegment], th: Thresholds
+) -> tuple[dict[str, str], list[RuleFlag]]:
+    """Prominence measures and flags for a logo or artwork (s15 15.2.3, 15.4.1, 15.4.9)."""
+    durations = [a.end_s - a.start_s for a in item.appearances]
+    mentions = find_mentions(item.label, transcript)
+    attributes = {
+        "appearances": str(len(item.appearances)),
+        "screen_time_s": f"{sum(durations):.1f}",
+        "longest_s": f"{max(durations, default=0.0):.1f}",
+        "spoken_mentions": str(len(mentions)),
+    }
+    if item.max_frame_share is not None:
+        attributes["max_frame_share"] = f"{item.max_frame_share:.0%}"
+
+    flags = [flag("BRD-01", Severity.INFO,
+                  "Check editorial justification for this reference (also Ofcom 9.5).")]
+    if item.finding_type is FindingType.ARTWORK:
+        flags.append(flag("BRD-09", Severity.INFO, "Artistic works count as products."))
+    if item.max_frame_share is not None and item.max_frame_share >= th.closeup_frame_share:
+        flags.append(flag("BRD-02", Severity.WARN,
+                          f"Close-up: fills up to {item.max_frame_share:.0%} of frame."))
+    if durations and max(durations) >= th.linger_s:
+        flags.append(flag("BRD-03", Severity.WARN,
+                          f"Held on screen for {max(durations):.1f} s continuously."))
+    if len(item.appearances) >= th.recurrence_shots:
+        flags.append(flag("BRD-06", Severity.WARN,
+                          f"Visible in {len(item.appearances)} separate shots."))
+    if mentions:
+        flags.append(flag("BRD-04", Severity.WARN,
+                          f"Spoken {len(mentions)}x: " + ", ".join(_tc(m.start_s) for m in mentions)))
+        both = [m for m in mentions
+                if any(_overlaps(m, a, th.mention_overlap_s) for a in item.appearances)]
+        if both:
+            flags.append(flag("BRD-05", Severity.HIGH,
+                              "Mentioned while on screen at " + ", ".join(_tc(m.start_s) for m in both)
+                              + " (verbal + visual: greater risk)."))
+    return attributes, flags
+
+
+# ------------------------------------------------------------------ children
+
+
+@dataclass
+class ProgrammeContext:
+    """Programme-wide detections needed for child checks (jigsaw spans the whole show)."""
+
+    identifiers: list[DetectedItem] = field(default_factory=list)
+    locations: list[DetectedItem] = field(default_factory=list)
+    archive: list[DetectedItem] = field(default_factory=list)
+
+
+def is_possible_minor(person: PersonCandidate, release: ReleaseRecord | None) -> bool:
+    if release is not None and (release.is_minor or (release.age is not None and release.age < 18)):
+        return True
+    if person.age_band in (AgeBand.UNDER_16, AgeBand.AGE_16_17):
+        return True
+    # Fail-safe: an undetermined age with no release to say otherwise.
+    return person.age_band is AgeBand.UNKNOWN and release is None
+
+
+def _likely_under_16(person: PersonCandidate, release: ReleaseRecord | None) -> bool:
+    if release is not None and release.age is not None:
+        return release.age < 16
+    return person.age_band in (AgeBand.UNDER_16, AgeBand.UNKNOWN)
+
+
+def _identification_breach(person: PersonCandidate, level: IdentificationLevel) -> str | None:
+    shown = [n for n in (person.on_screen_name, person.spoken_name) if n]
+    if level is IdentificationLevel.NONE and shown:
+        return f"Release allows no identification, but name used: {', '.join(shown)}."
+    if level is IdentificationLevel.FIRST_NAME:
+        full = [n for n in shown if len(n.split()) > 1]
+        if full:
+            return f"Release allows first name only, but full name used: {', '.join(full)}."
+    return None
+
+
+def assess_minor(
+    person: PersonCandidate,
+    release: ReleaseRecord | None,
+    clearance: ClearanceStatus,
+    ctx: ProgrammeContext,
+) -> tuple[ClearanceStatus, list[RuleFlag]]:
+    """Apply s9 rules to a possible minor; returns the adjusted clearance and flags."""
+    band = person.age_band
+    band_text = {AgeBand.UNDER_16: "estimated under 16", AgeBand.AGE_16_17: "estimated 16-17",
+                 AgeBand.ADULT: "estimated adult", AgeBand.UNKNOWN: "age not determined"}[band]
+    if release is not None and release.age is not None:
+        band_text += f"; release states age {release.age}"
+    flags = [
+        flag("CHD-01", Severity.WARN if band is AgeBand.AGE_16_17 else Severity.HIGH,
+             f"Possible minor ({band_text})."),
+        flag("CHD-02", Severity.WARN,
+             "Welfare and editorial justification must be assessed irrespective of consent."),
+        flag("CHD-08", Severity.INFO, "Face not sent to any third-party recognition service."),
+    ]
+    # CHD-02: never auto-cleared, even with a signed release.
+    if clearance is ClearanceStatus.LIKELY_CLEARED:
+        clearance = ClearanceStatus.NEEDS_REVIEW
+
+    # CHD-03: parental consent.
+    consent = release is not None and release.signed and bool(release.consent_by)
+    if _likely_under_16(person, release) and not consent:
+        who = "an under-16" if release is not None and release.age is not None else "a possible under-16"
+        flags.append(flag("CHD-03", Severity.HIGH, f"No parental consent on file for {who}."))
+        clearance = ClearanceStatus.UNCLEARED
+    elif not _likely_under_16(person, release) and not consent:
+        flags.append(flag("CHD-03", Severity.WARN,
+                          "Aged 16-17: consider whether parental consent is appropriate."))
+
+    # CHD-04: agreed identification level.
+    if release is not None:
+        breach = _identification_breach(person, release.identification_allowed)
+        if breach:
+            flags.append(flag("CHD-04", Severity.HIGH, breach))
+            clearance = ClearanceStatus.UNCLEARED
+
+    # CHD-05 / CHD-06: identifying features anywhere in the programme.
+    features: dict[str, list[str]] = {}
+    if person.on_screen_name:
+        features.setdefault("name", []).append(f"caption '{person.on_screen_name}'")
+    if person.spoken_name:
+        features.setdefault("name", []).append(f"spoken '{person.spoken_name}'")
+    for item in ctx.identifiers:
+        cat = _IDENTIFIER_CATEGORY.get(item.attributes.get("identifying", ""), "location")
+        when = _tc(item.appearances[0].start_s) if item.appearances else "?"
+        features.setdefault(cat, []).append(f"'{item.label}' at {when}")
+    for loc in ctx.locations:
+        features.setdefault("location", []).append(f"place '{loc.label}'")
+    if features:
+        detail = "; ".join(f"{k}: {', '.join(v)}" for k, v in sorted(features.items()))
+        flags.append(flag("CHD-05", Severity.WARN, f"Identifying features in programme. {detail}"))
+        if len(features) >= 2:
+            flags.append(flag("CHD-06", Severity.HIGH,
+                              f"Jigsaw risk: {len(features)} kinds of identifying information "
+                              f"({', '.join(sorted(features))}) could be pieced together."))
+            if clearance is ClearanceStatus.LIKELY_CLEARED:
+                clearance = ClearanceStatus.NEEDS_REVIEW
+
+    # CHD-07: archive material on screen with the child.
+    for item in ctx.archive:
+        if any(_overlaps(a, b) for a in item.appearances for b in person.appearances):
+            flags.append(flag("CHD-07", Severity.HIGH,
+                              f"Appears alongside archive material '{item.label}'."))
+    return clearance, flags

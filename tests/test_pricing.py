@@ -20,6 +20,8 @@ def test_45_minute_worst_case_is_under_six_dollars() -> None:
     assert by_key["vision_logo"] == pytest.approx(0.90)
     assert by_key["transcribe"] == pytest.approx(0.27)
     assert by_key["compute"] == pytest.approx(0.357)  # one worker-hour per 45 min
+    assert by_key["vision_text"] == pytest.approx(0.45)  # OCR cap 300 frames
+    assert summary.total_usd == pytest.approx(4.5005)
 
 
 def test_over_budget_trims_least_critical_first() -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 
 from pydantic import BaseModel, Field
@@ -28,6 +28,32 @@ class FindingType(str, Enum):
     ARTWORK = "artwork"  # art, photographs, archive footage
     LOCATION = "location"
     MUSIC = "music"
+    # Internal only: OCR'd identifying text (school name, street sign, number plate).
+    # Never reported as a standalone finding; attached to child findings (CHD-05/06).
+    IDENTIFIER = "identifier"
+
+
+class AgeBand(str, Enum):
+    """BBC Editorial Guidelines 9.1: child = under 16; young person = 16-17."""
+
+    UNDER_16 = "under_16"
+    AGE_16_17 = "age_16_17"
+    ADULT = "adult"
+    UNKNOWN = "unknown"  # treated as a possible minor (fail-safe)
+
+
+class IdentificationLevel(str, Enum):
+    """Identifying information agreed for a minor (BBC Editorial Guidelines 9.4.6)."""
+
+    FULL = "full"
+    FIRST_NAME = "first_name"
+    NONE = "none"
+
+
+class Severity(str, Enum):
+    INFO = "info"
+    WARN = "warn"
+    HIGH = "high"
 
 
 class ClearanceStatus(str, Enum):
@@ -84,6 +110,10 @@ class ReleaseRecord(BaseModel):
     release_type: str = "contributor"  # contributor | location | material | music
     signed: bool = True
     reference_image: str | None = None  # path/URI of headshot used for face matching
+    # Minors (BBC Editorial Guidelines 9.4.3-9.4.6)
+    is_minor: bool = False
+    consent_by: str | None = None  # parent | guardian | head teacher | local authority
+    identification_allowed: IdentificationLevel = IdentificationLevel.FULL
 
 
 # ---------------------------------------------------------------- provider outputs
@@ -106,6 +136,14 @@ class PersonCandidate(BaseModel):
     public_figure_confidence: float | None = None
     # Similarity against production-supplied release reference images: release_id -> 0..1
     reference_similarity: dict[str, float] = Field(default_factory=dict)
+    age_band: AgeBand = AgeBand.UNKNOWN
+    max_frame_share: float | None = Field(default=None, ge=0, le=1)
+
+
+class TranscriptSegment(BaseModel):
+    start_s: float = Field(ge=0)
+    end_s: float = Field(ge=0)
+    text: str
 
 
 class DetectedItem(BaseModel):
@@ -117,9 +155,18 @@ class DetectedItem(BaseModel):
     appearances: list[TimeRange]
     attributes: dict[str, str] = Field(default_factory=dict)
     evidence: list[Evidence] = Field(default_factory=list)
+    max_frame_share: float | None = Field(default=None, ge=0, le=1)  # largest box / frame area
 
 
 # ---------------------------------------------------------------- report
+
+
+class RuleFlag(BaseModel):
+    """A compliance rule triggered by a finding; rule_id resolves in rules.RULES."""
+
+    rule_id: str
+    severity: Severity
+    message: str
 
 
 class ReleaseMatch(BaseModel):
@@ -140,6 +187,7 @@ class Finding(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     release_match: ReleaseMatch | None = None
     alternative_matches: list[ReleaseMatch] = Field(default_factory=list)
+    flags: list[RuleFlag] = Field(default_factory=list)
 
 
 class Report(BaseModel):
@@ -154,6 +202,9 @@ class Report(BaseModel):
     frames_sampled: int = 0
     frames_unique: int = 0
     cost: CostSummary | None = None
+    series: str | None = None
+    transmission_date: date | None = None
+    transcript: list[TranscriptSegment] = Field(default_factory=list)
 
 
 class Job(BaseModel):
@@ -167,3 +218,5 @@ class Job(BaseModel):
     quote_pence: int | None = None
     currency: str = "gbp"
     error: str | None = None
+    series: str | None = None
+    transmission_date: date | None = None
