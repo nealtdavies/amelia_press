@@ -77,6 +77,10 @@ Enable `billingbudgets.googleapis.com` if needed, then run
 followed by the currency code, with `--filter-projects=projects/PROJECT_NUMBER` and the threshold rules
 `--threshold-rule=percent=0.5`, `percent=0.9`, `percent=1.0`, and `percent=1.0,basis=forecasted-spend`.
 The flag formats are in `gcloud billing budgets create --help`. Tell me who will be emailed.
+If the billing account is on the Google Cloud free trial, trial credits can hide real usage from a budget
+that counts spend after credits, so no alert would fire while credits last. Read the
+`--credit-types-treatment` section of the `--help` and set it so the budget tracks spend **before** credits,
+then tell me which value you chose and why.
 
 **4. Enable the APIs.**
 First check each service name exists: `gcloud services list --available --filter="name:vision.googleapis.com"`
