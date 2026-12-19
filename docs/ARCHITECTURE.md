@@ -1,6 +1,6 @@
 # Release Me — Architecture & Delivery Plan
 
-Status: **v0.3**: end-to-end pipeline, cost budget ≤ $6 per 45 min ([COSTS.md](COSTS.md)),
+Status: **v0.4**: end-to-end pipeline, cost budget ≤ $6 per 45 min ([COSTS.md](COSTS.md)),
 BBC s15/s9 compliance rules ([COMPLIANCE_RULES.md](COMPLIANCE_RULES.md)).
 Local face analysis is implemented; other analysers are still mocked.
 Audience: engineering, product, legal/compliance.
@@ -68,6 +68,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/pricing.py` | Verified unit prices, call planner, budget guard |
 | `release_me/rules.py` | Compliance rule registry with verbatim guideline clauses and triage thresholds |
 | `release_me/compliance.py` | Brand prominence measures, spoken mentions, child/minor assessment |
+| `release_me/redaction.py` | Blur list: what to obscure, SMPTE timecode, on-screen position, injection-safe CSV |
 | `release_me/series.py` | Series-wide brand totals (cumulative effect, same-day referral) |
 | `release_me/releases.py` | CSV/JSON release-document parsing and validation |
 | `release_me/matching.py` | Weighted multi-signal person ↔ release matching |
@@ -143,6 +144,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0. Scaffold** ✅ | Pipeline, matching, report, API, mocks, tests | End-to-end run verified in a browser |
 | **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | 45-min run $3.76 (incl. OCR); worst case $4.50 |
 | **0.6 Compliance rules** ✅ | BBC s15 brand prominence, s9 children rules, series totals, rule citations in reports | Every flag cites a verbatim clause; 53 tests |
+| **0.7 Blur list** ✅ | Face/logo positions, BRD-12 export (CSV/JSON) with timecodes | 65 tests; checked on an end-to-end run |
 | **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** | Rekognition (faces + celebrities), Google Video Intelligence / Vision, ACRCloud, speech-to-text, OCR of lower-thirds | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |

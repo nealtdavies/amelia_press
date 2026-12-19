@@ -22,7 +22,7 @@ from typing import Protocol
 
 import numpy as np
 
-from ..models import Frame, PersonCandidate, ReleaseRecord, TimeRange
+from ..models import Box, Frame, PersonCandidate, ReleaseRecord, TimeRange
 
 SFACE_COSINE_THRESHOLD = 0.363  # opencv_zoo face_recognition_sface/sface.py
 YUNET_MODEL = "face_detection_yunet_2023mar.onnx"
@@ -76,6 +76,18 @@ class OpenCVFaceBackend:
         return self._recogniser.feature(aligned).flatten()
 
 
+def _box(face: np.ndarray, image: np.ndarray, t_s: float) -> Box:
+    """Normalise a YuNet row's pixel box ``[x, y, w, h, ...]`` to frame fractions,
+    clipped to the frame (YuNet can return boxes that overhang the edge)."""
+    img_h, img_w = image.shape[:2]
+    x0 = min(max(float(face[0]) / img_w, 0.0), 1.0)
+    y0 = min(max(float(face[1]) / img_h, 0.0), 1.0)
+    x1 = min(max(float(face[0] + face[2]) / img_w, 0.0), 1.0)
+    y1 = min(max(float(face[1] + face[3]) / img_h, 0.0), 1.0)
+    return Box(t_s=t_s, x=round(x0, 4), y=round(y0, 4),
+               w=round(x1 - x0, 4), h=round(y1 - y0, 4))
+
+
 def _unit(v: np.ndarray) -> np.ndarray:
     n = float(np.linalg.norm(v))
     return v / n if n else v
@@ -97,6 +109,7 @@ class _Cluster:
     centroid: np.ndarray
     count: int = 0
     timestamps: list[float] = field(default_factory=list)
+    boxes: list[Box] = field(default_factory=list)
     best: tuple[float, int, np.ndarray] | None = None  # (score, frame index, face row)
 
 
@@ -152,6 +165,7 @@ class LocalFaceProvider:
                     clusters.append(c)
                 c.count += 1
                 c.timestamps.append(frame.timestamp_s)
+                c.boxes.append(_box(face, img, frame.timestamp_s))
                 score = float(face[-1])
                 if c.best is None or score > c.best[0]:
                     c.best = (score, frame.index, face)
@@ -167,6 +181,8 @@ class LocalFaceProvider:
                 track_id=track,
                 appearances=_ranges(c.timestamps),
                 thumbnail_frame=c.best[1],
+                boxes=c.boxes,
+                max_frame_share=round(max(b.w * b.h for b in c.boxes), 4),
                 reference_similarity={
                     rid: round(cosine_to_score(float(np.dot(c.centroid, emb))), 4)
                     for rid, emb in refs.items()

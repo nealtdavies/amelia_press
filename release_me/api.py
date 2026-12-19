@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import media
 from .billing import get_billing_gateway, quote_pence
@@ -20,6 +20,7 @@ from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settin
 from .models import Job, JobStatus, Report
 from .pipeline import run_pipeline
 from .providers import get_provider_set
+from .redaction import RedactionList, build_redaction_list, to_csv
 from .releases import ReleaseParseError, parse_releases
 from .report import render_html, render_series_html
 from .series import SeriesReport, build_series_report
@@ -104,7 +105,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store = JobStore(settings.data_dir)
     billing = get_billing_gateway(settings)
     providers = get_provider_set(settings.provider_set, settings.face_model_dir)
-    app = FastAPI(title="Release Me", version="0.3.0")
+    app = FastAPI(title="Release Me", version="0.4.0")
 
     def _job_or_404(job_id: str) -> Job:
         try:
@@ -213,6 +214,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Report not ready")
         return report
 
+    @app.get("/api/jobs/{job_id}/redactions")
+    def get_redactions(job_id: str) -> RedactionList:
+        return build_redaction_list(get_report(job_id))
+
+    @app.get("/api/jobs/{job_id}/redactions.csv")
+    def get_redactions_csv(job_id: str) -> Response:
+        body = to_csv(get_redactions(job_id))
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="blur-list-{job_id}.csv"'},
+        )
+
     @app.get("/api/jobs/{job_id}/frames/{index}")
     def get_frame(job_id: str, index: int) -> FileResponse:
         _job_or_404(job_id)
@@ -237,7 +251,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/jobs/{job_id}/report", response_class=HTMLResponse)
     def report_page(job_id: str) -> str:
         report = get_report(job_id)
-        return render_html(report, frame_url_prefix=f"/api/jobs/{job_id}/frames/")
+        return render_html(report, frame_url_prefix=f"/api/jobs/{job_id}/frames/",
+                           redaction_url=f"/api/jobs/{job_id}/redactions")
 
     return app
 

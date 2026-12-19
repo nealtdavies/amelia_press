@@ -23,6 +23,8 @@ SCENES = {"a": [ALICE], "b": [BOB], "ab": [ALICE_NOISY, BOB], "none": []}
 class FakeImage(str):
     """A path standing in for pixels; slicing (face crop) returns itself."""
 
+    shape = (100, 200, 3)  # height, width, channels — as a decoded cv2 image
+
     def __getitem__(self, key):  # type: ignore[override]
         return self if isinstance(key, tuple) else str.__getitem__(self, key)
 
@@ -91,3 +93,11 @@ def test_opencv_api_surface() -> None:
     cv2 = pytest.importorskip("cv2")
     assert {"create", "detect", "setInputSize"} <= set(dir(cv2.FaceDetectorYN))
     assert {"create", "alignCrop", "feature", "match"} <= set(dir(cv2.FaceRecognizerSF))
+
+
+def test_boxes_are_normalised_frame_fractions() -> None:
+    people = LocalFaceProvider(FakeBackend()).analyse(_frames("a", "b"), [])
+    box = people[0].boxes[0]
+    # Fake row is x=10, y=10, w=20, h=20 on a 200x100 frame.
+    assert (box.t_s, box.x, box.y, box.w, box.h) == (0.0, 0.05, 0.1, 0.1, 0.2)
+    assert people[0].max_frame_share == pytest.approx(0.02)

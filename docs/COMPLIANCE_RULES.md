@@ -44,7 +44,7 @@ Only the clauses the tool uses are quoted here. The BBC retains copyright in the
 | BRD-09 | Artistic works are products | 15.4.1: "A product can include … artistic works, such as films, books or musical tracks." | Artwork and archive findings are treated as products, with BRD-01 prompts and prominence measures. Music cues get BRD-01 and BRD-09 prompts | Implemented |
 | BRD-10 | Contributor's own work as a prop | 15.4.6: "Any related products should not be used as a prop unless editorially justified and any references, particularly close-ups, must be editorially justified and appropriately limited." | Planned: link a contributor's release (profession, new work) to book/album/poster detections near them | Planned |
 | BRD-11 | Slogans | 15.4.1: "… brands, products, organisations, services, trade marks, and slogans are editorially justified" | Planned: match on-screen text (OCR) and transcript against a slogan list | Planned |
-| BRD-12 | Product placement in acquisitions | 15.4.31: "Product placement should normally be removed or obscured." | Planned: export timecodes and on-screen positions for blurring | Planned |
+| BRD-12 | Product placement in acquisitions | 15.4.31: "Product placement should normally be removed or obscured." | Blur list export (CSV/JSON): one row per appearance with SMPTE timecode and on-screen position, for every logo or artwork flagged WARN or above. Also lists every person not likely cleared and every possible minor (9.2.1, 9.4.6). Compliance decides what is obscured | Implemented |
 | BRD-13 | Output appealing to children | 15.4.1: "minimise references in output designed to appeal to children." | Depends on the programme's audience; noted for reviewers | Human |
 | OFC-9.5 | Ofcom undue prominence | Rule 9.5: "No undue prominence may be given in programming to a product, service or trade mark." | Referenced in every BRD-01 prompt as the parallel Ofcom rule | Implemented |
 
@@ -90,7 +90,7 @@ human. They are not compliance limits. Tune them with the customer's compliance 
 | Series spread | 3 episodes | BRD-07 |
 | Same-day programmes | 2 | BRD-08 |
 
-## Known limitations (v0.3)
+## Known limitations (v0.4)
 
 * **Analysers are mocked** except local face detection. No age-estimation model
   yet, so real faces are banded *unknown* and flagged (fail-safe). This also means
@@ -98,5 +98,10 @@ human. They are not compliance limits. Tune them with the customer's compliance 
 * Screen time is measured from sampled frames: at least one every 10 s after dedupe,
   every 2 s before. Short appearances between samples can be under-counted. Dense
   tracking for prominence is planned.
+* Blur list positions are the union of the boxes sampled within each appearance, so a
+  moving subject may need a wider blur than listed; a row with no sampled position says
+  "check whole frame". Timecode is non-drop-frame, counted from 00:00:00:00, and only for
+  integer frame rates (25 fps in the UK); offset it by the programme's start timecode.
+  29.97 fps material gets seconds only.
 * Series totals need the series name and transmission date on upload, and only count
   completed jobs on this deployment. Repeats and marketing (15.4.2) are outside the tool's view.

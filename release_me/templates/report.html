@@ -81,6 +81,8 @@
     Providers: {{ report.provider_set }}
     {% if report.series %} · Series: <a href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a>{% endif %}
     {% if report.transmission_date %} · TX {{ report.transmission_date.isoformat() }}{% endif %}
+    · Blur list: {{ redaction_rows }} item{{ "" if redaction_rows == 1 else "s" }}
+    {%- if redaction_url %} (<a href="{{ redaction_url }}.csv">CSV</a> · <a href="{{ redaction_url }}">JSON</a>){% endif %}
   </div>
 </header>
 <main>

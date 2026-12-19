@@ -88,7 +88,7 @@ _RULES = (
          RuleStatus.PLANNED),
     Rule("BRD-12", "Product placement in acquisitions", f"{S15} 15.4.31",
          "Product placement should normally be removed or obscured.",
-         RuleStatus.PLANNED),
+         RuleStatus.IMPLEMENTED),
     Rule("BRD-13", "Output designed to appeal to children", f"{S15} 15.4.1",
          "minimise references in output designed to appeal to children.",
          RuleStatus.HUMAN),

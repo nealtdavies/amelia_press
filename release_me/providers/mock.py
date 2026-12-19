@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ..models import (
     AgeBand,
+    Box,
     DetectedItem,
     Evidence,
     FindingType,
@@ -36,6 +37,15 @@ def _span(frames: list[Frame], start: int, length: int) -> list[TimeRange]:
     if not chosen:
         return [TimeRange(start_s=0, end_s=0)]
     return [TimeRange(start_s=chosen[0].timestamp_s, end_s=chosen[-1].timestamp_s)]
+
+
+def _boxes(ranges: list[TimeRange], x: float, y: float, w: float, h: float) -> list[Box]:
+    """One fixed on-screen position at the start and end of each appearance."""
+    out: list[Box] = []
+    for r in ranges:
+        for t in dict.fromkeys((r.start_s, r.end_s)):
+            out.append(Box(t_s=t, x=x, y=y, w=w, h=h))
+    return out
 
 
 def age_band_for(age: int | None) -> AgeBand:
@@ -60,9 +70,11 @@ class MockFaceProvider:
         chosen = references[:3] + [r for r in references[3:] if r.is_minor]
         for i, ref in enumerate(chosen):
             caption_only = i == 1
+            spans = _span(frames, i, 2)
             people.append(PersonCandidate(
                 track_id=f"track-{i + 1}",
-                appearances=_span(frames, i, 2),
+                appearances=spans,
+                boxes=_boxes(spans, 0.10 + 0.20 * (i % 4), 0.20, 0.12, 0.25),
                 thumbnail_frame=frames[min(i, len(frames) - 1)].index if frames else None,
                 estimated_age_low=(ref.age - 5) if ref.age else None,
                 estimated_age_high=(ref.age + 5) if ref.age else None,
@@ -75,10 +87,13 @@ class MockFaceProvider:
         # Unreleased people: two adults (one is a public figure) and one
         # background face whose age could not be estimated.
         middle = len(frames) // 2
-        for band in (AgeBand.ADULT, AgeBand.ADULT, AgeBand.UNKNOWN):
+        for n, band in enumerate((AgeBand.ADULT, AgeBand.ADULT, AgeBand.UNKNOWN)):
+            spans = _span(frames, middle, 1)
+            w, h = (0.10, 0.10) if band is AgeBand.UNKNOWN else (0.20, 0.40)  # = max_frame_share
             people.append(PersonCandidate(
                 track_id=f"track-{len(people) + 1}",
-                appearances=_span(frames, middle, 1),
+                appearances=spans,
+                boxes=_boxes(spans, 0.05 + 0.30 * n, 0.55, w, h),
                 age_band=band,
                 estimated_age_low=30 if band is AgeBand.ADULT else None,
                 estimated_age_high=45 if band is AgeBand.ADULT else None,
@@ -111,6 +126,7 @@ class MockLogoProvider:
             finding_type=FindingType.LOGO,
             confidence=0.91,
             appearances=appearances,
+            boxes=_boxes(appearances, 0.55, 0.30, 0.40, 0.45),
             max_frame_share=0.18,
             attributes={"placement": "fridge in shot"},
             evidence=[Evidence(kind="logo_model", detail="Mock logo classifier hit")],

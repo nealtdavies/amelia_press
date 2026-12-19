@@ -7,6 +7,7 @@ from collections import Counter
 from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .models import Report
+from .redaction import build_redaction_list
 from .rules import RULES
 from .series import SeriesReport
 
@@ -27,13 +28,19 @@ def _rules_cited(rule_ids: set[str]) -> list[dict[str, str]]:
             for rid, r in RULES.items() if rid in rule_ids]
 
 
-def render_html(report: Report, frame_url_prefix: str | None = None) -> str:
+def render_html(
+    report: Report,
+    frame_url_prefix: str | None = None,
+    redaction_url: str | None = None,
+) -> str:
     cited = {fl.rule_id for f in report.findings for fl in f.flags}
     return _env.get_template("report.html").render(
         report=report,
         summary=summarise(report),
         report_json=report.model_dump(mode="json"),
         frame_url_prefix=frame_url_prefix,
+        redaction_url=redaction_url,
+        redaction_rows=len(build_redaction_list(report).rows),
         rules_cited=_rules_cited(cited),
     )
 

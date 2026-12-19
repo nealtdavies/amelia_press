@@ -38,6 +38,15 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
     page = client.get(f"/jobs/{job['job_id']}/report")
     assert page.status_code == 200 and "Market Day" in page.text
     assert client.get(f"/api/jobs/{job['job_id']}/frames/0").headers["content-type"] == "image/jpeg"
+
+    blur = client.get(f"/api/jobs/{job['job_id']}/redactions").json()
+    assert blur["rows"] and blur["fps"] == 25 and blur["timecode_supported"] is True
+    csv_resp = client.get(f"/api/jobs/{job['job_id']}/redactions.csv")
+    assert csv_resp.status_code == 200
+    assert csv_resp.headers["content-type"].startswith("text/csv")
+    assert "attachment" in csv_resp.headers["content-disposition"]
+    assert csv_resp.text.startswith('"finding_id","type"')
+    assert f"/api/jobs/{job['job_id']}/redactions.csv" in page.text
     assert client.post(f"/api/jobs/{job['job_id']}/checkout").status_code == 409
 
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "release-me"
-version = "0.3.0"
+version = "0.4.0"
 description = "Release Me: automated rights & clearance analysis for broadcast media."
 requires-python = ">=3.11"
 dependencies = [

@@ -70,6 +70,17 @@ class TimeRange(BaseModel):
     end_s: float = Field(ge=0)
 
 
+class Box(BaseModel):
+    """Where something is on screen at one sampled moment. Coordinates are fractions
+    of frame width/height (0..1), origin top-left, so they survive any resolution."""
+
+    t_s: float = Field(ge=0)
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(ge=0, le=1)
+    h: float = Field(ge=0, le=1)
+
+
 class Evidence(BaseModel):
     """One reason behind a finding or match, shown in the report."""
 
@@ -138,6 +149,7 @@ class PersonCandidate(BaseModel):
     reference_similarity: dict[str, float] = Field(default_factory=dict)
     age_band: AgeBand = AgeBand.UNKNOWN
     max_frame_share: float | None = Field(default=None, ge=0, le=1)
+    boxes: list[Box] = Field(default_factory=list)
 
 
 class TranscriptSegment(BaseModel):
@@ -156,6 +168,7 @@ class DetectedItem(BaseModel):
     attributes: dict[str, str] = Field(default_factory=dict)
     evidence: list[Evidence] = Field(default_factory=list)
     max_frame_share: float | None = Field(default=None, ge=0, le=1)  # largest box / frame area
+    boxes: list[Box] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- report
@@ -188,6 +201,7 @@ class Finding(BaseModel):
     release_match: ReleaseMatch | None = None
     alternative_matches: list[ReleaseMatch] = Field(default_factory=list)
     flags: list[RuleFlag] = Field(default_factory=list)
+    boxes: list[Box] = Field(default_factory=list)
 
 
 class Report(BaseModel):

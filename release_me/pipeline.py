@@ -102,6 +102,7 @@ def _person_finding(
         release_match=best,
         alternative_matches=matches[1:3],
         flags=flags,
+        boxes=person.boxes,
     )
 
 
@@ -166,6 +167,7 @@ def build_findings(
             attributes=attributes,
             evidence=item.evidence + extra,
             flags=flags,
+            boxes=item.boxes,
         ))
     return findings
 

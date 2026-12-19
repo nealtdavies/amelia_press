@@ -5,7 +5,7 @@ release paperwork, and get an interactive report of every **person, logo, artwor
 item, location and music cue**, with timecodes, confidence scores, evidence and
 clearance status.
 
-> **Status: v0.3.** The full pipeline runs end to end. Local face analysis (OpenCV) is
+> **Status: v0.4.** The full pipeline runs end to end. Local face analysis (OpenCV) is
 > implemented; the paid analysers are still **mocks**. Each job is held to a **$6 cost budget**
 > (about $3.76 per 45 min). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
 > and s9 (children)**, each flag citing its clause. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
@@ -54,6 +54,8 @@ guard, the full pipeline, HTML escaping and the HTTP API.
 | `GET` | `/api/jobs/{id}` | Job status |
 | `GET` | `/api/jobs/{id}/report` | Report (JSON) |
 | `GET` | `/jobs/{id}/report` | Interactive report (HTML) |
+| `GET` | `/api/jobs/{id}/redactions` | Blur list (JSON): items to consider obscuring, with timecodes and positions |
+| `GET` | `/api/jobs/{id}/redactions.csv` | Blur list as CSV for editors |
 | `GET` | `/api/jobs/{id}/frames/{n}` | Sampled frame image |
 | `GET` | `/api/series?name=…` | Series-wide brand totals (JSON) |
 | `GET` | `/series?name=…` | Series report (HTML) |
