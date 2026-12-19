@@ -51,6 +51,33 @@ may not match; pricing at <https://audd.io/pricing/>.
 | BMAT: any API that takes audio and returns cues | The best-evidenced library-music vendor | Ask BMAT (no public API documentation found) |
 | ACRCloud adapter | Returns composer/publisher per its docs | Not written: its request signing was not verifiable from documentation we could read |
 
+## First measurements (19 Dec 2026)
+
+Six requests to AudD's *standard* endpoint (`api.audd.io`, first 12 seconds of each clip)
+using AudD's documented public test token, which its docs cap at 10 requests a day and
+limit to standard recognition. The enterprise endpoint (the one the adapter uses) was
+**not** tested, because it needs a real token that cannot be supplied safely here.
+
+| Clip | Result |
+|---|---|
+| AudD's own example song (positive control, from the SDK README) | **Matched**: artist, title, album, release date, label, song link. `isrc`/`upc` null. **No composer, publisher or any extra field.** |
+| *Accidental Hero*, Audio Network ANW4887, Lorne Balfe (3 × 12 s at 30 s, 90 s, 150 s) | No match |
+| *Ion Impact*, Audio Network ANW4838, ALT3R (whole 5.3 s file, a sound-design hit) | No match |
+| 12 s plain tone (negative control) | No match, as it should be |
+
+What this does and does not show:
+
+* The setup works (the positive control matched), so the two Audio Network misses are real
+  results for those excerpts.
+* It is a sample of two files. Both are weak tests: one is a 5-second sound effect, the
+  other was tagged as released on 9 Nov 2026, six weeks before the test, so it may simply
+  not be in any fingerprint database yet. **Do not conclude that AudD cannot identify
+  library music.** Repeat with older library tracks and with the enterprise endpoint.
+* It confirms that, even on a match, AudD gave no composer or publisher.
+* The two files' ID3 tags carry title, composer, publisher, copyright shares and ISRC. Library
+  files supplied by a production would therefore be a source of rights data that needs no
+  fingerprinting (idea, not built).
+
 ## Running the harness
 
 1. Pick clips (WAV or MP3): chart tracks, **known** library tracks (Audio Network, BMG…) whose
