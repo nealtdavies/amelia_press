@@ -3,7 +3,8 @@
 Rows are derived from a finished :class:`Report`:
 
 * people who are not likely cleared (unmatched, unsigned, needs review) and
-  every possible minor, whatever their release status (BBC s9: 9.2.1, 9.4.6);
+  every possible minor, whatever their release status (BBC s9: 9.2.1, 9.4.6).
+  Incidental adults (HSE-02, consent not normally required) are left off;
 * logos and artwork carrying a prominence flag at WARN or above (BBC s15:
   15.4.1, 15.4.9, 15.4.31; Ofcom 9.5).
 
@@ -81,7 +82,8 @@ def timecode(seconds: float, fps: float | None) -> str | None:
 def _needs_obscuring(finding: Finding) -> bool:
     if finding.finding_type is FindingType.PERSON:
         possible_minor = any(fl.rule_id.startswith("CHD-") for fl in finding.flags)
-        return possible_minor or finding.clearance is not ClearanceStatus.LIKELY_CLEARED
+        return possible_minor or finding.clearance not in (ClearanceStatus.LIKELY_CLEARED,
+                                                           ClearanceStatus.NOT_REQUIRED)
     if finding.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
         return any(fl.severity in _OBSCURE_SEVERITIES for fl in finding.flags)
     return False  # locations and music cannot be blurred

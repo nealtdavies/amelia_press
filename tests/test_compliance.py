@@ -8,6 +8,7 @@ from release_me.compliance import (
     assess_minor,
     brand_prominence,
     find_mentions,
+    incidental_reason,
     is_possible_minor,
     minor_reason,
     sensitive_place_flag,
@@ -216,3 +217,23 @@ def test_sensitive_place_flag() -> None:
     # Whole words only: "Schooner Bay" is not a school.
     assert sensitive_place_flag(ProgrammeContext(locations=[_place("Schooner Bay")]),
                                 has_consent=False) is None
+
+
+def _bystander(share=0.02, secs=2.0, **kw) -> PersonCandidate:
+    return PersonCandidate(track_id="t", appearances=[_tr(10, 10 + secs)],
+                           age_band=AgeBand.ADULT, estimated_age_low=30,
+                           estimated_age_high=45, max_frame_share=share, **kw)
+
+
+def test_incidental_adult() -> None:
+    street = ProgrammeContext(locations=[_place("Example Market Square")])
+    school = ProgrammeContext(locations=[_place("Example High School")])
+    assert "consent not normally required" in incidental_reason(_bystander(), street, TH)
+    assert incidental_reason(_bystander(share=0.08), street, TH) is None     # too prominent
+    assert incidental_reason(_bystander(share=None), street, TH) is None     # unmeasured
+    assert incidental_reason(_bystander(secs=8.0), street, TH) is None       # too long
+    assert incidental_reason(_bystander(spoken_name="Bob"), street, TH) is None
+    assert incidental_reason(_bystander(), school, TH) is None               # Ofcom 8.8
+    young = PersonCandidate(track_id="t", appearances=[_tr(1, 2)], age_band=AgeBand.UNKNOWN,
+                            max_frame_share=0.01)
+    assert incidental_reason(young, street, TH) is None                      # HSE-01 first

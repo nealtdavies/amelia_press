@@ -167,6 +167,11 @@ _RULES = (
          "consent is warranted). If the individual will not be identifiable in the programme "
          "then separate consent for broadcast will not be required.",
          RuleStatus.IMPLEMENTED),
+    Rule("OFC-8.8-INC", "Ofcom: incidental members of the public", f"{OFCOM} 8.8",
+         "Individual consent of employees or others whose appearance is incidental or where "
+         "they are essentially anonymous members of the general public will not normally be "
+         "required.",
+         RuleStatus.IMPLEMENTED),
     Rule("OFC-8.20", "Ofcom: privacy of under-16s", f"{OFCOM} 8.20",
          "Broadcasters should pay particular attention to the privacy of people under sixteen.",
          RuleStatus.IMPLEMENTED),
@@ -180,6 +185,10 @@ _RULES = (
          "Release Me house policy (product owner, 2026-12-19)",
          "Children should be anything clearly young. And under age of 18",
          RuleStatus.IMPLEMENTED),
+    Rule("HSE-02", "Incidental adults: consent not normally required",
+         "Release Me house policy (product owner, 2026-12-19)",
+         "'incidental. consent not normally required' is fine",
+         RuleStatus.IMPLEMENTED, parallels=("OFC-8.8-INC",)),
 )
 
 # HSE-01: every under-18 gets the strictest handling, so the BBC's 16-17
@@ -199,3 +208,5 @@ class Thresholds:
     mention_overlap_s: float = 1.0  # spoken mention within N s of an on-screen appearance
     series_min_episodes: int = 3  # brand present in N+ episodes of a series
     same_day_min_programmes: int = 2  # brand in N+ programmes on one transmission date
+    incidental_max_frame_share: float = 0.05  # HSE-02: face box under 5% of frame area
+    incidental_max_screen_s: float = 5.0  # HSE-02: total time on screen

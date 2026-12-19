@@ -123,6 +123,27 @@ class ProgrammeContext:
 _SENSITIVE_PLACE = re.compile(r"\b(ambulance|hospital|school|prison|police station)s?\b", re.I)
 
 
+def incidental_reason(person: PersonCandidate, ctx: ProgrammeContext, th: Thresholds) -> str | None:
+    """HSE-02: why an unidentified adult counts as incidental, or ``None``.
+
+    Every condition must hold, and missing data counts against: not a possible
+    minor, not named or recognised, a measured face size under the limit, brief
+    screen time, and no sensitive place in the programme (Ofcom 8.8 then asks for
+    consent from those in sensitive situations).
+    """
+    if is_possible_minor(person, None):
+        return None
+    if person.on_screen_name or person.spoken_name or person.public_figure_name:
+        return None
+    if person.max_frame_share is None or person.max_frame_share >= th.incidental_max_frame_share:
+        return None
+    screen_s = sum(a.end_s - a.start_s for a in person.appearances)
+    if screen_s > th.incidental_max_screen_s or ctx.sensitive_places():
+        return None
+    return (f"Unnamed adult, face at most {person.max_frame_share:.0%} of frame, "
+            f"{screen_s:.0f} s on screen: incidental, consent not normally required.")
+
+
 def sensitive_place_flag(ctx: ProgrammeContext, has_consent: bool) -> RuleFlag | None:
     """OFC-8.8: a person without consent in a programme that shows a sensitive place.
 

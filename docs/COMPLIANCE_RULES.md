@@ -53,6 +53,7 @@ Only the clauses the tool uses are quoted here. The BBC retains copyright in the
 
 | ID | Rule | Instruction (verbatim) | What the tool does | Status |
 |---|---|---|---|---|
+| HSE-02 | Incidental adults | Product owner, 2026-12-19: "'incidental. consent not normally required' is fine" | An unidentified adult is marked **not required** ("Incidental person N") only if **all** of these hold: not a possible child (HSE-01); not named on screen, in speech or recognised; face **measured** at under 5 % of the frame; **5 s or less** on screen in total; and **no sensitive place** in the programme (OFC-8.8 then applies). Missing data counts against. Incidental people are left off the blur list. Parallel: OFC-8.8-INC | Implemented |
 | HSE-01 | Who is treated as a child | Product owner, 2026-12-19: "Children should be anything clearly young. And under age of 18" | A person is treated as a child if **any** of these holds: (1) the release says under 18; (2) the face **looks clearly young**, meaning the whole estimated age range is under 18 or the band is under 16 / 16–17. This **overrides a release that says adult**, and the flag asks for the age to be verified; (3) the age is **in doubt**: unknown, or the estimate reaches below 18, and no matched release states an adult age. **Every under-18 gets the strictest handling**: the BBC's 16–17 band is still shown, but it is not treated more leniently (see CHD-01, CHD-03) | Implemented |
 
 House policy is deliberately stricter than BBC s9, which allows editorial
@@ -91,6 +92,7 @@ clause beside it, so neither code is missed and findings aren't flagged twice.
 | OFC-8.2 | Location of home or family | 8.2: "Information which discloses the location of a person's home or family should not be revealed without permission, unless it is warranted." | Parallel of CHD-06 (identifying details that could locate a child) | Implemented |
 | OFC-8.4 | Public places | 8.4: "Broadcasters should ensure that words, images or actions filmed or recorded in, or broadcast from, a public place, are not so private that prior consent is required before broadcast from the individual or organisation concerned, unless broadcasting without their consent is warranted." | Whether something filmed in public is "so private" is a reviewer's call | Human |
 | OFC-8.8 | Sensitive places | 8.8: "in potentially sensitive places such as ambulances, hospitals, schools, prisons or police stations, separate consent should normally be obtained before filming or recording and for broadcast from those in sensitive situations (unless not obtaining consent is warranted). If the individual will not be identifiable in the programme then separate consent for broadcast will not be required." | When a school, hospital, ambulance, prison or police station is detected anywhere in the programme (on-screen text or place detection), every person **without consent** gets a *warn* with the place and timecode. The person goes on the blur list, since being not identifiable removes the need for consent. Matched across the programme, not shot by shot | Implemented |
+| OFC-8.8-INC | Incidental members of the public | 8.8: "Individual consent of employees or others whose appearance is incidental or where they are essentially anonymous members of the general public will not normally be required." | Parallel of HSE-02 | Implemented |
 | OFC-8.20 | Privacy of under-16s | 8.20: "Broadcasters should pay particular attention to the privacy of people under sixteen." | Parallel of CHD-01 | Implemented |
 | OFC-8.21 | Privacy consent for under-16s | 8.21: "Where a programme features an individual under sixteen or a vulnerable person in a way that infringes privacy, consent must be obtained from: … a parent, guardian or other person of eighteen or over in loco parentis" | Parallel of CHD-03 | Implemented |
 
@@ -100,11 +102,9 @@ Where Ofcom differs:
   This is used for scheduling. Rules 7.4, 8.20 and 8.21 say "under sixteen", and
   1.28 says "under eighteen". Release Me uses the strictest reading: under 18, or
   clearly young (HSE-01).
-* **Incidental members of the public.** 8.8 adds: "Individual consent of employees or
-  others whose appearance is incidental or where they are essentially anonymous members
-  of the general public will not normally be required." The tool still marks
-  unidentified adults *uncleared*, pending a product decision. Children are always
-  flagged under HSE-01.
+* **Incidental members of the public.** Ofcom 8.8 says their consent "will not normally
+  be required". The product owner adopted this as HSE-02, with triage limits on face size
+  and screen time. Children are never incidental: they are always flagged under HSE-01.
 
 Not automated, left to reviewers: whether any privacy infringement is *warranted*
 (8.1), news events (8.3), doorstepping and surreptitious filming (8.11–8.15),
@@ -133,6 +133,8 @@ human. They are not compliance limits. Tune them with the customer's compliance 
 | Verbal/visual overlap window | 1 s | BRD-05 |
 | Series spread | 3 episodes | BRD-07 |
 | Same-day programmes | 2 | BRD-08 |
+| Incidental face size | under 5 % of frame | HSE-02 |
+| Incidental screen time | 5 s total | HSE-02 |
 
 ## Known limitations (v0.4)
 

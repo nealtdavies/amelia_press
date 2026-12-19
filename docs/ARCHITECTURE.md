@@ -145,7 +145,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | 45-min run $3.76 (incl. OCR); worst case $4.50 |
 | **0.6 Compliance rules** ✅ | BBC s15 brand prominence, s9 children rules, series totals, rule citations in reports | Every flag cites a verbatim clause; 53 tests |
 | **0.7 Blur list** ✅ | Face/logo positions, BRD-12 export (CSV/JSON) with timecodes | 65 tests; checked on an end-to-end run |
-| **0.8 Children & Ofcom** ✅ | House policy HSE-01 (under 18 or clearly young), Ofcom s1/s7/s8 rules with parallels, sensitive-place check (8.8) | 70 tests; Ofcom quotes verified verbatim |
+| **0.8 Children & Ofcom** ✅ | House policy HSE-01 (under 18 or clearly young), Ofcom s1/s7/s8 rules with parallels, sensitive-place check (8.8) | 72 tests; Ofcom quotes verified verbatim; incidental adults (HSE-02) |
 | **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** | Rekognition (faces + celebrities), Google Video Intelligence / Vision, ACRCloud, speech-to-text, OCR of lower-thirds | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |

@@ -116,3 +116,20 @@ def test_rules_cited_include_parallels() -> None:
 
     cited = {r["rule_id"] for r in _rules_cited({"CHD-03", "BRD-01"})}
     assert {"CHD-03", "OFC-7.4", "OFC-8.21", "BRD-01", "OFC-9.5"} <= cited
+
+
+def test_incidental_adult_is_not_required_and_not_on_blur_list() -> None:
+    from release_me.models import AgeBand, MediaInfo, PersonCandidate, Report, TimeRange
+    from release_me.pipeline import build_findings
+    from release_me.redaction import build_redaction_list
+
+    bystander = PersonCandidate(track_id="t1", appearances=[TimeRange(start_s=3, end_s=4)],
+                                age_band=AgeBand.ADULT, estimated_age_low=30,
+                                estimated_age_high=45, max_frame_share=0.02)
+    [finding] = build_findings([bystander], [], [], [])
+    assert finding.clearance.value == "not_required"
+    assert finding.label == "Incidental person 1"
+    assert [f.rule_id for f in finding.flags] == ["HSE-02"]
+    report = Report(job_id="j", title="t", provider_set="mock", findings=[finding],
+                    media=MediaInfo(duration_s=10, fps=25, has_audio=False))
+    assert build_redaction_list(report).rows == []

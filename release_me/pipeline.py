@@ -12,6 +12,7 @@ from .compliance import (
     assess_minor,
     brand_prominence,
     flag,
+    incidental_reason,
     is_possible_minor,
     sensitive_place_flag,
 )
@@ -55,7 +56,11 @@ def _nearest_frame(frames: list[Frame], t: float) -> int | None:
 
 
 def _person_finding(
-    idx: int, person: PersonCandidate, releases: list[ReleaseRecord], ctx: ProgrammeContext
+    idx: int,
+    person: PersonCandidate,
+    releases: list[ReleaseRecord],
+    ctx: ProgrammeContext,
+    thresholds: Thresholds,
 ) -> Finding:
     by_id = {r.release_id: r for r in releases}
     matches = rank_matches(person, releases)
@@ -70,6 +75,7 @@ def _person_finding(
     if person.max_frame_share is not None:
         attributes["max_frame_share"] = f"{person.max_frame_share:.0%}"
     minor = is_possible_minor(person, release)
+    incidental_flag = None
 
     if best is not None and release is not None:
         label, confidence = best.full_name, best.confidence
@@ -87,13 +93,17 @@ def _person_finding(
         attributes["identified_as"] = "public figure"
         evidence.append(Evidence(kind="public_figure",
                                  detail="Recognised as a public figure; no release on file"))
+    elif not minor and (reason := incidental_reason(person, ctx, thresholds)) is not None:
+        label, confidence = f"Incidental person {idx}", 0.0
+        clearance = ClearanceStatus.NOT_REQUIRED
+        incidental_flag = flag("HSE-02", Severity.INFO, reason)
     else:
         label = f"Unidentified person {idx}" + (" (possible minor)" if minor else "")
         confidence = 0.0
         clearance = ClearanceStatus.UNCLEARED
         evidence.append(Evidence(kind="release_status", detail="No matching release found"))
 
-    flags = []
+    flags = [incidental_flag] if incidental_flag is not None else []
     if minor:
         clearance, flags = assess_minor(person, release, clearance, ctx)
     has_consent = release is not None and release.signed and (not minor or bool(release.consent_by))
@@ -147,7 +157,8 @@ def build_findings(
         archive=[i for i in items if i.finding_type is FindingType.ARTWORK
                  and i.attributes.get("material") == "archive"],
     )
-    findings = [_person_finding(i + 1, p, releases, ctx) for i, p in enumerate(people)]
+    findings = [_person_finding(i + 1, p, releases, ctx, thresholds)
+                for i, p in enumerate(people)]
     prefix = {FindingType.LOGO: "L", FindingType.ARTWORK: "A",
               FindingType.LOCATION: "G", FindingType.MUSIC: "M"}
     counters: dict[FindingType, int] = {}
