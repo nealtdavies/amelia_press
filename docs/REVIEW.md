@@ -80,7 +80,27 @@ storage). Until then, treat it as retained data when giving customers retention 
   flags and the reviewer's decision and note, rules cited with their clauses, the audit trail, and a
   statement of the report's limits.
 * A finding seen many times prints its first 8 time ranges and points to the blur list for the rest.
-* The PDF never loads external resources, and all report text is escaped.
+* The PDF never loads external resources (only the screenshots it embeds itself, as data URIs;
+  http, https and file are refused), and all report text is escaped.
+
+### Screenshots
+
+Code: `release_me/shots.py`.
+
+* Each finding row prints the sampled frame in which the finding appears, with its detection
+  outlined in the category colour, and a caption ("frame at HH:MM:SS, detection outlined").
+* Each signed sign-off box prints up to 3 example screenshots from that category.
+* The frame shown is the one nearest the finding's largest detection, using `Report.frame_times`
+  (the timestamp of every sampled frame, recorded by the pipeline). Reports made before that field
+  existed fall back to the finding's thumbnail frame, printed without an outline.
+* Music findings have no picture, so the Audio category prints none.
+* At most 250 screenshots are printed (480 px wide JPEG). Children and high-severity findings come
+  first, then unresolved ones, then by start time. When findings are left out the PDF says how many;
+  they remain in the interactive report.
+* The extracted frames on disk are never modified; outlines are drawn on a copy.
+* **Children.** Any finding categorised as Children is printed with its frame, so the PDF can show a
+  child's face. The PDF is a confidential clearance record, but the retention and blurring policy for
+  it is not yet settled.
 
 ### System requirements for the PDF
 

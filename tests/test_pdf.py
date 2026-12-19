@@ -149,3 +149,78 @@ def test_pdf_unavailable_gives_503(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     client.post(f"/api/jobs/{jid}/checkout")
     resp = client.get(f"/api/jobs/{jid}/report.pdf")
     assert resp.status_code == 503 and "no Pango" in resp.json()["detail"]
+
+
+# ---- screenshots in the PDF
+
+
+def _frames(directory: Path, count: int = 4) -> Path:
+    from PIL import Image
+
+    from release_me.shots import frame_path
+    directory.mkdir(parents=True, exist_ok=True)
+    for i in range(count):
+        Image.new("RGB", (960, 540), (40, 80 + i * 20, 120)).save(frame_path(directory, i), "JPEG")
+    return directory
+
+
+def _with_boxes(fid, spans=1, box_t=2.0, **kwargs):
+    from release_me.models import Box
+    finding = _finding(fid, spans=spans, **kwargs)
+    finding.boxes = [Box(t_s=box_t, x=0.3, y=0.3, w=0.3, h=0.3)]
+    return finding
+
+
+def test_html_carries_a_screenshot_per_finding_and_examples_in_signed_boxes(tmp_path: Path) -> None:
+    from release_me.shots import build_shots
+    findings = [_with_boxes(f"F{i}", box_t=2.0 * i, clearance=ClearanceStatus.LIKELY_CLEARED) for i in range(5)]
+    store, report = _setup(tmp_path, findings)
+    report.frame_times = [0.0, 2.0, 4.0, 6.0, 8.0]
+    store._jobs.save_report(report)
+    for category in Category:
+        store.sign_off(report, category, ALEX, confirm=True)
+    state = store.state(report)
+    shots = build_shots(report, state, _frames(tmp_path / "frames", 5))
+    html = render_pdf_html(report, state, WHEN, shots)
+    assert html.count('class="shot"') == 5 and "frame at 00:00:04, detection outlined" in html
+    assert html.count("<figure>") == 3  # the logos box shows at most three examples
+    assert "Screenshots are printed for" not in html  # nothing was left out
+
+
+def test_html_says_when_screenshots_were_capped(tmp_path: Path) -> None:
+    from release_me.shots import build_shots
+    findings = [_with_boxes(f"F{i}", box_t=0.0) for i in range(3)]
+    store, report = _setup(tmp_path, findings)
+    report.frame_times = [0.0]
+    store._jobs.save_report(report)
+    state = store.state(report)
+    shots = build_shots(report, state, _frames(tmp_path / "frames", 1), limit=2)
+    assert "printed for 2 of the 3 findings that have a picture" in render_pdf_html(report, state, WHEN, shots)
+
+
+def test_pdf_embeds_the_pictures(tmp_path: Path) -> None:
+    findings = [_with_boxes("F1", box_t=0.0), _with_boxes("F2", box_t=2.0)]
+    store, report = _setup(tmp_path, findings)
+    report.frame_times = [0.0, 2.0]
+    store._jobs.save_report(report)
+    frames = _frames(tmp_path / "frames", 2)
+    with_pics = render_pdf(report, store.state(report), WHEN, frames)
+    without = render_pdf(report, store.state(report), WHEN, None)
+    assert len(with_pics) > len(without) + 3000
+    if shutil.which("pdfimages"):
+        pdf_path = tmp_path / "p.pdf"
+        pdf_path.write_bytes(with_pics)
+        listing = subprocess.run(["pdfimages", "-list", str(pdf_path)], capture_output=True, text=True,
+                                 check=True).stdout.strip().splitlines()
+        assert len(listing) - 2 >= 2  # two header lines, then one row per embedded image
+
+
+def test_pdf_fetcher_loads_embedded_pictures_but_nothing_external() -> None:
+    from weasyprint import URLFetcher
+    fetcher = URLFetcher(allowed_protocols={"data"})
+    response = fetcher.fetch("data:image/png;base64,iVBORw0KGgo=")
+    assert response.content_type == "image/png" and response.read(8) == b"\x89PNG\r\n\x1a\n"
+    response.close()
+    for url in ("http://127.0.0.1:9/x.png", "https://example.com/x.png", "file:///etc/passwd"):
+        with pytest.raises(ValueError, match="disallowed protocol"):
+            fetcher.fetch(url)

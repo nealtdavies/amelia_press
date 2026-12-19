@@ -250,6 +250,9 @@ class Report(BaseModel):
     series: str | None = None
     transmission_date: date | None = None
     transcript: list[TranscriptSegment] = Field(default_factory=list)
+    # Timestamp (s) of every sampled frame; frame i is frames/frame_{i+1:06d}.jpg. Lets a
+    # detection's Box.t_s be matched to its frame. Empty on reports made before this existed.
+    frame_times: list[float] = Field(default_factory=list)
 
 
 class Job(BaseModel):

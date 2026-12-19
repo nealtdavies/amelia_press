@@ -343,4 +343,5 @@ def run_pipeline(
         series=series,
         transmission_date=transmission_date,
         transcript=transcript,
+        frame_times=[f.timestamp_s for f in frames],
     )

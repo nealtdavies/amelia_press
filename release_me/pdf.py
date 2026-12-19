@@ -12,6 +12,7 @@ the rest of the application keeps working.
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, PackageLoader, select_autoescape
@@ -19,6 +20,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from .models import Finding, Report
 from .review import CATEGORY_LABELS, Bucket, ReviewState
 from .rules import RULES
+from .shots import ShotSet, build_shots
 
 _env = Environment(
     loader=PackageLoader("release_me", "templates"),
@@ -31,6 +33,7 @@ _SCAN_TEXT = {"uncleared": "Uncleared", "needs_review": "Needs review",
               "likely_cleared": "Likely cleared", "not_required": "Not required"}
 _SEVERITY_ORDER = {"high": 0, "warn": 1, "info": 2}
 MAX_TIMECODES = 8  # a logo seen hundreds of times must not print hundreds of ranges
+EXAMPLES_PER_SIGNOFF = 3
 
 
 class PdfUnavailable(RuntimeError):
@@ -55,7 +58,7 @@ def _times(finding: Finding) -> str:
     return f"{shown} (+{extra} more, see the blur list)" if extra > 0 else shown
 
 
-def _finding_row(finding: Finding, state: ReviewState) -> dict[str, Any]:
+def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[str, Any]:
     decision = state.decisions.get(finding.finding_id)
     flags = sorted(finding.flags, key=lambda f: _SEVERITY_ORDER[f.severity.value])
     return {
@@ -70,18 +73,30 @@ def _finding_row(finding: Finding, state: ReviewState) -> dict[str, Any]:
                   for f in flags],
         "match": (f"{finding.release_match.full_name} ({finding.release_match.release_id})"
                   if finding.release_match else None),
+        "shot": shots.images.get(finding.finding_id),
+        "shot_caption": shots.captions.get(finding.finding_id),
     }
 
 
-def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime) -> str:
+def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
+                    shots: ShotSet | None = None) -> str:
+    shots = shots or ShotSet({}, {}, 0, 0)
     overview = state.overview
+    labels = {f.finding_id: f.label for f in report.findings}
+    # Example pictures for each sign-off box. ``shots.images`` is in priority order, so the
+    # first few per category are the children / high-severity / unresolved ones.
+    examples: dict[str, list[dict[str, str]]] = {c.value: [] for c in CATEGORY_LABELS}
+    for fid, src in shots.images.items():
+        bucket = examples[state.categories[fid].value]
+        if len(bucket) < EXAMPLES_PER_SIGNOFF:
+            bucket.append({"id": fid, "label": labels[fid], "src": src})
     cited = {flag.rule_id for f in report.findings for flag in f.flags}
     sections = []
     for row in overview.categories:
         members = [f for f in report.findings if state.categories[f.finding_id] is row.category]
         members.sort(key=lambda f: (f.appearances[0].start_s if f.appearances else 0.0))
         sections.append({"overview": row,
-                         "findings": [_finding_row(f, state) for f in members]})
+                         "findings": [_finding_row(f, state, shots) for f in members]})
     outstanding = [(CATEGORY_LABELS[state.categories[f.finding_id]], f)
                    for f in report.findings if state.buckets[f.finding_id] is not Bucket.CLEARED]
     return _env.get_template("report_pdf.html").render(
@@ -90,6 +105,8 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime) 
         outstanding=[{"category": c, "id": f.finding_id, "label": f.label,
                       "status": _BUCKET_TEXT[state.buckets[f.finding_id]]} for c, f in outstanding],
         rules=[r for rid, r in RULES.items() if rid in cited],
+        examples=examples, shots_eligible=shots.eligible, shots_omitted=shots.omitted,
+        shots_shown=len(shots.images),
         audit=state.audit,
         duration=_hms(report.media.duration_s),
         generated=_stamp(generated_at), analysed=_stamp(report.generated_at),
@@ -97,15 +114,14 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime) 
     )
 
 
-def _refuse_fetch(url: str, *_: object, **__: object) -> None:
-    raise ValueError(f"The PDF never loads external resources ({url[:60]})")
-
-
-def render_pdf(report: Report, state: ReviewState, generated_at: datetime) -> bytes:
+def render_pdf(report: Report, state: ReviewState, generated_at: datetime,
+               frames_dir: Path | None = None) -> bytes:
+    """The PDF as bytes. ``frames_dir`` holds the sampled frames used for the screenshots."""
     try:
-        from weasyprint import HTML  # imported here: it loads Pango at import time
+        from weasyprint import HTML, URLFetcher  # imported here: it loads Pango at import time
     except (ImportError, OSError) as exc:
         raise PdfUnavailable(f"PDF export is unavailable on this server: {exc}") from exc
-    html = render_pdf_html(report, state, generated_at)
-    return HTML(string=html, url_fetcher=_refuse_fetch).write_pdf()
+    html = render_pdf_html(report, state, generated_at, build_shots(report, state, frames_dir))
+    # Only the embedded ``data:`` pictures may load; anything else is refused (and skipped).
+    return HTML(string=html, url_fetcher=URLFetcher(allowed_protocols={"data"})).write_pdf()
 

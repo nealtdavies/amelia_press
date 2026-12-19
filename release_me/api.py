@@ -246,7 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         report = get_report(job_id)
         state = reviews.state(report)
         try:
-            pdf = render_pdf(report, state, utcnow())
+            pdf = render_pdf(report, state, utcnow(), store.job_dir(job_id) / "frames")
         except PdfUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
         label = "final" if state.overview.complete else "draft"

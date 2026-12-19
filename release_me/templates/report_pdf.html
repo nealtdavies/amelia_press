@@ -42,6 +42,12 @@
   .signbox { border: .8pt solid #17263a; border-radius: 3pt; padding: 6pt 8pt; margin: 5pt 0; break-inside: avoid; }
   .signbox .who { font-size: 12pt; font-weight: 700; }
   .signbox.unsigned { border-style: dashed; border-color: #9aa6b6; color: #64748b; }
+  .shot { margin-top: 4pt; break-inside: avoid; }
+  .shot img { display: block; width: 64mm; border: .5pt solid #9aa6b6; }
+  .shot .cap, .examples figcaption { font-size: 7pt; color: #64748b; margin-top: 1.5pt; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6pt; margin-top: 5pt; }
+  .examples figure { margin: 0; width: 46mm; }
+  .examples img { display: block; width: 100%; border: .5pt solid #9aa6b6; }
   .initials { display: inline-block; min-width: 26pt; text-align: center; border: .8pt solid #17263a; border-radius: 2pt; padding: 1pt 4pt; font-weight: 700; margin-right: 6pt; }
   dl.rules dt { font-weight: 700; font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; margin-top: 5pt; }
   dl.rules dd { margin: 1pt 0 0; font-size: 8.5pt; }
@@ -64,6 +70,7 @@
 </table>
 
 {% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
+{% if shots_omitted %}<div class="notice">Screenshots are printed for {{ shots_shown }} of the {{ shots_eligible }} findings that have a picture. Children and high-severity findings come first; the rest are in the interactive report.</div>{% endif %}
 
 <h2>Summary</h2>
 <table>
@@ -83,7 +90,8 @@
   {% if c.signoff and not c.signoff_stale %}
   <div class="signbox"><span class="initials">{{ c.signoff.initials }}</span><span class="who">{{ c.signoff.reviewer }}</span>
     <div>Signed off <b>{{ c.label }}</b> · {{ stamp(c.signoff.signed_at) }}</div>
-    <div class="small muted">{{ c.signoff.findings_total }} finding{{ "" if c.signoff.findings_total == 1 else "s" }}: {{ c.signoff.cleared_by_reviewer }} cleared by the reviewer, {{ c.signoff.cleared_by_scan }} rated cleared by the scan and confirmed at sign-off.</div></div>
+    <div class="small muted">{{ c.signoff.findings_total }} finding{{ "" if c.signoff.findings_total == 1 else "s" }}: {{ c.signoff.cleared_by_reviewer }} cleared by the reviewer, {{ c.signoff.cleared_by_scan }} rated cleared by the scan and confirmed at sign-off.</div>
+    {% if examples[c.category.value] %}<div class="examples">{% for e in examples[c.category.value] %}<figure><img src="{{ e.src }}" alt="Example {{ e.id }}"><figcaption>{{ e.id }} · {{ e.label }}</figcaption></figure>{% endfor %}</div>{% endif %}</div>
   {% else %}
   <div class="signbox unsigned"><b>{{ c.label }}</b>: {{ "signed against an earlier version of the analysis; not valid" if c.signoff else "not signed" }}</div>
   {% endif %}
@@ -109,6 +117,7 @@
     <tr>
       <td class="mono">{{ f.id }}</td>
       <td><b>{{ f.label }}</b>{% if f.match %}<div class="small muted">Release: {{ f.match }}</div>{% endif %}
+        {% if f.shot %}<div class="shot"><img src="{{ f.shot }}" alt="Frame for {{ f.id }}"><div class="cap">{{ f.shot_caption }}</div></div>{% endif %}
         {% for fl in f.flags %}<div class="flag {{ fl.severity }}"><b>{{ fl.rule_id }}</b> {{ fl.message }}</div>{% endfor %}
         {% if f.decision %}<div class="decision"><b>{{ "Cleared" if f.decision.decision.value == "cleared" else "Marked action required" }}</b> by {{ f.decision.reviewer }} ({{ f.decision.initials }}), {{ stamp(f.decision.decided_at) }}{% if f.decision.note %}<br>“{{ f.decision.note }}”{% endif %}</div>{% endif %}</td>
       <td class="mono">{{ f.times }}</td>
