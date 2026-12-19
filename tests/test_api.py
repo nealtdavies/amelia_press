@@ -22,7 +22,7 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
     assert resp.status_code == 201, resp.text
     job = resp.json()
     assert job["status"] == "awaiting_payment"
-    assert job["quote_pence"] == 500  # 6 s -> one started 15-minute block at 500p
+    assert job["quote_pence"] == 100  # 6 s -> one started minute at 100p
     assert job["quality"]["status"] == "low"  # the 6 s sample is a tiny, heavily compressed clip
 
     # TestClient runs background tasks before returning the response.

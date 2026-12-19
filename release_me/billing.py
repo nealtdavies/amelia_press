@@ -19,7 +19,8 @@ from .models import Job
 def quote_pence(duration_s: float, block_minutes: int, price_per_block_pence: int) -> int:
     """Charge per started block of ``block_minutes``, minimum one block.
 
-    At the default 15 minutes and 500p: 45 minutes costs 1500p, and 45 minutes 1 second costs 2000p.
+    At the default 1 minute and 100p (GBP 1 a minute): 45 minutes costs 4500p, and 45 minutes
+    1 second costs 4600p.
     """
     blocks = max(1, math.ceil(duration_s / (block_minutes * 60)))
     return blocks * price_per_block_pence

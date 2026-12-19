@@ -159,6 +159,6 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 ## 7. Open decisions for the product owner
 
 1. Music-ID vendor decision (largest, only unverified cost line): adapter layer and test harness are built, see [MUSIC.md](MUSIC.md); needs real clips run through the vendors.
-2. Pricing model: per started 15-minute block (implemented: £5.00, so 45 minutes is £15.00; configurable) vs. subscription.
+2. Pricing model: per started minute (implemented: £1.00, so 45 minutes is £45.00; configurable as a price per block of N minutes) vs. subscription.
 3. Release-document intake: structured CSV/JSON (implemented) vs. OCR of signed PDF forms (Phase 2+).
 4. Legal position on public-figure recognition per territory.

@@ -66,8 +66,8 @@ itself; the fact-check cost depends only on how many facts the programme holds. 
 report shows it separately ("fact checks $X, outside the budget") and adds a notice
 that all facts were checked. A programme with no speech and no on-screen text skips
 extraction. The prices are verified; the token volumes are planning estimates until
-measured on real programmes. **Pricing implication:** at £5 per 15 minutes a 45-minute
-programme earns £15.00 against a worst-case scan of $4.45 before fact checks (the two are in
+measured on real programmes. **Pricing implication:** at £1 per minute a 45-minute
+programme earns £45.00 against a worst-case scan of $4.45 before fact checks (the two are in
 different currencies; convert at the live rate). A fact-heavy show costs more to run: each
 fact adds $0.085, outside the budget.
 

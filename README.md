@@ -53,7 +53,7 @@ guard, the full pipeline, HTML escaping, the HTTP API, the reviewer workflow and
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/` | Upload page |
-| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (500p per started 15 minutes) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
+| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (GBP 1.00 per started minute) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
 | `POST` | `/api/jobs/{id}/checkout` | Start payment. The stub gateway approves it immediately and queues processing |
 | `GET` | `/api/jobs/{id}` | Job status |
 | `GET` | `/api/jobs/{id}/report` | Report (JSON) |

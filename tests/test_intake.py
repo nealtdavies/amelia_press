@@ -69,18 +69,22 @@ def test_a_bitrate_that_cannot_be_measured_is_unknown_not_a_failure() -> None:
     assert check.status is QualityStatus.UNKNOWN and check.mbps is None
 
 
-# ---- quote: 500p per started 15 minutes
+# ---- quote: 100p per started minute
 
 @pytest.mark.parametrize(("seconds", "pence"), [
-    (1, 500), (900, 500), (901, 1000), (45 * 60, 1500), (45 * 60 + 1, 2000), (THREE_HOURS, 6000),
+    (1, 100), (60, 100), (61, 200), (45 * 60, 4500), (45 * 60 + 1, 4600), (THREE_HOURS, 18000),
 ])
-def test_quote_is_per_started_fifteen_minute_block(seconds, pence) -> None:
-    assert quote_pence(seconds, 15, 500) == pence
+def test_quote_is_per_started_minute(seconds, pence) -> None:
+    assert quote_pence(seconds, 1, 100) == pence
+
+
+def test_the_block_length_and_price_are_settings_not_assumptions() -> None:
+    assert quote_pence(45 * 60, 15, 500) == 1500 and quote_pence(45 * 60 + 1, 15, 500) == 2000
 
 
 def test_defaults_are_the_agreed_product_settings() -> None:
     s = Settings.from_env()
-    assert (s.price_per_block_pence, s.block_minutes) == (500, 15)
+    assert (s.price_per_block_pence, s.block_minutes) == (100, 1)
     assert (s.min_bitrate_mbps, s.recommended_bitrate_mbps) == (8, 10)
     assert s.max_duration_s == THREE_HOURS
     # 3 hours at the recommended 10 Mbps is 13.5 GB, so the size cap must leave room for it.
