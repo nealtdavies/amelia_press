@@ -8,6 +8,8 @@ from __future__ import annotations
 import logging
 import shutil
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -22,12 +24,29 @@ from .pipeline import run_pipeline
 from .providers import get_provider_set
 from .redaction import RedactionList, build_redaction_list, to_csv
 from .releases import ReleaseParseError, parse_releases
+from .review import (
+    DecisionRequest,
+    ReopenRequest,
+    ReviewError,
+    ReviewState,
+    ReviewStore,
+    SignOffRequest,
+)
 from .report import render_html, render_series_html
 from .series import SeriesReport, build_series_report
 from .storage import JobStore
 
 log = logging.getLogger(__name__)
 CHUNK_BYTES = 1024 * 1024
+
+
+@contextmanager
+def _review_errors_as_http() -> Iterator[None]:
+    """Turn a refused review action into the HTTP status it carries."""
+    try:
+        yield
+    except ReviewError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
 
 UPLOAD_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Release Me</title>
@@ -103,6 +122,7 @@ def _extension(upload: UploadFile, allowed: frozenset[str], what: str) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = JobStore(settings.data_dir)
+    reviews = ReviewStore(store)
     billing = get_billing_gateway(settings)
     providers = get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
     app = FastAPI(title="Release Me", version="0.4.0")
@@ -133,6 +153,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 series=job.series, transmission_date=job.transmission_date,
             )
             store.save_report(report)
+            if settings.keep_proxy:
+                try:
+                    media.make_proxy(video, work / "proxy.mp4", settings.proxy_height)
+                except media.MediaError:  # the review falls back to stills; the job still succeeds
+                    log.exception("job %s: review copy could not be made", job_id)
             if settings.delete_source_after_processing:
                 video.unlink(missing_ok=True)  # masters are large; frames suffice for the report
             store.set_status(job_id, JobStatus.COMPLETE)
@@ -226,6 +251,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="blur-list-{job_id}.csv"'},
         )
+
+    @app.get("/api/jobs/{job_id}/proxy")
+    def get_proxy(job_id: str) -> FileResponse:
+        """Review copy for the player. FileResponse answers HTTP Range requests (RFC 9110 s14)."""
+        _job_or_404(job_id)
+        path = store.job_dir(job_id) / "proxy.mp4"
+        if not path.is_file():
+            raise HTTPException(404, "No review copy for this job")
+        return FileResponse(path, media_type="video/mp4")
+
+    # ---- reviewer decisions and sign-off
+    @app.get("/api/jobs/{job_id}/review")
+    def get_review(job_id: str) -> ReviewState:
+        return reviews.state(get_report(job_id))
+
+    @app.post("/api/jobs/{job_id}/review/decisions")
+    def post_decision(job_id: str, body: DecisionRequest) -> ReviewState:
+        report = get_report(job_id)
+        with _review_errors_as_http():
+            reviews.decide(report, body.finding_id, body.decision, body.note, body.reviewer)
+        return reviews.state(report)
+
+    @app.post("/api/jobs/{job_id}/review/signoffs")
+    def post_signoff(job_id: str, body: SignOffRequest) -> ReviewState:
+        report = get_report(job_id)
+        with _review_errors_as_http():
+            reviews.sign_off(report, body.category, body.reviewer, body.confirm)
+        return reviews.state(report)
+
+    @app.post("/api/jobs/{job_id}/review/reopen")
+    def post_reopen(job_id: str, body: ReopenRequest) -> ReviewState:
+        report = get_report(job_id)
+        with _review_errors_as_http():
+            reviews.reopen(report, body.category, body.reason, body.reviewer)
+        return reviews.state(report)
 
     @app.get("/api/jobs/{job_id}/frames/{index}")
     def get_frame(job_id: str, index: int) -> FileResponse:

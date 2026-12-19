@@ -105,6 +105,31 @@ def extract_frames(
     ]
 
 
+def make_proxy(video: Path, out_path: Path, height: int = 480) -> Path:
+    """Write a small H.264/AAC review copy that browsers can scrub.
+
+    Never upscales. ``+faststart`` moves the index to the front so playback and
+    seeking work over HTTP range requests. Audio is optional in the source.
+    """
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix(".part.mp4")
+    try:
+        _run(
+            [
+                _require("ffmpeg"), "-hide_banner", "-nostdin", "-y", "-i", str(video),
+                "-map", "0:v:0", "-map", "0:a:0?",
+                "-vf", f"scale=-2:'min({int(height)},ih)',format=yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "30",
+                "-c:a", "aac", "-ac", "1", "-b:a", "64k",
+                "-movflags", "+faststart", str(tmp),
+            ]
+        )
+        tmp.replace(out_path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return out_path
+
+
 def extract_audio(video: Path, out_path: Path) -> Path:
     """Extract a 16 kHz mono PCM WAV suitable for speech and music recognition."""
     out_path.parent.mkdir(parents=True, exist_ok=True)

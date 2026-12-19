@@ -35,6 +35,8 @@ class Settings:
     face_model_dir: Path | None
     music_vendor: str
     delete_source_after_processing: bool
+    keep_proxy: bool
+    proxy_height: int
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -58,4 +60,6 @@ class Settings:
             delete_source_after_processing=_env_bool(
                 "RELEASE_ME_DELETE_SOURCE_AFTER_PROCESSING", True
             ),
+            keep_proxy=_env_bool("RELEASE_ME_KEEP_PROXY", True),
+            proxy_height=int(os.environ.get("RELEASE_ME_PROXY_HEIGHT", "480")),
         )
