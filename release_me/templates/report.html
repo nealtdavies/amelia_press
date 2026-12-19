@@ -136,7 +136,8 @@
   <section class="cost">
     <h3>Processing cost (estimated, list prices)</h3>
     <p class="meta">{{ report.frames_sampled }} frames sampled · {{ report.frames_unique }} unique ·
-      budget ${{ "%.2f"|format(report.cost.budget_usd) }}</p>
+      budget ${{ "%.2f"|format(report.cost.budget_usd) }}{% if report.cost.outside_budget_usd %}
+      · fact checks ${{ "%.2f"|format(report.cost.outside_budget_usd) }}, outside the budget (HSE-03){% endif %}</p>
     <table>
       <thead><tr><th>Item</th><th>Quantity</th><th>Cost (USD)</th></tr></thead>
       <tbody>

@@ -93,10 +93,13 @@ def test_report_includes_cost_within_budget(sample_video: Path, sample_releases:
 
 def test_tight_budget_trims_paid_stages(sample_video: Path, sample_releases: Path,
                                         tmp_path: Path) -> None:
-    # Fixed costs for the 6 s clip: compute 0.05 h ($0.01785) + transcribe 6 s ($0.0006).
-    report = _run(sample_video, sample_releases, tmp_path, budget=0.019)
+    # Fixed costs for the 6 s clip: compute 0.05 h ($0.01785) + transcribe 6 s ($0.0006)
+    # + claim extraction 3,020 input and 4,000 output tokens ($0.0460).
+    report = _run(sample_video, sample_releases, tmp_path, budget=0.07)
     assert report.cost is not None and report.cost.trimmed
-    assert report.cost.total_usd <= 0.019
+    # Fact verification is outside the budget (HSE-03); everything else is within it.
+    assert report.cost.outside_budget_usd > 0
+    assert report.cost.total_usd - report.cost.outside_budget_usd <= 0.07
     assert any("Budget cap" in n for n in report.notices)
 
 
@@ -160,38 +163,41 @@ def test_cost_counts_claims_checked_not_reserved(sample_video, sample_releases, 
     assert disputed.confidence == 0.0
 
 
-def _fact_plan(budget: float):
+def _fact_plan():
     return plan_calls(duration_s=60, unique_frames=0, face_clusters=0, source_gb=0,
-                      budget_usd=budget, has_audio=False, public_figures=False)
+                      budget_usd=6.0, has_audio=False, public_figures=False)
 
 
-def test_claims_the_budget_cannot_cover_are_reported_not_checked() -> None:
+def test_every_claim_is_checked_however_many() -> None:
     providers = get_provider_set("mock")
-    transcript = [TranscriptSegment(start_s=0, end_s=10, text=" ".join(MOCK_SPOKEN_FACTS))]
-    plan = _fact_plan(100)
-    plan.fact_claims = 0
-    # Room for exactly one check once extraction and the fixed costs are paid.
-    budget = plan.cost(100).total_usd + 1.5 * plan.claim_usd()
-    findings = _fact_findings(providers, transcript, [], [], plan, budget)
-    assert [f.attributes["verification"] for f in findings] == ["verified", "not_checked"]
-    unchecked = findings[1]
-    assert unchecked.clearance is ClearanceStatus.UNCLEARED
-    assert [(fl.rule_id, fl.severity.value) for fl in unchecked.flags] == [("HSE-03", "high")]
-    assert plan.fact_claims == 1
-    assert plan.cost(budget).total_usd <= budget
+    many = [TranscriptSegment(start_s=n, end_s=n + 1, text=" ".join(MOCK_SPOKEN_FACTS))
+            for n in range(60)]
+    plan = _fact_plan()
+    findings = _fact_findings(providers, many, [], [], plan)
+    assert len(findings) == plan.fact_claims == 120
+    assert all(f.attributes["verification"] in {"verified", "partially_verified"}
+               for f in findings)
+    summary = plan.cost(6.0)
+    assert next(l for l in summary.lines if l.key == "web_search").quantity == 360
+    assert summary.outside_budget_usd > 6.0  # not limited by the budget
 
 
 def test_no_speech_or_on_screen_text_skips_extraction() -> None:
-    providers = get_provider_set("mock")
-    plan = _fact_plan(6.0)
-    assert _fact_findings(providers, [], [], [], plan, 6.0) == []
+    plan = _fact_plan()
+    assert _fact_findings(get_provider_set("mock"), [], [], [], plan) == []
     lines = {l.key: l for l in plan.cost(6.0).lines}
     assert lines["claude_input"].usd == lines["web_search"].usd == 0
 
 
 def test_programme_without_facts_pays_for_extraction_only() -> None:
-    plan = _fact_plan(6.0)
+    plan = _fact_plan()
     transcript = [TranscriptSegment(start_s=0, end_s=5, text="Welcome back to the show.")]
-    assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan, 6.0) == []
+    assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan) == []
     lines = {l.key: l for l in plan.cost(6.0).lines}
     assert lines["web_search"].quantity == 0 and lines["claude_input"].quantity > 0
+
+
+def test_report_states_all_facts_checked(sample_video, sample_releases, tmp_path) -> None:
+    report = _run(sample_video, sample_releases, tmp_path)
+    assert any(n.startswith("All 3 fact(s) found were checked (HSE-03)") for n in report.notices)
+    assert report.cost.outside_budget_usd == 0.255

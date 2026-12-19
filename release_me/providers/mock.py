@@ -257,7 +257,7 @@ class MockFactCheckProvider:
     name = "mock-factcheck"
 
     def extract_claims(
-        self, transcript: list[TranscriptSegment], on_screen: list[DetectedItem], max_claims: int
+        self, transcript: list[TranscriptSegment], on_screen: list[DetectedItem]
     ) -> list[Claim]:
         claims: list[Claim] = []
         for seg in transcript:
@@ -272,7 +272,7 @@ class MockFactCheckProvider:
                                     origin=ClaimOrigin.ON_SCREEN,
                                     start_s=item.appearances[0].start_s,
                                     end_s=item.appearances[0].end_s))
-        return claims[: max(max_claims, 0)]
+        return claims
 
     def verify(self, claim: Claim, domains: list[str], max_searches: int) -> list[SourceCheck]:
         def src(host: str, stance: SourceStance, excerpt: str | None = None) -> SourceCheck:

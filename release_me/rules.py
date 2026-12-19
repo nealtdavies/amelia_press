@@ -206,7 +206,8 @@ _RULES = (
     Rule("HSE-03", "Triple verification of facts",
          "Release Me house policy (product owner, 2026-12-19)",
          "Anything that isa verbal fact said by someone or written fact shown, needs triple "
-         "verification from authorised sources where possible.",
+         "verification from authorised sources where possible. If the programme is full of "
+         "facts, it needs to cover all. No avoidance",
          RuleStatus.IMPLEMENTED, parallels=("OFC-2.2",)),
 )
 

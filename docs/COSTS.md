@@ -1,8 +1,8 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.50**. Fact checking adds **$0.06** to find claims plus **$0.085 per claim checked**: **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20.
-The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design.
+**Result:** **$3.76** for a 45-minute programme before fact checking (frame counts measured on a real 45-min run); the worst case, with every stage at its cap, is **$4.50**. Fact checking adds **$0.06** to find claims plus **$0.085 per fact**, and **every fact is checked** (HSE-03: "No avoidance"): **$3.82** with no facts, **$4.25** with 5, **$5.52** with 20, **$12.32** with 100.
+The hard budget guard (`RELEASE_ME_JOB_BUDGET_USD`, default 6.00) makes overspend impossible by design for every stage except fact verification, which is never limited (see §3).
 
 ## 1. Why v0.1's design cost ~$34
 
@@ -43,29 +43,32 @@ before the OCR stage was added in v0.3; OCR adds 270 × $0.0015 = $0.41.
 | **Subtotal without fact checking** | | | **$3.76 · $4.50 (worst case)** |
 | Claude Sonnet 5.5 input: claim extraction (v0.9) | 3,000 + 45 min × 200 = 12,000 tokens (estimate) | $2 / MTok | $0.024 |
 | Claude Sonnet 5.5 output: claim extraction (v0.9) | 4,000 tokens (estimate) | $10 / MTok | $0.04 |
-| **Per claim checked** (v0.9) | 20,000 input + 1,500 output tokens (estimate), 3 web searches | $2 / $10 per MTok; $10 / 1,000 searches | **$0.085** |
+| **Per fact checked** (v0.9) | 20,000 input + 1,500 output tokens (estimate), 3 web searches | $2 / $10 per MTok; $10 / 1,000 searches | **$0.085** |
 
-| 45-minute programme | Claims found | Claims checked | Total |
+| 45-minute programme | Facts found and checked | Total | Worst case |
 |---|---|---|---|
-| Typical, no speech or on-screen text | — | 0 (extraction skipped) | $3.76 |
-| Typical, no facts | 0 | 0 | $3.82 |
-| Typical, a handful of facts | 5 | 5 | $4.25 |
-| Typical, many facts | 20 (cap) | 20 | $5.52 |
-| Worst case, many facts | 20 | 16; 4 reported *not checked* | $5.92 |
+| No speech or on-screen text | — (extraction skipped) | $3.76 | $4.50 |
+| No facts | 0 | $3.82 | $4.56 |
+| A handful of facts | 5 | $4.25 | $4.99 |
+| Many facts | 20 | $5.52 | $6.26 |
+| Full of facts | 50 | $8.07 | $8.81 |
+| Full of facts | 100 | $12.32 | $13.06 |
 
 **Model.** Claude Sonnet 5.5, the lowest-priced current top-tier Claude model
 (product owner: "the cheapest but still frontier model"). Claude Haiku 5.5 is cheaper
 but is the lightweight tier.
 
-**Pay for what the programme contains.** The planner reserves budget for 10 claims
-before the claim count is known, which never displaces another stage, even in the
-worst case ($5.41 planned). After extraction, `CallPlan.allocate_claims` checks as many
-of the claims found as the cap (20) and the remaining budget allow. A programme with no
-speech and no on-screen text skips extraction too. Claims the budget can't cover are
-still listed in the report as **not checked** (*uncleared*, HSE-03 high), so none
-are silently dropped. The cost summary reports only the claims actually checked.
-The prices are verified; the token volumes are planning estimates until measured on
-real programmes.
+**Every fact is checked, so fact checks sit outside the $6 budget.** Product owner:
+"If the programme is full of facts, it needs to cover all. No avoidance". There is no
+claim cap, and nothing is trimmed or skipped to save money. The budget guard still
+covers everything else, including claim extraction, so the $6 target holds for the scan
+itself; the fact-check cost depends only on how many facts the programme holds. The
+report shows it separately ("fact checks $X, outside the budget") and adds a notice
+that all facts were checked. A programme with no speech and no on-screen text skips
+extraction. The prices are verified; the token volumes are planning estimates until
+measured on real programmes. **Pricing implication:** at £1.50 per minute a 45-minute
+programme earns £67.50, which still covers 100 facts several times over, but
+fact-heavy shows cost more to run.
 
 Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
 frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.

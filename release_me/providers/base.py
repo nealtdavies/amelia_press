@@ -87,7 +87,8 @@ class SpeechProvider(Protocol):
 class FactCheckProvider(Protocol):
     """Finds factual claims and checks each against approved sources (HSE-03).
 
-    ``extract_claims`` reads the transcript and on-screen text. ``verify`` searches
+    ``extract_claims`` reads the transcript and on-screen text and returns every
+    claim found, with no limit (HSE-03: "No avoidance"). ``verify`` searches
     only the given domains, making at most ``max_searches`` searches, and reports
     each source's stance. Release Me, not the provider, decides what counts as
     verified (``factcheck.assess_claim``).
@@ -96,7 +97,7 @@ class FactCheckProvider(Protocol):
     name: str
 
     def extract_claims(
-        self, transcript: list[TranscriptSegment], on_screen: list[DetectedItem], max_claims: int
+        self, transcript: list[TranscriptSegment], on_screen: list[DetectedItem]
     ) -> list[Claim]: ...
 
     def verify(self, claim: Claim, domains: list[str], max_searches: int) -> list[SourceCheck]: ...

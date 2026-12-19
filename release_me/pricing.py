@@ -73,13 +73,10 @@ class StageCaps:
     text_frames: int = 300
     celebrity_faces: int = 100
     music_requests: int = 300
-    # Fact checking (HSE-03). Prices are verified; the token volumes are planning
-    # estimates to be replaced with measured usage from real runs.
-    fact_claims: int = 20  # most claims checked in one programme
-    # Claims budgeted before the programme's claims are known. The rest are paid
-    # for from what is left once they are counted (CallPlan.allocate_claims), so a
-    # programme with few or no facts does not lose coverage elsewhere.
-    fact_claims_reserved: int = 10
+    # Fact checking (HSE-03). Every claim found is checked: there is no claim cap,
+    # and verification is outside the budget guard (CostSummary.outside_budget_usd).
+    # Prices are verified; the token volumes are planning estimates to be replaced
+    # with measured usage from real runs.
     searches_per_claim: int = 3  # one per independent source sought
     extract_prompt_tokens: int = 3_000
     extract_tokens_per_minute: int = 200  # ~150 spoken words a minute
@@ -107,6 +104,8 @@ class CostSummary(BaseModel):
     total_usd: float
     lines: list[CostLine]
     trimmed: dict[str, int] = {}  # stage -> units dropped to stay within budget
+    # Fact verification (HSE-03): included in total_usd, never limited by the budget.
+    outside_budget_usd: float = 0.0
 
 
 def line(key: str, quantity: float) -> CostLine:
@@ -125,8 +124,7 @@ class CallPlan:
     text_frames: int
     celebrity_faces: int
     music_requests: int
-    fact_claims: int  # reserved at planning; claims actually checked after allocate_claims
-    fact_claims_cap: int
+    fact_claims: int  # 0 at planning; set to the number of claims found and checked
     searches_per_claim: int
     claude_input_tokens_fixed: int  # claim extraction
     claude_output_tokens_fixed: int
@@ -155,24 +153,13 @@ class CallPlan:
             line("storage", self.storage_gb_months),
         ]
         return CostSummary(budget_usd=budget_usd, total_usd=round(sum(l.usd for l in lines), 4),
-                           lines=lines, trimmed=dict(self.trimmed))
+                           lines=lines, trimmed=dict(self.trimmed),
+                           outside_budget_usd=round(self.fact_claims * self.claim_usd(), 4))
 
     def skip_extraction(self) -> None:
         """No transcript and no on-screen text: nothing to extract claims from."""
         self.claude_input_tokens_fixed = self.claude_output_tokens_fixed = 0
         self.fact_claims = 0
-
-    def allocate_claims(self, found: int, budget_usd: float) -> int:
-        """Set how many of ``found`` claims to check: up to the cap, within the budget.
-
-        Every other stage has run by now, so this spends what is left of the
-        budget (which always includes the reserve) on the claims that exist.
-        """
-        self.fact_claims = 0
-        spare = budget_usd - self.cost(budget_usd).total_usd
-        affordable = max(0, math.floor(spare / self.claim_usd() + 1e-9))
-        self.fact_claims = min(found, self.fact_claims_cap, affordable)
-        return self.fact_claims
 
     def claim_usd(self) -> float:
         """Cost of verifying one claim."""
@@ -182,10 +169,11 @@ class CallPlan:
 
 
 # Trim order when over budget: least critical stage first. OCR is trimmed late
-# because it feeds child-identification checks (CHD-05/06) and on-screen facts;
-# fact checks are trimmed last (HSE-03).
+# because it feeds child-identification checks (CHD-05/06) and on-screen facts.
+# Fact checking is never trimmed (HSE-03): claim extraction is a fixed cost, and
+# verification is paid outside the budget for every claim found.
 _TRIM_ORDER = ("web_frames", "landmark_frames", "logo_frames", "celebrity_faces",
-               "text_frames", "music_requests", "fact_claims")
+               "text_frames", "music_requests")
 _PRICE_OF = {"web_frames": "vision_web", "landmark_frames": "vision_landmark",
              "logo_frames": "vision_logo", "celebrity_faces": "rekognition_image",
              "text_frames": "vision_text", "music_requests": "acrcloud"}
@@ -212,8 +200,7 @@ def plan_calls(
         celebrity_faces=min(face_clusters, caps.celebrity_faces) if public_figures else 0,
         music_requests=min(math.ceil(duration_s / MUSIC_WINDOW_S), caps.music_requests)
         if has_audio else 0,
-        fact_claims=min(caps.fact_claims_reserved, caps.fact_claims) if fact_checking else 0,
-        fact_claims_cap=caps.fact_claims if fact_checking else 0,
+        fact_claims=0,
         searches_per_claim=caps.searches_per_claim,
         claude_input_tokens_fixed=(caps.extract_prompt_tokens + math.ceil(
             duration_s / 60 * caps.extract_tokens_per_minute)) if fact_checking else 0,
@@ -230,20 +217,13 @@ def plan_calls(
     for stage in _TRIM_ORDER:
         if over <= 0:
             break
-        unit_cost = (plan.claim_usd() if stage == "fact_claims"
-                     else PRICES[_PRICE_OF[stage]].usd_per_unit)
+        unit_cost = PRICES[_PRICE_OF[stage]].usd_per_unit
         current = getattr(plan, stage)
         drop = min(current, math.ceil(over / unit_cost))
         if drop:
             setattr(plan, stage, current - drop)
             plan.trimmed[stage] = drop
             over -= drop * unit_cost
-        if stage == "fact_claims" and plan.fact_claims == 0 and over > 0:
-            # No claims left to verify, so skip claim extraction as well.
-            over -= (plan.claude_input_tokens_fixed * PRICES["claude_input"].usd_per_unit
-                     + plan.claude_output_tokens_fixed * PRICES["claude_output"].usd_per_unit)
-            plan.claude_input_tokens_fixed = plan.claude_output_tokens_fixed = 0
-            plan.trimmed["fact_extraction"] = 1
     if over > 0:
         raise BudgetError(
             f"Fixed costs exceed the ${budget_usd:.2f} budget even with all optional calls removed"

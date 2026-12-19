@@ -68,7 +68,6 @@ class VerificationStatus(str, Enum):
     PARTIAL = "partially_verified"
     DISPUTED = "disputed"
     UNVERIFIED = "unverified"
-    NOT_CHECKED = "not_checked"
 
 
 def search_domains(sources: tuple[ApprovedSource, ...] = DEFAULT_SOURCES) -> list[str]:
@@ -102,20 +101,6 @@ class ClaimAssessment:
     contradicting: list[str]
     flags: list[RuleFlag]
     evidence: list[Evidence]
-
-
-def not_checked(claim: Claim) -> ClaimAssessment:
-    """HSE-03 for a claim found but not checked because the job budget was spent.
-
-    The claim is still reported, so nothing is dropped without the reviewer knowing.
-    """
-    said = "said" if claim.origin is ClaimOrigin.SPEECH else "shown on screen"
-    return ClaimAssessment(
-        status=VerificationStatus.NOT_CHECKED, clearance=ClearanceStatus.UNCLEARED,
-        supporting=[], contradicting=[], evidence=[],
-        flags=[flag("HSE-03", Severity.HIGH,
-                    f"Fact {said} was not checked: the job budget was reached. Verify manually.")],
-    )
 
 
 def assess_claim(

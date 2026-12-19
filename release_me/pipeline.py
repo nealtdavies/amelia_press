@@ -33,7 +33,7 @@ from .models import (
     TimeRange,
     TranscriptSegment,
 )
-from .factcheck import REQUIRED_SOURCES, assess_claim, not_checked, search_domains
+from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
 from .pricing import CallPlan, StageCaps, plan_calls
 from .providers.base import ProviderSet
 from .rules import Thresholds
@@ -217,31 +217,25 @@ def _fact_findings(
     items: list[DetectedItem],
     frames: list[Frame],
     plan: CallPlan,
-    budget_usd: float,
 ) -> list[Finding]:
-    """HSE-03: extract spoken and on-screen claims, verify each against approved sources.
+    """HSE-03: extract every spoken and on-screen claim and verify each one.
 
-    Runs after every other paid stage. Checks are paid for from what is left of
-    the budget once the claims are counted, so a programme with no facts pays
-    only for extraction. Claims the budget cannot cover are still reported, as
-    not checked. ``plan.fact_claims`` ends as the number of claims checked, so
-    the cost summary reports what was spent, not what was reserved.
+    No claim is skipped: there is no cap, and verification is outside the
+    budget guard, so its cost depends on how many facts the programme holds.
+    A programme with no speech and no on-screen text skips extraction.
+    ``plan.fact_claims`` ends as the number of claims checked.
     """
     on_screen = [i for i in items if i.finding_type is FindingType.IDENTIFIER]
-    extraction_dropped = "fact_extraction" in plan.trimmed
-    if (providers.facts is None or plan.fact_claims_cap <= 0 or extraction_dropped
-            or (not transcript and not on_screen)):
+    if providers.facts is None or (not transcript and not on_screen):
         plan.skip_extraction()
         return []
-    claims = providers.facts.extract_claims(transcript, on_screen, plan.fact_claims_cap)
-    claims = claims[: plan.fact_claims_cap]
-    checked = plan.allocate_claims(len(claims), budget_usd)
+    claims = providers.facts.extract_claims(transcript, on_screen)
+    plan.fact_claims = len(claims)
     domains = search_domains()
     findings: list[Finding] = []
     for n, claim in enumerate(claims, start=1):
-        result = (assess_claim(claim, providers.facts.verify(claim, domains,
-                                                             plan.searches_per_claim))
-                  if n <= checked else not_checked(claim))
+        result = assess_claim(claim, providers.facts.verify(claim, domains,
+                                                            plan.searches_per_claim))
         findings.append(Finding(
             finding_id=f"F{n:03d}",
             finding_type=FindingType.FACT,
@@ -312,7 +306,7 @@ def run_pipeline(
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
     transcript = providers.speech.transcribe(audio, info.duration_s)
     findings = build_findings(people, items, releases, frames, transcript, thresholds)
-    findings += _fact_findings(providers, transcript, items, frames, plan, budget_usd)
+    findings += _fact_findings(providers, transcript, items, frames, plan)
     matched = {f.release_match.release_id for f in findings if f.release_match}
     cost = plan.cost(budget_usd)
     notices = [REVIEW_NOTICE]
@@ -329,6 +323,9 @@ def run_pipeline(
     if cost.trimmed:
         dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
         notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")
+    if plan.fact_claims:
+        notices.append(f"All {plan.fact_claims} fact(s) found were checked (HSE-03). Fact checks "
+                       f"are not limited by the budget cap: ${cost.outside_budget_usd:.2f}.")
     return Report(
         job_id=job_id,
         title=title,
