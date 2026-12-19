@@ -22,11 +22,13 @@ reviewer signs the report off.
 
 The programmes are **confidential, unbroadcast material that belongs to our customers**. That drives two rules:
 
-1. Only paid, business-terms Google services may be used, because Google states that customer data is not
-   used to train its models under those terms. Do **not** use free-tier keys, Google AI Studio keys, or any
-   consumer product for this project.
+1. Only paid, business-terms Google services may be used, because I need customer data to stay out of model
+   training. I believe Google's paid terms provide that, but **step 5 must prove it from Google's own pages**
+   before we rely on it. Do **not** use free-tier keys, Google AI Studio keys, or any consumer product for
+   this project.
 2. Children's faces never leave our own servers. Face detection and matching run locally, not in Google. So
-   **do not enable any Google face or celebrity recognition service.**
+   never use any Google face or celebrity recognition feature (for example Vision's face detection). The
+   Vision API itself is needed for logos and text, so it will be enabled, but those features must not be called.
 
 Google will be used for exactly three things:
 
@@ -96,10 +98,12 @@ a. An **API key** for Vision and Speech-to-Text only:
 with a second `--api-target` for `speech.googleapis.com` (confirm in `--help` how to give two targets).
 Do not print the key string. Tell me the key's name and the command I run myself to reveal it:
 `gcloud services api-keys get-key-string KEY_NAME`.
-b. A **service account** for the Vertex AI fact-checking calls, which need a service account rather than an API key:
+b. A **service account** for the Vertex AI fact-checking calls:
 `gcloud iam service-accounts create release-me-analyser --display-name="Release Me analyser"`, then grant it
-only `roles/aiplatform.user` on this project with `gcloud projects add-iam-policy-binding`. **Do not create or
-download a key file for it.** Our production server will use the service account attached to it.
+only `roles/aiplatform.user` on this project with `gcloud projects add-iam-policy-binding`. A service account is the standard
+least-privilege way for a server to call Vertex AI; if you know a reason to prefer another method, tell me
+rather than switching. **Do not create or download a key file for it.** Our production server will use the
+service account attached to it.
 
 **7. Smoke test, cheaply.**
 **ASK ME to confirm** before this billable step. Using the API key (read it into a shell variable without
