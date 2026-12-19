@@ -16,9 +16,8 @@ Those are human decisions.
 |---|---|---|
 | s15 | BBC Editorial Guidelines, Section 15: *Independence from Commercial and other External Interests* | PDF supplied by the product owner (file produced 2025-06-23). Quotes verified verbatim by script |
 | s9 | BBC Editorial Guidelines, Section 9: *Children and Young People as Contributors* | Text supplied by the product owner. Quotes checked by hand |
-| Ofcom 9.5 | Ofcom Broadcasting Code, Section Nine, Rule 9.5 | ofcom.org.uk pages via search; full page not reachable from the build environment |
+| Ofcom | Ofcom Broadcasting Code, January 2019 edition: Sections One, Seven, Eight and Nine | PDF "Broadcast Code: Full" supplied by the product owner (created 2019-01-02, modified 2019-08-06). Quotes verified verbatim by script. **Check this is the edition in force**: Ofcom has revised the Code since 2019 |
 | s7 | BBC Editorial Guidelines, Section 7: *Privacy* | **Not yet supplied**. Needed for incidental/background people (CHD-09) |
-| Ofcom s1, s7, s8 | Ofcom Broadcasting Code: Section One (under-eighteens), Seven (fairness), Eight (privacy) | **Not yet obtained.** ofcom.org.uk is now an allowed host, but the site serves an anti-bot (Cloudflare) challenge to automated requests, which Release Me does not bypass. Needs the PDFs or text from the product owner |
 | House | Release Me house policy (`HSE-*`) | Instructions from the product owner, quoted as given. House policy may be stricter than the guidelines, never looser |
 
 Only the clauses the tool uses are quoted here. The BBC retains copyright in the guidelines.
@@ -48,7 +47,7 @@ Only the clauses the tool uses are quoted here. The BBC retains copyright in the
 | BRD-11 | Slogans | 15.4.1: "… brands, products, organisations, services, trade marks, and slogans are editorially justified" | Planned: match on-screen text (OCR) and transcript against a slogan list | Planned |
 | BRD-12 | Product placement in acquisitions | 15.4.31: "Product placement should normally be removed or obscured." | Blur list export (CSV/JSON): one row per appearance with SMPTE timecode and on-screen position, for every logo or artwork flagged WARN or above. Also lists every person not likely cleared and every possible minor (9.2.1, 9.4.6). Compliance decides what is obscured | Implemented |
 | BRD-13 | Output appealing to children | 15.4.1: "minimise references in output designed to appeal to children." | Depends on the programme's audience; noted for reviewers | Human |
-| OFC-9.5 | Ofcom undue prominence | Rule 9.5: "No undue prominence may be given in programming to a product, service or trade mark." | Referenced in every BRD-01 prompt as the parallel Ofcom rule | Implemented |
+| OFC-9.5 | Ofcom undue prominence | Rule 9.5: "No undue prominence may be given in programming to a product, service or trade mark." | Parallel of BRD-01: listed with it under "Rules cited" in every report | Implemented |
 
 ## House policy
 
@@ -73,11 +72,43 @@ matched to a release stating an adult age.
 | CHD-06 | Jigsaw identification | 9.4.21: "If an under-18's location should not be disclosed, it must not be revealed inadvertently by 'jigsaw identification'. This is when several pieces of information can be pieced together to make it easy to identify and locate the person." | **High** when **two or more kinds** of identifying feature appear, even if minutes apart. Information already in the public domain (9.4.21) is for the reviewer to weigh | Implemented |
 | CHD-07 | Archive featuring children | 9.4.11: "Archive content featuring children when they were unable to give informed consent may become more sensitive over time." | **High** when a possible minor is on screen at the same time as archive material | Implemented |
 | CHD-08 | No disclosure to third parties | 9.4.28: "Any proposal to reveal an under-18's personal details to a third party without their consent must be referred to a senior editorial figure" | **System rule:** faces not confirmed as adult are **never sent to any external service** (including celebrity recognition). Analysis stays on Release Me's own servers | Implemented |
-| CHD-09 | Incidental children in public places | s7 Privacy (not yet supplied) | Pending the Privacy section; currently every unconfirmed-age face is flagged under CHD-01 regardless | Planned |
+| CHD-09 | Incidental children in public places | s7 Privacy (not yet supplied) | Pending the BBC Privacy section. Ofcom's side is covered by OFC-8.4, 8.8, 8.20 and 8.21. Meanwhile every possible child is flagged under HSE-01 and CHD-01 | Planned |
 
 Not automated, left to reviewers (s9): editorial justification for identifying a
 child (9.4.20), welfare and impact assessments (9.4.7, 9.4.30), anti-social or
 criminal behaviour (9.4.22), and safeguarding referrals (9.3.2–9.3.4).
+
+## Ofcom Broadcasting Code: children and privacy
+
+Ofcom rules that say the same as a BBC rule are **parallels**. The finding carries
+one flag, citing the BBC rule. The report's "Rules cited" section lists the Ofcom
+clause beside it, so neither code is missed and findings aren't flagged twice.
+
+| ID | Rule | Clause (verbatim) | What the tool does | Status |
+|---|---|---|---|---|
+| OFC-1.28 | Welfare of under-18s | 1.28: "Due care must be taken over the physical and emotional welfare and the dignity of people under eighteen who take part or are otherwise involved in programmes. This is irrespective of any consent given by the participant or by a parent, guardian or other person over the age of eighteen in loco parentis." | Parallel of CHD-02 | Implemented |
+| OFC-7.4 | Consent for contributors under 16 | 7.4: "If a contributor is under sixteen, consent should normally be obtained from a parent or guardian, or other person of eighteen or over in loco parentis." | Parallel of CHD-03 | Implemented |
+| OFC-8.2 | Location of home or family | 8.2: "Information which discloses the location of a person's home or family should not be revealed without permission, unless it is warranted." | Parallel of CHD-06 (identifying details that could locate a child) | Implemented |
+| OFC-8.4 | Public places | 8.4: "Broadcasters should ensure that words, images or actions filmed or recorded in, or broadcast from, a public place, are not so private that prior consent is required before broadcast from the individual or organisation concerned, unless broadcasting without their consent is warranted." | Whether something filmed in public is "so private" is a reviewer's call | Human |
+| OFC-8.8 | Sensitive places | 8.8: "in potentially sensitive places such as ambulances, hospitals, schools, prisons or police stations, separate consent should normally be obtained before filming or recording and for broadcast from those in sensitive situations (unless not obtaining consent is warranted). If the individual will not be identifiable in the programme then separate consent for broadcast will not be required." | When a school, hospital, ambulance, prison or police station is detected anywhere in the programme (on-screen text or place detection), every person **without consent** gets a *warn* with the place and timecode. The person goes on the blur list, since being not identifiable removes the need for consent. Matched across the programme, not shot by shot | Implemented |
+| OFC-8.20 | Privacy of under-16s | 8.20: "Broadcasters should pay particular attention to the privacy of people under sixteen." | Parallel of CHD-01 | Implemented |
+| OFC-8.21 | Privacy consent for under-16s | 8.21: "Where a programme features an individual under sixteen or a vulnerable person in a way that infringes privacy, consent must be obtained from: … a parent, guardian or other person of eighteen or over in loco parentis" | Parallel of CHD-03 | Implemented |
+
+Where Ofcom differs:
+
+* **Who is a child.** Section One: "Children are people under the age of fifteen years."
+  This is used for scheduling. Rules 7.4, 8.20 and 8.21 say "under sixteen", and
+  1.28 says "under eighteen". Release Me uses the strictest reading: under 18, or
+  clearly young (HSE-01).
+* **Incidental members of the public.** 8.8 adds: "Individual consent of employees or
+  others whose appearance is incidental or where they are essentially anonymous members
+  of the general public will not normally be required." The tool still marks
+  unidentified adults *uncleared*, pending a product decision. Children are always
+  flagged under HSE-01.
+
+Not automated, left to reviewers: whether any privacy infringement is *warranted*
+(8.1), news events (8.3), doorstepping and surreptitious filming (8.11–8.15),
+suffering and distress (8.16–8.19), and questioning under-16s on private matters (8.22).
 
 ## Release document fields for minors
 

@@ -7,7 +7,14 @@ from datetime import date
 from pathlib import Path
 
 from . import media
-from .compliance import ProgrammeContext, assess_minor, brand_prominence, flag, is_possible_minor
+from .compliance import (
+    ProgrammeContext,
+    assess_minor,
+    brand_prominence,
+    flag,
+    is_possible_minor,
+    sensitive_place_flag,
+)
 from .keyframes import evenly_sample, unique_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
 from .models import (
@@ -89,6 +96,9 @@ def _person_finding(
     flags = []
     if minor:
         clearance, flags = assess_minor(person, release, clearance, ctx)
+    has_consent = release is not None and release.signed and (not minor or bool(release.consent_by))
+    if (place_flag := sensitive_place_flag(ctx, has_consent)) is not None:
+        flags.append(place_flag)
 
     return Finding(
         finding_id=f"P{idx:03d}",

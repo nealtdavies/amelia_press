@@ -109,3 +109,10 @@ def test_public_figure_lookup_needs_a_wholly_adult_estimate() -> None:
 
     chosen = _public_figure_candidates([person("a", 30, 40), person("b", 16, 26)])
     assert [p.track_id for p in chosen] == ["a"]  # HSE-01 / CHD-08
+
+
+def test_rules_cited_include_parallels() -> None:
+    from release_me.report import _rules_cited
+
+    cited = {r["rule_id"] for r in _rules_cited({"CHD-03", "BRD-01"})}
+    assert {"CHD-03", "OFC-7.4", "OFC-8.21", "BRD-01", "OFC-9.5"} <= cited

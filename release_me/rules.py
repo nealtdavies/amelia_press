@@ -7,8 +7,8 @@ guideline clause it implements. Quotations are verbatim from:
   External Interests" (PDF supplied by the product owner, produced 2025-06-23).
 * BBC Editorial Guidelines, Section 9 "Children and Young People as
   Contributors" (text supplied by the product owner).
-* Ofcom Broadcasting Code, Section Nine, Rule 9.5 (via ofcom.org.uk search
-  results; full page not retrievable from the build environment).
+* Ofcom Broadcasting Code, January 2019 edition ("Broadcast Code: Full" PDF
+  supplied by the product owner): Sections One, Seven, Eight and Nine.
 * Release Me house policy (``HSE-*``): instructions from the product owner,
   quoted as given. House policy may be stricter than the guidelines, never looser.
 
@@ -36,17 +36,22 @@ class Rule:
     source: str
     clause: str  # verbatim quotation
     status: RuleStatus
+    # Rules in other codes that say the same thing. A flag cites this rule; the
+    # report's "rules cited" section also lists its parallels, so one finding
+    # does not carry a duplicate flag per code.
+    parallels: tuple[str, ...] = ()
 
 
 S15 = "BBC Editorial Guidelines s15"
 S9 = "BBC Editorial Guidelines s9"
+OFCOM = "Ofcom Broadcasting Code (Jan 2019)"
 
 _RULES = (
     # ------------------------------------------------------------ brands (s15)
     Rule("BRD-01", "No undue prominence", f"{S15} 15.2.3",
          "Brands, products, organisations, services and trade marks can be referred to where "
          "it is editorially justified, but must not be given undue prominence.",
-         RuleStatus.IMPLEMENTED),
+         RuleStatus.IMPLEMENTED, parallels=("OFC-9.5",)),
     Rule("BRD-02", "Close-up of brand name or logo", f"{S15} 15.4.1",
          "avoid lingering on, or showing close-ups of, brand names or logos",
          RuleStatus.IMPLEMENTED),
@@ -94,22 +99,22 @@ _RULES = (
     Rule("BRD-13", "Output designed to appeal to children", f"{S15} 15.4.1",
          "minimise references in output designed to appeal to children.",
          RuleStatus.HUMAN),
-    Rule("OFC-9.5", "Ofcom: undue prominence", "Ofcom Broadcasting Code 9.5",
+    Rule("OFC-9.5", "Ofcom: undue prominence", f"{OFCOM} 9.5",
          "No undue prominence may be given in programming to a product, service or trade mark.",
          RuleStatus.IMPLEMENTED),
     # ------------------------------------------------------------ children (s9)
     Rule("CHD-01", "Possible minor on screen", f"{S9} 9.1",
          "a child is someone under the age of 16 years. Young people are those aged 16 and 17.",
-         RuleStatus.IMPLEMENTED),
+         RuleStatus.IMPLEMENTED, parallels=("OFC-8.20",)),
     Rule("CHD-02", "Welfare irrespective of consent", f"{S9} 9.2.1, 9.4.30",
          "Content makers must take due care over the physical and emotional welfare and the "
          "dignity of under-18s ... This is irrespective of any consent given by the child or "
          "young person or by a parent",
-         RuleStatus.IMPLEMENTED),
+         RuleStatus.IMPLEMENTED, parallels=("OFC-1.28",)),
     Rule("CHD-03", "Parental consent", f"{S9} 9.4.3, 9.4.4",
          "parental consent should normally be sought before interviewing anyone under the age "
          "of 16, or otherwise involving them in output.",
-         RuleStatus.IMPLEMENTED),
+         RuleStatus.IMPLEMENTED, parallels=("OFC-7.4", "OFC-8.21")),
     Rule("CHD-04", "Agreed level of identifying information", f"{S9} 9.4.6",
          "consent should also be sought from a parent or person acting in loco parentis, about "
          "the amount of identifying information to include about a child.",
@@ -122,7 +127,7 @@ _RULES = (
          "If an under-18's location should not be disclosed, it must not be revealed "
          "inadvertently by 'jigsaw identification'. This is when several pieces of information "
          "can be pieced together to make it easy to identify and locate the person.",
-         RuleStatus.IMPLEMENTED),
+         RuleStatus.IMPLEMENTED, parallels=("OFC-8.2",)),
     Rule("CHD-07", "Archive featuring children", f"{S9} 9.4.11",
          "Archive content featuring children when they were unable to give informed consent "
          "may become more sensitive over time.",
@@ -134,6 +139,43 @@ _RULES = (
     Rule("CHD-09", "Incidental children in public places", "BBC Editorial Guidelines s7",
          "Pending: Section 7 Privacy text not yet supplied.",
          RuleStatus.PLANNED),
+    # ------------------------------------------------- Ofcom (children, privacy)
+    Rule("OFC-1.28", "Ofcom: welfare of under-18s", f"{OFCOM} 1.28",
+         "Due care must be taken over the physical and emotional welfare and the dignity of "
+         "people under eighteen who take part or are otherwise involved in programmes. This is "
+         "irrespective of any consent given by the participant or by a parent, guardian or "
+         "other person over the age of eighteen in loco parentis.",
+         RuleStatus.IMPLEMENTED),
+    Rule("OFC-7.4", "Ofcom: consent for contributors under 16", f"{OFCOM} 7.4",
+         "If a contributor is under sixteen, consent should normally be obtained from a parent "
+         "or guardian, or other person of eighteen or over in loco parentis.",
+         RuleStatus.IMPLEMENTED),
+    Rule("OFC-8.2", "Ofcom: location of home or family", f"{OFCOM} 8.2",
+         "Information which discloses the location of a person's home or family should not be "
+         "revealed without permission, unless it is warranted.",
+         RuleStatus.IMPLEMENTED),
+    Rule("OFC-8.4", "Ofcom: public places", f"{OFCOM} 8.4",
+         "Broadcasters should ensure that words, images or actions filmed or recorded in, or "
+         "broadcast from, a public place, are not so private that prior consent is required "
+         "before broadcast from the individual or organisation concerned, unless broadcasting "
+         "without their consent is warranted.",
+         RuleStatus.HUMAN),
+    Rule("OFC-8.8", "Ofcom: sensitive places", f"{OFCOM} 8.8",
+         "in potentially sensitive places such as ambulances, hospitals, schools, prisons or "
+         "police stations, separate consent should normally be obtained before filming or "
+         "recording and for broadcast from those in sensitive situations (unless not obtaining "
+         "consent is warranted). If the individual will not be identifiable in the programme "
+         "then separate consent for broadcast will not be required.",
+         RuleStatus.IMPLEMENTED),
+    Rule("OFC-8.20", "Ofcom: privacy of under-16s", f"{OFCOM} 8.20",
+         "Broadcasters should pay particular attention to the privacy of people under sixteen.",
+         RuleStatus.IMPLEMENTED),
+    Rule("OFC-8.21", "Ofcom: privacy consent for under-16s", f"{OFCOM} 8.21",
+         "Where a programme features an individual under sixteen or a vulnerable person in a "
+         "way that infringes privacy, consent must be obtained from: … a parent, guardian or "
+         "other person of eighteen or over in loco parentis",
+         RuleStatus.IMPLEMENTED),
+    # ------------------------------------------------------------- house policy
     Rule("HSE-01", "Who is treated as a child",
          "Release Me house policy (product owner, 2026-12-19)",
          "Children should be anything clearly young. And under age of 18",

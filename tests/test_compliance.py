@@ -10,6 +10,7 @@ from release_me.compliance import (
     find_mentions,
     is_possible_minor,
     minor_reason,
+    sensitive_place_flag,
 )
 from release_me.models import (
     AgeBand,
@@ -185,3 +186,33 @@ def test_archive_overlap() -> None:
     _, miss = assess_minor(_child(), None, ClearanceStatus.UNCLEARED,
                            ProgrammeContext(archive=[elsewhere]))
     assert "CHD-07" in _ids(hit) and "CHD-07" not in _ids(miss)
+
+
+# ----------------------------------------------------------- Ofcom additions
+
+
+def test_parallels_point_at_registered_rules() -> None:
+    for rule in RULES.values():
+        assert all(p in RULES and p != rule.rule_id for p in rule.parallels)
+
+
+def _place(label, identifying=None, ftype=FindingType.LOCATION) -> DetectedItem:
+    attrs = {"identifying": identifying} if identifying else {}
+    return DetectedItem(label=label, finding_type=ftype, confidence=0.9,
+                        appearances=[_tr(5, 6)], attributes=attrs)
+
+
+def test_sensitive_place_flag() -> None:
+    school = ProgrammeContext(identifiers=[_place("St Mark's Primary", "school",
+                                                  FindingType.IDENTIFIER)])
+    hospital = ProgrammeContext(locations=[_place("Royal County Hospital")])
+    market = ProgrammeContext(locations=[_place("Example Market Square")])
+
+    fl = sensitive_place_flag(school, has_consent=False)
+    assert fl is not None and fl.rule_id == "OFC-8.8" and "St Mark's Primary" in fl.message
+    assert sensitive_place_flag(hospital, has_consent=False) is not None
+    assert sensitive_place_flag(hospital, has_consent=True) is None
+    assert sensitive_place_flag(market, has_consent=False) is None
+    # Whole words only: "Schooner Bay" is not a school.
+    assert sensitive_place_flag(ProgrammeContext(locations=[_place("Schooner Bay")]),
+                                has_consent=False) is None

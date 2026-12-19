@@ -8,7 +8,8 @@ clearance status.
 > **Status: v0.4.** The full pipeline runs end to end. Local face analysis (OpenCV) is
 > implemented; the paid analysers are still **mocks**. Each job is held to a **$6 cost budget**
 > (about $3.76 per 45 min). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
-> and s9 (children)**, each flag citing its clause. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+> and s9 (children)**, the **Ofcom Broadcasting Code** (s1, s7, s8, s9) and house policy (anyone
+> under 18 or clearly young is a child), each flag citing its clause. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 > [`docs/COSTS.md`](docs/COSTS.md) and [`docs/COMPLIANCE_RULES.md`](docs/COMPLIANCE_RULES.md).
 
 ## Requirements

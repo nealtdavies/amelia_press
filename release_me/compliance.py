@@ -113,6 +113,31 @@ class ProgrammeContext:
     locations: list[DetectedItem] = field(default_factory=list)
     archive: list[DetectedItem] = field(default_factory=list)
 
+    def sensitive_places(self) -> list[DetectedItem]:
+        """Places of the kinds Ofcom 8.8 names, from on-screen text and place detection."""
+        return [i for i in self.identifiers + self.locations
+                if i.attributes.get("identifying") == "school" or _SENSITIVE_PLACE.search(i.label)]
+
+
+# Ofcom 8.8: "ambulances, hospitals, schools, prisons or police stations".
+_SENSITIVE_PLACE = re.compile(r"\b(ambulance|hospital|school|prison|police station)s?\b", re.I)
+
+
+def sensitive_place_flag(ctx: ProgrammeContext, has_consent: bool) -> RuleFlag | None:
+    """OFC-8.8: a person without consent in a programme that shows a sensitive place.
+
+    Place and person are matched across the whole programme, not shot by shot,
+    because sampled frames cannot show reliably that a person was inside the place.
+    """
+    places = ctx.sensitive_places()
+    if has_consent or not places:
+        return None
+    where = "; ".join(f"'{p.label}' at {_tc(p.appearances[0].start_s) if p.appearances else '?'}"
+                      for p in places)
+    return flag("OFC-8.8", Severity.WARN,
+                f"Sensitive place in programme ({where}). Separate consent is normally needed "
+                "unless the person will not be identifiable.")
+
 
 def appears_clearly_young(person: PersonCandidate) -> bool:
     """HSE-01: the face alone says under 18 (whole estimated range below the limit)."""

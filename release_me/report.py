@@ -24,8 +24,12 @@ def summarise(report: Report) -> dict[str, dict[str, int]]:
 
 
 def _rules_cited(rule_ids: set[str]) -> list[dict[str, str]]:
+    """Rules flagged, plus their parallels in other codes, in registry order."""
+    wanted = set(rule_ids)
+    for rid in rule_ids:
+        wanted.update(RULES[rid].parallels)
     return [{"rule_id": r.rule_id, "title": r.title, "source": r.source, "clause": r.clause}
-            for rid, r in RULES.items() if rid in rule_ids]
+            for rid, r in RULES.items() if rid in wanted]
 
 
 def render_html(
