@@ -5,3 +5,6 @@ __pycache__/
 *.egg-info/
 data/
 .env
+
+# Downloaded model weights (verified against opencv_zoo LFS checksums)
+models/
