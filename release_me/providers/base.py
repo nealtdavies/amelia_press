@@ -24,7 +24,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from ..models import DetectedItem, Frame, PersonCandidate, ReleaseRecord, TranscriptSegment
+from ..models import (
+    Claim,
+    DetectedItem,
+    Frame,
+    PersonCandidate,
+    ReleaseRecord,
+    SourceCheck,
+    TranscriptSegment,
+)
 
 
 @runtime_checkable
@@ -75,6 +83,25 @@ class SpeechProvider(Protocol):
     def transcribe(self, audio_path: Path | None, duration_s: float) -> list[TranscriptSegment]: ...
 
 
+@runtime_checkable
+class FactCheckProvider(Protocol):
+    """Finds factual claims and checks each against approved sources (HSE-03).
+
+    ``extract_claims`` reads the transcript and on-screen text. ``verify`` searches
+    only the given domains, making at most ``max_searches`` searches, and reports
+    each source's stance. Release Me, not the provider, decides what counts as
+    verified (``factcheck.assess_claim``).
+    """
+
+    name: str
+
+    def extract_claims(
+        self, transcript: list[TranscriptSegment], on_screen: list[DetectedItem], max_claims: int
+    ) -> list[Claim]: ...
+
+    def verify(self, claim: Claim, domains: list[str], max_searches: int) -> list[SourceCheck]: ...
+
+
 class ProviderSet:
     """The bundle of adapters a pipeline run uses."""
 
@@ -85,9 +112,11 @@ class ProviderSet:
         visual: list[VisualItemProvider],
         audio: list[AudioProvider],
         speech: SpeechProvider,
+        facts: FactCheckProvider | None = None,
     ) -> None:
         self.name = name
         self.faces = faces
         self.visual = visual
         self.audio = audio
         self.speech = speech
+        self.facts = facts

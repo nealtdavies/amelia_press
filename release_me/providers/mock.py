@@ -18,18 +18,27 @@ from pathlib import Path
 from ..models import (
     AgeBand,
     Box,
+    Claim,
+    ClaimOrigin,
     DetectedItem,
     Evidence,
     FindingType,
     Frame,
     PersonCandidate,
     ReleaseRecord,
+    SourceCheck,
+    SourceStance,
     TimeRange,
     TranscriptSegment,
 )
 from .base import ProviderSet
 
 MOCK_BRAND = "Example Cola"
+MOCK_SPOKEN_FACTS = (
+    "The market has traded here since 1250.",
+    "The town's hospital treats ten thousand patients a year.",
+)
+MOCK_CAPTION_FACT = "Population: 52,000"
 
 
 def _span(frames: list[Frame], start: int, length: int) -> list[TimeRange]:
@@ -186,6 +195,10 @@ class MockTextProvider:
             DetectedItem(label="High Street", finding_type=FindingType.IDENTIFIER,
                          confidence=0.90, appearances=_span(frames, len(frames) - 1, 1),
                          attributes={"identifying": "street_sign"}),
+            # A caption stating a fact (HSE-03), not identifying anyone.
+            DetectedItem(label=MOCK_CAPTION_FACT, finding_type=FindingType.IDENTIFIER,
+                         confidence=0.97, appearances=_span(frames, 0, 1),
+                         attributes={"text_kind": "caption"}),
         ]
 
 
@@ -229,8 +242,53 @@ class MockSpeechProvider:
             TranscriptSegment(start_s=0.0, end_s=min(2.0, duration_s),
                               text=f"Grab an {MOCK_BRAND} from the fridge."),
             TranscriptSegment(start_s=min(2.0, duration_s), end_s=duration_s,
-                              text="Welcome back to the market."),
+                              text=f"Welcome back to the market. {MOCK_SPOKEN_FACTS[0]} "
+                                   f"{MOCK_SPOKEN_FACTS[1]}"),
         ]
+
+
+class MockFactCheckProvider:
+    """Three claims, one of each outcome: verified, partially verified, disputed.
+
+    Source URLs are on real approved domains but use made-up ``/mock/`` paths;
+    they are placeholders, not citations.
+    """
+
+    name = "mock-factcheck"
+
+    def extract_claims(
+        self, transcript: list[TranscriptSegment], on_screen: list[DetectedItem], max_claims: int
+    ) -> list[Claim]:
+        claims: list[Claim] = []
+        for seg in transcript:
+            for text in MOCK_SPOKEN_FACTS:
+                if text in seg.text:
+                    claims.append(Claim(claim_id=f"C{len(claims) + 1}", text=text,
+                                        origin=ClaimOrigin.SPEECH,
+                                        start_s=seg.start_s, end_s=seg.end_s))
+        for item in on_screen:
+            if item.attributes.get("text_kind") == "caption" and item.appearances:
+                claims.append(Claim(claim_id=f"C{len(claims) + 1}", text=item.label,
+                                    origin=ClaimOrigin.ON_SCREEN,
+                                    start_s=item.appearances[0].start_s,
+                                    end_s=item.appearances[0].end_s))
+        return claims[: max(max_claims, 0)]
+
+    def verify(self, claim: Claim, domains: list[str], max_searches: int) -> list[SourceCheck]:
+        def src(host: str, stance: SourceStance, excerpt: str | None = None) -> SourceCheck:
+            return SourceCheck(url=f"https://{host}/mock/{claim.claim_id.lower()}",
+                               title=f"Mock source on {host}", stance=stance, excerpt=excerpt)
+
+        if claim.text == MOCK_SPOKEN_FACTS[0]:  # verified: three bodies + one unapproved
+            return [src("historicengland.org.uk", SourceStance.SUPPORTS),
+                    src("www.nationalarchives.gov.uk", SourceStance.SUPPORTS),
+                    src("www.gov.uk", SourceStance.SUPPORTS),
+                    src("en.wikipedia.org", SourceStance.SUPPORTS)][: max_searches + 1]
+        if claim.text == MOCK_SPOKEN_FACTS[1]:  # partial: one body, seen on two of its sites
+            return [src("www.nhs.uk", SourceStance.SUPPORTS),
+                    src("digital.nhs.uk", SourceStance.SUPPORTS)]
+        return [src("www.ons.gov.uk", SourceStance.CONTRADICTS, "Population 51,200"),
+                src("www.gov.uk", SourceStance.SUPPORTS)]
 
 
 def build_mock_set() -> ProviderSet:
@@ -241,4 +299,5 @@ def build_mock_set() -> ProviderSet:
                 MockTextProvider()],
         audio=[MockMusicProvider()],
         speech=MockSpeechProvider(),
+        facts=MockFactCheckProvider(),
     )

@@ -40,7 +40,20 @@ before the OCR stage was added in v0.3; OCR adds 270 × $0.0015 = $0.41.
 | ACRCloud (10 s windows) ⚠ | 270 requests | $5.80 / 1,000 (unverified) | $1.57 |
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
 | S3 Standard (deleted after job) | ≤ 75 GB × 1 day | $0.023 / GB-month | ≤ $0.06 |
-| **Total** | | | **$3.76 · $4.50 (worst case)** |
+| **Subtotal without fact checking** | | | **$3.76 · $4.50 (worst case)** |
+| Claude Opus 5.5 input: claim extraction + search results (v0.9) | 12,000 + 20 × 20,000 tokens (estimate) | $4 / MTok | $1.65 |
+| Claude Opus 5.5 output (v0.9) | 4,000 + 20 × 1,500 tokens (estimate) | $20 / MTok | $0.68 |
+| Claude web search (v0.9) | 20 claims × 3 searches | $10 / 1,000 | $0.60 |
+| **Total with 20 fact checks** | | | **$6.69 typical · $7.43 worst case, over the $6 budget** |
+
+**Fact checking breaks the $6 budget.** The prices are verified; the token volumes are
+planning estimates until measured on real programmes. Each claim costs about $0.14 to
+check three times. The budget guard reserves room for the full 20-claim cap before the
+claim count is known, and trims fact checks last (HSE-03). At $6 it therefore cuts the
+art/archive web search and nearly all landmark frames on a typical 45-minute
+programme. The cost summary then reports only the claims actually checked.
+**Product decision pending:** raise the budget, cap claims lower, or verify with a
+cheaper model.
 
 Worst case is every cap saturated: 600 logo frames, 300 landmark frames, 100 web
 frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests/test_pricing.py`.
@@ -52,6 +65,7 @@ frames, 300 OCR frames, 100 celebrity lookups, a 75 GB master. Covered by `tests
 | Rekognition image $0.001; EC2 c7i.2xlarge $0.357/h; Transcribe $0.0001/s; S3 $0.023/GB-mo; data in $0 | AWS public price-list files, `pricing.us-east-1.amazonaws.com/offers/v1.0/aws/…` | Sep–Dec 2026 |
 | Vision logo/landmark/text $1.50, web $3.50 per 1,000 (first 1,000/month free) | https://cloud.google.com/vision/pricing | 2026-12-19 |
 | ACRCloud $5.80 / 1,000 requests | dBpoweramp forum, 2020. **Not published. Obtain a quote.** | 2020 |
+| Claude Opus 5.5 $4 / $20 per MTok; web search $10 / 1,000 searches, results billed as input tokens | https://platform.claude.com/docs/en/about-claude/pricing (also the Claude API reference bundled with Claude Code) | 2026-12-19 |
 | YuNet licence MIT; SFace licence Apache-2.0; SFace cosine threshold 0.363 | `opencv/opencv_zoo` model directories and `sface.py` | 2026-12 |
 
 ## 5. Risks and remaining levers

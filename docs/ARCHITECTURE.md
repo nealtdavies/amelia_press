@@ -69,6 +69,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/rules.py` | Compliance rule registry with verbatim guideline clauses and triage thresholds |
 | `release_me/compliance.py` | Brand prominence measures, spoken mentions, child/minor assessment |
 | `release_me/redaction.py` | Blur list: what to obscure, SMPTE timecode, on-screen position, injection-safe CSV |
+| `release_me/factcheck.py` | Approved-source registry, organisation-level independence, HSE-03 verification status |
 | `release_me/series.py` | Series-wide brand totals (cumulative effect, same-day referral) |
 | `release_me/releases.py` | CSV/JSON release-document parsing and validation |
 | `release_me/matching.py` | Weighted multi-signal person ↔ release matching |
@@ -146,6 +147,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0.6 Compliance rules** ✅ | BBC s15 brand prominence, s9 children rules, series totals, rule citations in reports | Every flag cites a verbatim clause; 53 tests |
 | **0.7 Blur list** ✅ | Face/logo positions, BRD-12 export (CSV/JSON) with timecodes | 65 tests; checked on an end-to-end run |
 | **0.8 Children & Ofcom** ✅ | House policy HSE-01 (under 18 or clearly young), Ofcom s1/s7/s8 rules with parallels, sensitive-place check (8.8) | 72 tests; Ofcom quotes verified verbatim; incidental adults (HSE-02) |
+| **0.9 Fact checking** ✅ (mocked) | HSE-03 triple verification of spoken and on-screen facts against approved sources; Claude + web search costs in the planner | 91 tests. Real adapter: Claude Opus 5.5 with structured outputs for claim extraction, plus the server-side web search tool limited to approved domains (`allowed_domains`) |
 | **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** | Rekognition (faces + celebrities), Google Video Intelligence / Vision, ACRCloud, speech-to-text, OCR of lower-thirds | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |

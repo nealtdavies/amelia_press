@@ -103,6 +103,7 @@
     <button type="button" data-type="artwork" aria-pressed="false">Art &amp; archive ({{ summary.by_type.get("artwork", 0) }})</button>
     <button type="button" data-type="location" aria-pressed="false">Locations ({{ summary.by_type.get("location", 0) }})</button>
     <button type="button" data-type="music" aria-pressed="false">Music ({{ summary.by_type.get("music", 0) }})</button>
+    <button type="button" data-type="fact" aria-pressed="false">Facts ({{ summary.by_type.get("fact", 0) }})</button>
     <select id="status" aria-label="Clearance status">
       <option value="all">Any status</option>
       <option value="uncleared">Uncleared</option>
@@ -251,8 +252,11 @@
     if (ev.length) {
       body.append(el("h4", {}, "Evidence"), el("ul", {}, ev.map(e => {
         const li = el("li", {}, e.detail);
-        if (e.source_url) {
+        // Only web links: source URLs can come from third-party search results.
+        if (e.source_url && /^https?:\/\//i.test(e.source_url)) {
           li.append(" ", el("a", { href: e.source_url, target: "_blank", rel: "noopener noreferrer" }, "source"));
+        } else if (e.source_url) {
+          li.append(" ", el("code", {}, e.source_url));
         }
         return li;
       })));

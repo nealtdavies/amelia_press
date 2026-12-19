@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import ProviderSet
-from .mock import (MockArtworkProvider, MockLocationProvider, MockLogoProvider,
-                   MockMusicProvider, MockSpeechProvider, MockTextProvider)
+from .mock import (MockArtworkProvider, MockFactCheckProvider, MockLocationProvider,
+                   MockLogoProvider, MockMusicProvider, MockSpeechProvider, MockTextProvider)
 from .mock import build_mock_set
 
 AVAILABLE = ("mock", "local")
@@ -25,6 +25,7 @@ def build_local_set(face_model_dir: Path | None) -> ProviderSet:
                 MockTextProvider()],
         audio=[MockMusicProvider()],
         speech=MockSpeechProvider(),
+        facts=MockFactCheckProvider(),
     )
 
 

@@ -28,6 +28,7 @@ class FindingType(str, Enum):
     ARTWORK = "artwork"  # art, photographs, archive footage
     LOCATION = "location"
     MUSIC = "music"
+    FACT = "fact"  # a factual claim spoken or shown on screen (HSE-03)
     # Internal only: OCR'd identifying text (school name, street sign, number plate).
     # Never reported as a standalone finding; attached to child findings (CHD-05/06).
     IDENTIFIER = "identifier"
@@ -156,6 +157,36 @@ class TranscriptSegment(BaseModel):
     start_s: float = Field(ge=0)
     end_s: float = Field(ge=0)
     text: str
+
+
+class ClaimOrigin(str, Enum):
+    SPEECH = "speech"
+    ON_SCREEN = "on_screen"
+
+
+class Claim(BaseModel):
+    """A check-worthy factual statement, spoken or shown as text."""
+
+    claim_id: str
+    text: str
+    origin: ClaimOrigin
+    start_s: float = Field(ge=0)
+    end_s: float = Field(ge=0)
+
+
+class SourceStance(str, Enum):
+    SUPPORTS = "supports"
+    CONTRADICTS = "contradicts"
+    UNCLEAR = "unclear"
+
+
+class SourceCheck(BaseModel):
+    """One source consulted for a claim, and what it says about it."""
+
+    url: str
+    title: str
+    stance: SourceStance
+    excerpt: str | None = None
 
 
 class DetectedItem(BaseModel):

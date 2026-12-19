@@ -258,7 +258,9 @@ def assess_minor(
     if person.spoken_name:
         features.setdefault("name", []).append(f"spoken '{person.spoken_name}'")
     for item in ctx.identifiers:
-        cat = _IDENTIFIER_CATEGORY.get(item.attributes.get("identifying", ""), "location")
+        if "identifying" not in item.attributes:
+            continue  # on-screen text that identifies no one (e.g. a statistic caption)
+        cat = _IDENTIFIER_CATEGORY.get(item.attributes["identifying"], "location")
         when = _tc(item.appearances[0].start_s) if item.appearances else "?"
         features.setdefault(cat, []).append(f"'{item.label}' at {when}")
     for loc in ctx.locations:

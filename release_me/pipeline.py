@@ -30,9 +30,11 @@ from .models import (
     ReleaseRecord,
     Report,
     Severity,
+    TimeRange,
     TranscriptSegment,
 )
-from .pricing import StageCaps, plan_calls
+from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
+from .pricing import CallPlan, StageCaps, plan_calls
 from .providers.base import ProviderSet
 from .rules import Thresholds
 
@@ -209,6 +211,53 @@ def _public_figure_candidates(people: list[PersonCandidate]) -> list[PersonCandi
     return sorted(unmatched, key=screen_time, reverse=True)
 
 
+def _fact_findings(
+    providers: ProviderSet,
+    transcript: list[TranscriptSegment],
+    items: list[DetectedItem],
+    frames: list[Frame],
+    plan: CallPlan,
+) -> list[Finding]:
+    """HSE-03: extract spoken and on-screen claims, verify each against approved sources.
+
+    Sets ``plan.fact_claims`` to the number of claims actually checked, so the
+    cost summary reports what was spent, not what was reserved.
+    """
+    if providers.facts is None or plan.fact_claims <= 0:
+        plan.fact_claims = 0
+        return []
+    on_screen = [i for i in items if i.finding_type is FindingType.IDENTIFIER]
+    claims = providers.facts.extract_claims(transcript, on_screen, plan.fact_claims)
+    plan.fact_claims = min(len(claims), plan.fact_claims)
+    domains = search_domains()
+    findings: list[Finding] = []
+    for n, claim in enumerate(claims[: plan.fact_claims], start=1):
+        checks = providers.facts.verify(claim, domains, plan.searches_per_claim)
+        result = assess_claim(claim, checks)
+        findings.append(Finding(
+            finding_id=f"F{n:03d}",
+            finding_type=FindingType.FACT,
+            label=claim.text,
+            # Share of the required independent sources found; nil once contradicted.
+            confidence=0.0 if result.contradicting
+            else min(1.0, len(result.supporting) / REQUIRED_SOURCES),
+            clearance=result.clearance,
+            appearances=[TimeRange(start_s=claim.start_s, end_s=claim.end_s)],
+            attributes={
+                "origin": claim.origin.value,
+                "verification": result.status.value,
+                "approved_sources_supporting": str(len(result.supporting)),
+                "supported_by": ", ".join(result.supporting) or "none",
+                "contradicted_by": ", ".join(result.contradicting) or "none",
+                **({"thumbnail_frame": str(f)}
+                   if (f := _nearest_frame(frames, claim.start_s)) is not None else {}),
+            },
+            evidence=result.evidence,
+            flags=result.flags,
+        ))
+    return findings
+
+
 def run_pipeline(
     *,
     job_id: str,
@@ -254,8 +303,8 @@ def run_pipeline(
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
     transcript = providers.speech.transcribe(audio, info.duration_s)
-
     findings = build_findings(people, items, releases, frames, transcript, thresholds)
+    findings += _fact_findings(providers, transcript, items, frames, plan)
     matched = {f.release_match.release_id for f in findings if f.release_match}
     cost = plan.cost(budget_usd)
     notices = [REVIEW_NOTICE]

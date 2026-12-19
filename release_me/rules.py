@@ -167,6 +167,20 @@ _RULES = (
          "consent is warranted). If the individual will not be identifiable in the programme "
          "then separate consent for broadcast will not be required.",
          RuleStatus.IMPLEMENTED),
+    Rule("OFC-2.2", "Ofcom: factual programmes must not mislead", f"{OFCOM} 2.2",
+         "Factual programmes or items or portrayals of factual matters must not materially "
+         "mislead the audience.",
+         RuleStatus.IMPLEMENTED),
+    Rule("OFC-5.1", "Ofcom: due accuracy in news", f"{OFCOM} 5.1",
+         "News, in whatever form, must be reported with due accuracy and presented with due "
+         "impartiality.",
+         RuleStatus.HUMAN),
+    Rule("OFC-7.9", "Ofcom: material facts and fairness", f"{OFCOM} 7.9",
+         "Before broadcasting a factual programme, including programmes examining past events, "
+         "broadcasters should take reasonable care to satisfy themselves that: … material facts "
+         "have not been presented, disregarded or omitted in a way that is unfair to an "
+         "individual or organisation",
+         RuleStatus.HUMAN),
     Rule("OFC-8.8-INC", "Ofcom: incidental members of the public", f"{OFCOM} 8.8",
          "Individual consent of employees or others whose appearance is incidental or where "
          "they are essentially anonymous members of the general public will not normally be "
@@ -189,6 +203,11 @@ _RULES = (
          "Release Me house policy (product owner, 2026-12-19)",
          "'incidental. consent not normally required' is fine",
          RuleStatus.IMPLEMENTED, parallels=("OFC-8.8-INC",)),
+    Rule("HSE-03", "Triple verification of facts",
+         "Release Me house policy (product owner, 2026-12-19)",
+         "Anything that isa verbal fact said by someone or written fact shown, needs triple "
+         "verification from authorised sources where possible.",
+         RuleStatus.IMPLEMENTED, parallels=("OFC-2.2",)),
 )
 
 # HSE-01: every under-18 gets the strictest handling, so the BBC's 16-17

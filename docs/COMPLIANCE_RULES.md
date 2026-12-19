@@ -110,6 +110,28 @@ Not automated, left to reviewers: whether any privacy infringement is *warranted
 (8.1), news events (8.3), doorstepping and surreptitious filming (8.11–8.15),
 suffering and distress (8.16–8.19), and questioning under-16s on private matters (8.22).
 
+## Facts (HSE-03)
+
+| ID | Rule | Clause (verbatim) | What the tool does | Status |
+|---|---|---|---|---|
+| HSE-03 | Triple verification of facts | Product owner, 2026-12-19: "Anything that isa verbal fact said by someone or written fact shown, needs triple verification from authorised sources where possible." | Every check-worthy claim **spoken** (transcript) or **shown** (on-screen text) is searched for **only on approved sources** (up to 3 searches per claim). **Verified** (*likely cleared*, info): 3 or more independent approved organisations support it and none contradicts it. **Partially verified** (*needs review*, warn): 1–2 support it, and the reviewer records why no more could be found ("where possible"). **Disputed** (*uncleared*, high): any approved source contradicts it. **Unverified** (*uncleared*, high): no approved source found. Parallel: OFC-2.2 | Implemented |
+| OFC-2.2 | Factual programmes must not mislead | 2.2: "Factual programmes or items or portrayals of factual matters must not materially mislead the audience." | Parallel of HSE-03 | Implemented |
+| OFC-5.1 | Due accuracy in news | 5.1: "News, in whatever form, must be reported with due accuracy and presented with due impartiality." | The tool does not know whether a programme is news; reviewers apply it | Human |
+| OFC-7.9 | Material facts and fairness | 7.9: "Before broadcasting a factual programme, including programmes examining past events, broadcasters should take reasonable care to satisfy themselves that: … material facts have not been presented, disregarded or omitted in a way that is unfair to an individual or organisation" | Omissions can't be detected automatically | Human |
+
+**Approved sources** (`factcheck.DEFAULT_SOURCES`) are a starting list of official and
+primary bodies: ONS, GOV.UK, legislation.gov.uk, The National Archives, UK Parliament, NHS,
+Met Office, Bank of England, Historic England, Companies House, Electoral Commission, WHO,
+UN, EU, OECD and World Bank. **Each customer should replace it with their own list.**
+Independence is counted by **organisation**: `www.nhs.uk` and `digital.nhs.uk` are one
+source. A host counts only if it is an approved domain or a subdomain of one, over HTTPS,
+so look-alikes such as `evilons.gov.uk` or `ons.gov.uk.example.com` never count. Other
+sources (for example Wikipedia) are shown to the reviewer but not counted.
+
+Limits: what counts as check-worthy is decided by the claim-extraction model; claims
+beyond the cap (20 by default) are not checked; a source's stance is read by a model and
+must be confirmed by the reviewer before relying on a "verified" result.
+
 ## Release document fields for minors
 
 | Field | Values | Used by |

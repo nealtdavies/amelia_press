@@ -133,3 +133,26 @@ def test_incidental_adult_is_not_required_and_not_on_blur_list() -> None:
     report = Report(job_id="j", title="t", provider_set="mock", findings=[finding],
                     media=MediaInfo(duration_s=10, fps=25, has_audio=False))
     assert build_redaction_list(report).rows == []
+
+
+def test_mock_fact_checks_cover_each_outcome(sample_video, sample_releases, tmp_path) -> None:
+    report = _run(sample_video, sample_releases, tmp_path)
+    facts = {f.label: f for f in report.findings if f.finding_type.value == "fact"}
+    status = {k: v.attributes["verification"] for k, v in facts.items()}
+    assert status == {
+        "The market has traded here since 1250.": "verified",
+        "The town's hospital treats ten thousand patients a year.": "partially_verified",
+        "Population: 52,000": "disputed",
+    }
+    assert facts["Population: 52,000"].attributes["origin"] == "on_screen"
+    # The statistic caption is not treated as identifying information (CHD-05).
+    child = next(f for f in report.findings if f.label == "Amy Jones")
+    assert "Population" not in next(fl.message for fl in child.flags if fl.rule_id == "CHD-05")
+
+
+def test_cost_counts_claims_checked_not_reserved(sample_video, sample_releases, tmp_path) -> None:
+    report = _run(sample_video, sample_releases, tmp_path)
+    searches = next(l for l in report.cost.lines if l.key == "web_search")
+    assert searches.quantity == 3 * 3  # three mock claims, three searches each
+    disputed = next(f for f in report.findings if f.label == "Population: 52,000")
+    assert disputed.confidence == 0.0
