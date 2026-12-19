@@ -78,6 +78,26 @@ What this does and does not show:
   files supplied by a production would therefore be a source of rights data that needs no
   fingerprinting (idea, not built).
 
+## Parked: Soundmouse (by Orfium)
+
+Soundmouse is the BBC's cue-sheet platform and offers Music Recognition Technology (MRT) and
+Auto Recognition. **No public lookup API found.** The only documented API
+(<https://docs.soundmouse.com/docs/soundmouse/1705cd219b361-music>) is described as "upload
+your music to Soundmouse", i.e. rights holders feeding the catalogue. The docs site loads its
+specification from Stoplight and could not be read from here.
+
+Ideas to revisit, in order of effort:
+
+1. **Cue-sheet import**: the customer exports a cue sheet from their own Soundmouse and uploads
+   it with the release forms. Needs a real sample export first; no format is assumed.
+2. **Live connection to the customer's Soundmouse**: needs a read API, per-customer
+   authorisation and Soundmouse's agreement. Unknown whether any of the three exists.
+3. Ask Soundmouse and BMAT about partner access, library coverage and composer/publisher
+   output (enquiry not yet written).
+
+Unverified (from a Google AI summary only): the BBC upload limit of 2 GB, the 3-star
+confidence rating and the support address.
+
 ## Running the harness
 
 1. Pick clips (WAV or MP3): chart tracks, **known** library tracks (Audio Network, BMG…) whose
