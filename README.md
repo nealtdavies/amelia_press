@@ -16,7 +16,9 @@ clearance status.
 ## Requirements
 
 * Python 3.11+
-* FFmpeg 5.1+ (`ffmpeg`, `ffprobe` on `PATH`)
+* FFmpeg 5.1+ with the `libx264` and `aac` encoders (`ffmpeg`, `ffprobe` on `PATH`)
+* For the PDF report: the Pango and HarfBuzz-Subset system libraries and at least one font family,
+  see [`docs/REVIEW.md`](docs/REVIEW.md#system-requirements-for-the-pdf)
 
 ## Quick start
 
@@ -44,7 +46,7 @@ Set `RELEASE_ME_PROVIDER_SET=local` and `RELEASE_ME_FACE_MODEL_DIR` to a folder 
 
 The tests generate a synthetic clip with FFmpeg and cover media extraction, frame
 de-duplication, release parsing, matching, local face clustering, the cost planner and budget
-guard, the full pipeline, HTML escaping and the HTTP API.
+guard, the full pipeline, HTML escaping, the HTTP API, the reviewer workflow and the PDF.
 
 ## API
 
@@ -59,6 +61,9 @@ guard, the full pipeline, HTML escaping and the HTTP API.
 | `GET` | `/api/jobs/{id}/redactions` | Blur list (JSON): items to consider obscuring, with timecodes and positions |
 | `GET` | `/api/jobs/{id}/redactions.csv` | Blur list as CSV for editors |
 | `GET` | `/api/jobs/{id}/frames/{n}` | Sampled frame image |
+| `GET` | `/api/jobs/{id}/proxy` | Review copy of the programme (MP4, range requests) |
+| `GET` | `/api/jobs/{id}/report.pdf` | PDF report, DRAFT until every category is signed, then FINAL |
+| `GET`, `POST` | `/api/jobs/{id}/review…` | Reviewer decisions, per-category sign-off, re-open. See [`docs/REVIEW.md`](docs/REVIEW.md) |
 | `GET` | `/api/series?name=…` | Series-wide brand totals (JSON) |
 | `GET` | `/series?name=…` | Series report (HTML) |
 | `GET` | `/healthz` | Liveness |

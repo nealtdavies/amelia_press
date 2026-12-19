@@ -194,6 +194,10 @@ class ReviewState(BaseModel):
     overview: ReviewOverview
     decisions: dict[str, FindingDecision]
     audit: list[AuditEvent]
+    # Per finding id, so the page never re-implements the rules:
+    categories: dict[str, Category]
+    buckets: dict[str, Bucket]
+    clear_needs_note: list[str]  # ids whose clearing must be explained in a note
 
 
 class DecisionRequest(BaseModel):
@@ -266,6 +270,23 @@ def build_overview(report: Report, review: Review, digest: str) -> ReviewOvervie
     )
 
 
+def build_state(report: Report, review: Review, digest: str) -> ReviewState:
+    return ReviewState(
+        overview=build_overview(report, review, digest),
+        decisions=review.decisions, audit=review.audit,
+        categories={f.finding_id: category_of(f) for f in report.findings},
+        buckets={f.finding_id: bucket_of(f, review) for f in report.findings},
+        clear_needs_note=[f.finding_id for f in report.findings
+                          if note_required(f, Decision.CLEARED)],
+    )
+
+
+def static_state(report: Report) -> ReviewState:
+    """An empty review, for a report rendered with no store behind it (read-only)."""
+    digest = hashlib.sha256(report.model_dump_json().encode("utf-8")).hexdigest()
+    return build_state(report, Review(job_id=report.job_id), digest)
+
+
 class ReviewStore:
     """``review.json`` per job, written atomically, changed only under a lock."""
 
@@ -301,9 +322,7 @@ class ReviewStore:
 
     def state(self, report: Report) -> ReviewState:
         digest = report_digest(self._jobs.report_path(report.job_id))
-        review = self.load(report.job_id)
-        return ReviewState(overview=build_overview(report, review, digest),
-                           decisions=review.decisions, audit=review.audit)
+        return build_state(report, self.load(report.job_id), digest)
 
     # ---- actions
     def decide(self, report: Report, finding_id: str, decision: Decision, note: str,

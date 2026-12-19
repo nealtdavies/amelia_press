@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Release Me · {{ report.title }} · {{ "FINAL" if final else "DRAFT" }}</title>
+<style>
+  @page {
+    size: A4; margin: 20mm 16mm 20mm 16mm;
+    @top-left { content: "{{ 'FINAL' if final else 'DRAFT: review incomplete' }}"; font: 700 8pt Carlito, Arial, sans-serif; color: {{ '#18785d' if final else '#a66613' }}; }
+    @top-right { content: "Release Me"; font: 8pt Carlito, Arial, sans-serif; color: #64748b; }
+    @bottom-left { content: "Job {{ report.job_id }}"; font: 7.5pt Carlito, Arial, sans-serif; color: #64748b; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt Carlito, Arial, sans-serif; color: #64748b; }
+  }
+  * { box-sizing: border-box; }
+  body { font: 9.5pt/1.4 Carlito, "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #17263a; margin: 0; }
+  h1 { font-size: 22pt; margin: 2pt 0 4pt; letter-spacing: -.4pt; }
+  h2 { font-size: 13pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.2pt solid #087e80; break-after: avoid; }
+  h3 { font-size: 10pt; margin: 10pt 0 3pt; break-after: avoid; }
+  p { margin: 3pt 0; }
+  .muted { color: #64748b; }
+  .small { font-size: 8pt; }
+  .eyebrow { color: #64748b; font-size: 9pt; }
+  .status { display: inline-block; padding: 3pt 8pt; border-radius: 4pt; font-weight: 700; font-size: 9pt; margin: 6pt 0; }
+  .status.final { background: #e7f6ee; color: #18785d; }
+  .status.draft { background: #fff3dc; color: #a66613; }
+  .notice { background: #fff3dc; color: #7a4a0a; border-left: 3pt solid #a66613; padding: 4pt 8pt; margin: 4pt 0; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; }
+  th, td { text-align: left; vertical-align: top; padding: 4pt 5pt; border-bottom: .5pt solid #d5dbe5; }
+  th { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4pt; color: #64748b; background: #f3f5f9; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 7.5pt; }
+  .st-action_required { color: #bc3f49; font-weight: 700; }
+  .st-needs_review { color: #a66613; font-weight: 700; }
+  .st-cleared { color: #18785d; font-weight: 700; }
+  .flag { font-size: 8pt; margin-top: 2pt; }
+  .flag b { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; padding: 0 3pt; border-radius: 2pt; background: #eef1f6; }
+  .flag.high b { background: #fcebec; color: #bc3f49; }
+  .flag.warn b { background: #fff3dc; color: #a66613; }
+  .decision { margin-top: 3pt; font-size: 8pt; padding: 3pt 5pt; background: #f7f9fc; border-left: 2pt solid #087e80; }
+  .signbox { border: .8pt solid #17263a; border-radius: 3pt; padding: 6pt 8pt; margin: 5pt 0; break-inside: avoid; }
+  .signbox .who { font-size: 12pt; font-weight: 700; }
+  .signbox.unsigned { border-style: dashed; border-color: #9aa6b6; color: #64748b; }
+  .initials { display: inline-block; min-width: 26pt; text-align: center; border: .8pt solid #17263a; border-radius: 2pt; padding: 1pt 4pt; font-weight: 700; margin-right: 6pt; }
+  dl.rules dt { font-weight: 700; font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; margin-top: 5pt; }
+  dl.rules dd { margin: 1pt 0 0; font-size: 8.5pt; }
+  .digest { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; word-break: break-all; }
+</style>
+</head>
+<body>
+
+<div class="eyebrow">{% if report.series %}{{ report.series }}{% else %}Single programme{% endif %}{% if report.transmission_date %} · TX {{ report.transmission_date.isoformat() }}{% endif %}</div>
+<h1>{{ report.title }}</h1>
+<div class="muted">Clearance review report</div>
+<div class="status {{ 'final' if final else 'draft' }}">{{ "FINAL: every category signed off by the reviewer" if final else "DRAFT: review not complete (" ~ overview.categories|selectattr("signoff")|rejectattr("signoff_stale")|list|length ~ " of " ~ overview.categories|length ~ " categories signed)" }}</div>
+
+<table>
+  <tr><th style="width:26%">Programme length</th><td>{{ duration }}{% if report.media.width %} · {{ report.media.width }}×{{ report.media.height }}{% endif %}</td></tr>
+  <tr><th>Analysed</th><td>{{ analysed }} · providers: {{ report.provider_set }}</td></tr>
+  <tr><th>Report generated</th><td>{{ generated }}</td></tr>
+  <tr><th>Job</th><td class="mono">{{ report.job_id }}</td></tr>
+  <tr><th>Analysis digest (SHA-256)</th><td class="digest">{{ overview.report_sha256 }}</td></tr>
+</table>
+
+{% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
+
+<h2>Summary</h2>
+<table>
+  <thead><tr><th>Category</th><th class="num">Findings</th><th class="num">Action required</th><th class="num">Needs review</th><th class="num">Cleared</th><th>Sign-off</th></tr></thead>
+  <tbody>
+  {% for c in overview.categories %}
+    <tr><td><b>{{ c.label }}</b></td><td class="num">{{ c.total }}</td><td class="num">{{ c.action_required }}</td><td class="num">{{ c.needs_review }}</td><td class="num">{{ c.cleared }}</td>
+      <td>{% if c.signoff and not c.signoff_stale %}<b>{{ c.signoff.initials }}</b> · {{ stamp(c.signoff.signed_at) }}{% elif c.signoff %}Stale: analysis changed{% else %}Not signed{% endif %}</td></tr>
+  {% endfor %}
+    <tr><th>Total</th><th class="num">{{ overview.total }}</th><th class="num">{{ overview.action_required }}</th><th class="num">{{ overview.needs_review }}</th><th class="num">{{ overview.cleared }}</th><th></th></tr>
+  </tbody>
+</table>
+
+<h2>Reviewer sign-off</h2>
+<p class="small muted">Each reviewer confirmed that they reviewed every finding in the category and are happy with it. Names and initials were typed by the reviewer; they are not an authenticated identity.</p>
+{% for c in overview.categories %}
+  {% if c.signoff and not c.signoff_stale %}
+  <div class="signbox"><span class="initials">{{ c.signoff.initials }}</span><span class="who">{{ c.signoff.reviewer }}</span>
+    <div>Signed off <b>{{ c.label }}</b> · {{ stamp(c.signoff.signed_at) }}</div>
+    <div class="small muted">{{ c.signoff.findings_total }} finding{{ "" if c.signoff.findings_total == 1 else "s" }}: {{ c.signoff.cleared_by_reviewer }} cleared by the reviewer, {{ c.signoff.cleared_by_scan }} rated cleared by the scan and confirmed at sign-off.</div></div>
+  {% else %}
+  <div class="signbox unsigned"><b>{{ c.label }}</b>: {{ "signed against an earlier version of the analysis; not valid" if c.signoff else "not signed" }}</div>
+  {% endif %}
+{% endfor %}
+
+{% if outstanding %}
+<h2>Outstanding</h2>
+<table>
+  <thead><tr><th>Category</th><th>ID</th><th>Finding</th><th>Status</th></tr></thead>
+  <tbody>{% for o in outstanding %}<tr><td>{{ o.category }}</td><td class="mono">{{ o.id }}</td><td>{{ o.label }}</td><td>{{ o.status }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
+{% for s in sections %}
+<h2>{{ s.overview.label }} <span class="muted small">· {{ s.overview.total }} finding{{ "" if s.overview.total == 1 else "s" }}</span></h2>
+{% if not s.findings %}
+  <p class="muted">Nothing in this category was found by the scan.</p>
+{% else %}
+<table>
+  <thead><tr><th style="width:7%">ID</th><th>Finding</th><th style="width:19%">Time</th><th style="width:16%">Scan rating</th><th style="width:14%">Status</th></tr></thead>
+  <tbody>
+  {% for f in s.findings %}
+    <tr>
+      <td class="mono">{{ f.id }}</td>
+      <td><b>{{ f.label }}</b>{% if f.match %}<div class="small muted">Release: {{ f.match }}</div>{% endif %}
+        {% for fl in f.flags %}<div class="flag {{ fl.severity }}"><b>{{ fl.rule_id }}</b> {{ fl.message }}</div>{% endfor %}
+        {% if f.decision %}<div class="decision"><b>{{ "Cleared" if f.decision.decision.value == "cleared" else "Marked action required" }}</b> by {{ f.decision.reviewer }} ({{ f.decision.initials }}), {{ stamp(f.decision.decided_at) }}{% if f.decision.note %}<br>“{{ f.decision.note }}”{% endif %}</div>{% endif %}</td>
+      <td class="mono">{{ f.times }}</td>
+      <td>{{ f.scan }}</td>
+      <td class="st-{{ f.bucket }}">{{ f.status }}{% if not f.decision and f.bucket == "cleared" %}<div class="small muted" style="font-weight:400">scan rating, confirmed at sign-off</div>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endfor %}
+
+{% if rules %}
+<h2>Rules cited</h2>
+<p class="small muted">Flags are review prompts, not findings of breach. Editorial justification is a human decision.</p>
+<dl class="rules">{% for r in rules %}<dt>{{ r.rule_id }}</dt><dd>{{ r.title }}: {{ r.source }}<br><i>“{{ r.clause }}”</i></dd>{% endfor %}</dl>
+{% endif %}
+
+<h2>Audit trail</h2>
+{% if audit %}
+<table>
+  <thead><tr><th style="width:22%">When</th><th style="width:20%">Who</th><th style="width:12%">Action</th><th style="width:12%">Target</th><th>Detail</th></tr></thead>
+  <tbody>{% for e in audit %}<tr><td>{{ stamp(e.at) }}</td><td>{{ e.reviewer }} ({{ e.initials }})</td><td>{{ e.action }}</td><td class="mono">{{ e.target }}</td><td>{{ e.detail }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="muted">No reviewer actions have been recorded.</p>{% endif %}
+
+<h2>Limits of this report</h2>
+<p class="small">This report comes from AI-assisted screening followed by human review. The scan does not establish any legal requirement, and a flag is not a finding of breach. Reviewer identities are typed names and initials, not authenticated accounts. A sign-off covers only the analysis whose digest is shown on the first page.</p>
+
+</body>
+</html>

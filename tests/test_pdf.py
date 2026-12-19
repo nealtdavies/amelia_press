@@ -1,0 +1,151 @@
+"""The reviewer's PDF: draft/final marking, content, escaping and the download endpoint."""
+
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from release_me.api import create_app
+from release_me.config import Settings
+from release_me.models import (
+    ClearanceStatus,
+    Finding,
+    FindingType,
+    MediaInfo,
+    Report,
+    RuleFlag,
+    Severity,
+    TimeRange,
+)
+from release_me.pdf import MAX_TIMECODES, render_pdf, render_pdf_html
+from release_me.review import Category, Decision, Reviewer, ReviewStore
+from release_me.storage import JobStore
+
+WHEN = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+ALEX = Reviewer(name="Alex Reviewer", initials="ar")
+
+
+def _finding(fid, ftype=FindingType.LOGO, clearance=ClearanceStatus.NEEDS_REVIEW, spans=1,
+             label="Example Cola", flags=()):
+    return Finding(
+        finding_id=fid, finding_type=ftype, label=label, confidence=0.9, clearance=clearance,
+        appearances=[TimeRange(start_s=i * 10.0, end_s=i * 10.0 + 4) for i in range(spans)],
+        flags=[RuleFlag(rule_id=r, severity=s, message="Flag text.") for r, s in flags],
+    )
+
+
+def _setup(tmp_path: Path, findings: list[Finding]):
+    jobs = JobStore(tmp_path)
+    report = Report(job_id="j1", title="Market Day", provider_set="mock", findings=findings,
+                    media=MediaInfo(duration_s=125, fps=25, has_audio=True, width=1280, height=720))
+    jobs.job_dir("j1").mkdir(parents=True)
+    jobs.save_report(report)
+    return ReviewStore(jobs), report
+
+
+def test_unsigned_review_is_marked_draft_on_every_page(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_finding("F1")])
+    html = render_pdf_html(report, store.state(report), WHEN)
+    assert "DRAFT: review incomplete" in html and "FINAL" not in html.replace("FINAL: every", "")
+    assert "0 of 6 categories signed" in html
+
+
+def test_fully_signed_review_is_marked_final_and_shows_who_signed(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_finding("F1", flags=(("BRD-01", Severity.HIGH),))])
+    store.decide(report, "F1", Decision.CLEARED, "Cleared with the brand owner.", ALEX)
+    for category in Category:
+        store.sign_off(report, category, ALEX, confirm=True)
+    state = store.state(report)
+    html = render_pdf_html(report, state, WHEN)
+    assert "FINAL: every category signed off by the reviewer" in html
+    assert "DRAFT" not in html
+    assert html.count("Alex Reviewer") >= 6 and "<b>AR</b>" in html
+    assert "Cleared with the brand owner." in html
+    assert state.overview.report_sha256 in html
+
+
+def test_outstanding_findings_are_listed(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_finding("F1", clearance=ClearanceStatus.UNCLEARED)])
+    html = render_pdf_html(report, store.state(report), WHEN)
+    assert "<h2>Outstanding</h2>" in html and "Action required" in html
+
+
+def test_untrusted_text_is_escaped(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_finding("F1", label="<img src=x onerror=alert(1)>")])
+    report.title = "<script>alert(1)</script>"
+    store.decide(report, "F1", Decision.ACTION_REQUIRED, "<b>bold</b> & more", ALEX)
+    html = render_pdf_html(report, store.state(report), WHEN)
+    assert "<script>alert(1)</script>" not in html and "<img src=x" not in html
+    assert "&lt;b&gt;bold&lt;/b&gt; &amp; more" in html
+
+
+def test_long_timecode_lists_are_capped(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_finding("F1", spans=MAX_TIMECODES + 5)])
+    html = render_pdf_html(report, store.state(report), WHEN)
+    assert "(+5 more, see the blur list)" in html and html.count("00:00:00–00:00:04") == 1
+
+
+def test_pdf_bytes_are_a_real_a4_document(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_finding("F1"), _finding("F2", FindingType.MUSIC)])
+    pdf = render_pdf(report, store.state(report), WHEN)
+    assert pdf.startswith(b"%PDF-") and len(pdf) > 5000
+    if shutil.which("pdfinfo") and shutil.which("pdftotext"):
+        pdf_path = tmp_path / "out.pdf"
+        pdf_path.write_bytes(pdf)
+        info = subprocess.run(["pdfinfo", str(pdf_path)], capture_output=True, text=True, check=True).stdout
+        assert "A4" in info
+        text = subprocess.run(["pdftotext", "-layout", str(pdf_path), "-"], capture_output=True,
+                              text=True, check=True).stdout
+        assert "Market Day" in text and "Example Cola" in text and "DRAFT" in text
+
+
+def test_pdf_endpoint_returns_draft_then_final(tmp_path: Path, sample_video: Path,
+                                               sample_releases: Path) -> None:
+    base = Settings.from_env()
+    client = TestClient(create_app(Settings(**{**base.__dict__, "data_dir": tmp_path})))
+    with sample_video.open("rb") as v, sample_releases.open("rb") as r:
+        job = client.post("/api/jobs", data={"title": "Market Day"},
+                          files={"video": ("show.mp4", v, "video/mp4"),
+                                 "releases": ("releases.csv", r, "text/csv")}).json()
+    jid = job["job_id"]
+    client.post(f"/api/jobs/{jid}/checkout")
+    draft = client.get(f"/api/jobs/{jid}/report.pdf")
+    assert draft.status_code == 200 and draft.headers["content-type"] == "application/pdf"
+    assert draft.content.startswith(b"%PDF-")
+    assert draft.headers["content-disposition"] == f'attachment; filename="release-me-{jid}-draft.pdf"'
+    assert draft.headers["cache-control"] == "no-store"
+    assert client.get("/api/jobs/nope/report.pdf").status_code == 404
+
+    report = Report.model_validate(client.get(f"/api/jobs/{jid}/report").json())
+    who = {"name": "Alex Reviewer", "initials": "AR"}
+    for f in report.findings:
+        client.post(f"/api/jobs/{jid}/review/decisions", json={
+            "finding_id": f.finding_id, "decision": "cleared", "note": "ok", "reviewer": who})
+    for c in Category:
+        client.post(f"/api/jobs/{jid}/review/signoffs",
+                    json={"category": c.value, "confirm": True, "reviewer": who})
+    final = client.get(f"/api/jobs/{jid}/report.pdf")
+    assert final.headers["content-disposition"].endswith('-final.pdf"')
+    assert final.content != draft.content
+
+
+def test_pdf_unavailable_gives_503(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                   sample_video: Path, sample_releases: Path) -> None:
+    import release_me.api as api_module
+    from release_me.pdf import PdfUnavailable
+
+    def broken(*_args, **_kwargs):
+        raise PdfUnavailable("PDF export is unavailable on this server: no Pango")
+
+    monkeypatch.setattr(api_module, "render_pdf", broken)
+    base = Settings.from_env()
+    client = TestClient(create_app(Settings(**{**base.__dict__, "data_dir": tmp_path})))
+    with sample_video.open("rb") as v:
+        jid = client.post("/api/jobs", data={"title": "T"},
+                          files={"video": ("s.mp4", v, "video/mp4")}).json()["job_id"]
+    client.post(f"/api/jobs/{jid}/checkout")
+    resp = client.get(f"/api/jobs/{jid}/report.pdf")
+    assert resp.status_code == 503 and "no Pango" in resp.json()["detail"]

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
+from importlib import resources
 
 from jinja2 import Environment, PackageLoader, select_autoescape
+from markupsafe import Markup
 
+from .icons import ICONS, svg
 from .models import Report
 from .redaction import build_redaction_list
+from .review import CATEGORY_LABELS, ReviewState, static_state
 from .rules import RULES
 from .series import SeriesReport
 
@@ -15,6 +19,23 @@ _env = Environment(
     loader=PackageLoader("release_me", "templates"),
     autoescape=select_autoescape(["html"]),
 )
+_env.globals["icon"] = lambda name, size=16: Markup(svg(name, size))
+
+
+def _asset(name: str) -> Markup:
+    """A static file shipped with the templates (our own CSS or JS, never user input)."""
+    return Markup(resources.files("release_me").joinpath("templates", name).read_text("utf-8"))
+
+
+def _hms(seconds: float) -> str:
+    total = int(seconds)
+    return f"{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
+
+
+def _length_text(seconds: float) -> str:
+    total = int(round(seconds))
+    hours, minutes, secs = total // 3600, total % 3600 // 60, total % 60
+    return f"{hours}h {minutes:02d}m {secs:02d}s" if hours else f"{minutes}m {secs:02d}s"
 
 
 def summarise(report: Report) -> dict[str, dict[str, int]]:
@@ -36,16 +57,42 @@ def render_html(
     report: Report,
     frame_url_prefix: str | None = None,
     redaction_url: str | None = None,
+    *,
+    review: ReviewState | None = None,
+    review_url: str | None = None,
+    proxy_url: str | None = None,
+    pdf_url: str | None = None,
+    upload_url: str = "/",
 ) -> str:
+    """The interactive report page.
+
+    With ``review`` and ``review_url`` the reviewer can decide, sign off and download the PDF.
+    Without them the page is read-only (an empty review stands in so the layout is the same).
+    """
     cited = {fl.rule_id for f in report.findings for fl in f.flags}
+    rules_cited = _rules_cited(cited)
+    review_enabled = review is not None and review_url is not None
+    state = review if review is not None else static_state(report)
+    urls = {"upload": upload_url, "frames": frame_url_prefix, "proxy": proxy_url,
+            "review": review_url, "redactions": redaction_url, "pdf": pdf_url}
+    page = {
+        "report": report.model_dump(mode="json"),
+        "review": state.model_dump(mode="json"),
+        "review_enabled": review_enabled,
+        "rules": {r["rule_id"]: r for r in rules_cited},
+        "categories": [{"id": c.value, "label": label} for c, label in CATEGORY_LABELS.items()],
+        "icons": ICONS,
+        "urls": urls,
+    }
+    width, height = report.media.width, report.media.height
     return _env.get_template("report.html").render(
-        report=report,
-        summary=summarise(report),
-        report_json=report.model_dump(mode="json"),
-        frame_url_prefix=frame_url_prefix,
-        redaction_url=redaction_url,
+        report=report, page=page, urls=urls, review_enabled=review_enabled,
+        css=_asset("report.css"), js=_asset("report.js"),
         redaction_rows=len(build_redaction_list(report).rows),
-        rules_cited=_rules_cited(cited),
+        rules_cited=rules_cited,
+        duration_text=_length_text(report.media.duration_s),
+        timecode_total=_hms(report.media.duration_s),
+        aspect=f"{width} / {height}" if width and height else "16 / 9",
     )
 
 

@@ -5,318 +5,170 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Release Me · {{ report.title }}</title>
 <style>
-  :root {
-    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b1f24; --muted: #5b6573; --line: #e2e5ea;
-    --accent: #3b4cca;
-    --ok: #1f7a4d; --ok-bg: #e3f4eb; --warn: #8a5a00; --warn-bg: #fdf1d8;
-    --bad: #a3242e; --bad-bg: #fbe4e6; --na: #4b5563; --na-bg: #eceef1;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--ink); }
-  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 20px 32px; }
-  header h1 { margin: 0 0 4px; font-size: 20px; }
-  header .meta { color: var(--muted); font-size: 13px; }
-  main { padding: 24px 32px; max-width: 1280px; margin: 0 auto; }
-  .notice { background: var(--warn-bg); color: var(--warn); border: 1px solid #f3d9a4;
-            padding: 10px 14px; border-radius: 6px; margin-bottom: 8px; font-weight: 500; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-           gap: 12px; margin: 20px 0; }
-  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
-  .tile .n { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .tile .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-  .controls button, .controls select, .controls input {
-    font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
-    background: var(--panel); color: var(--ink); }
-  .controls button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .controls input { min-width: 220px; }
-  .controls .spacer { flex: 1; }
-  table { width: 100%; border-collapse: collapse; background: var(--panel);
-          border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
-       background: #fafbfc; cursor: pointer; user-select: none; }
-  tr.row { cursor: pointer; }
-  tr.row:hover { background: #f9fafb; }
-  td.num { font-variant-numeric: tabular-nums; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-  .likely_cleared { color: var(--ok); background: var(--ok-bg); }
-  .needs_review { color: var(--warn); background: var(--warn-bg); }
-  .uncleared { color: var(--bad); background: var(--bad-bg); }
-  .not_required { color: var(--na); background: var(--na-bg); }
-  .sev-high { color: var(--bad); background: var(--bad-bg); }
-  .sev-warn { color: var(--warn); background: var(--warn-bg); }
-  .sev-info { color: var(--na); background: var(--na-bg); }
-  .flags li { margin-bottom: 4px; }
-  .flags .badge { margin-right: 6px; font-family: ui-monospace, monospace; }
-  section.rules dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
-  section.rules dt { font-weight: 600; font-family: ui-monospace, monospace; }
-  section.rules dd { margin: 0; }
-  section.rules q { color: var(--muted); }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; width: 90px; margin-top: 4px; }
-  .bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
-  tr.detail td { background: #fbfbfd; }
-  .detail-grid { display: grid; grid-template-columns: 200px 1fr; gap: 16px; }
-  .detail-grid img { width: 200px; border-radius: 6px; border: 1px solid var(--line); }
-  .detail h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
-  .detail ul { margin: 0; padding-left: 18px; }
-  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
-  .kv dt { color: var(--muted); }
-  .kv dd { margin: 0; }
-  .empty { padding: 24px; text-align: center; color: var(--muted); }
-  section.unmatched, section.cost, section.rules { margin-top: 28px; }
-  section.cost th { cursor: default; }
-  .cost .meta { color: var(--muted); }
-  @media print { .controls { display: none; } tr.detail { display: table-row !important; } }
+{{ css }}
 </style>
 </head>
 <body>
-<header>
-  <h1>{{ report.title }}</h1>
-  <div class="meta">
-    Job {{ report.job_id }} · Generated {{ report.generated_at.strftime("%Y-%m-%d %H:%M UTC") }} ·
-    Duration {{ "%.1f"|format(report.media.duration_s) }} s ·
-    {% if report.media.width %}{{ report.media.width }}×{{ report.media.height }} · {% endif %}
-    Providers: {{ report.provider_set }}
-    {% if report.series %} · Series: <a href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a>{% endif %}
-    {% if report.transmission_date %} · TX {{ report.transmission_date.isoformat() }}{% endif %}
-    · Blur list: {{ redaction_rows }} item{{ "" if redaction_rows == 1 else "s" }}
-    {%- if redaction_url %} (<a href="{{ redaction_url }}.csv">CSV</a> · <a href="{{ redaction_url }}">JSON</a>){% endif %}
+<div id="rm">
+  <div class="app">
+    <aside class="side">
+      <div class="brand"><span class="brand-mark">{{ icon("shield-check", 20) }}</span><span>Release<em>Me</em></span></div>
+      <div>
+        <div class="side-label">Workspace</div>
+        <nav class="nav" aria-label="Workspace">
+          <a href="{{ urls.upload }}" aria-label="Upload a programme">{{ icon("cloud-upload", 16) }}<span>Upload</span></a>
+          <a class="active" href="#" aria-current="page" aria-label="Video review">{{ icon("scan-line", 16) }}<span>Video review</span></a>
+          {% if report.series %}<a href="/series?name={{ report.series|urlencode }}" aria-label="Series totals">{{ icon("layout-grid", 16) }}<span>Series</span></a>{% endif %}
+          {% if urls.redactions %}<a href="{{ urls.redactions }}.csv" aria-label="Blur list">{{ icon("file-check", 16) }}<span>Blur list</span></a>{% endif %}
+        </nav>
+      </div>
+      <div class="side-note"><span class="dot"></span><span>Analysis: {{ report.provider_set }}</span></div>
+    </aside>
+
+    <main>
+      <div class="top">
+        <div class="crumb"><a href="{{ urls.upload }}">Projects</a> {{ icon("chevron-right", 15) }}
+          {% if report.series %}<a href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a> {{ icon("chevron-right", 15) }}{% endif %}
+          <strong>{{ report.title }}</strong></div>
+        <div class="topright">
+          <a class="primary" href="{{ urls.upload }}">{{ icon("cloud-upload") }} Upload video</a>
+          <button type="button" class="avatar" id="avatar" aria-label="Set reviewer">?</button>
+        </div>
+      </div>
+
+      <div class="mainpad">
+        <div class="headrow">
+          <div>
+            <div class="eyebrow">{{ icon("film") }}
+              {% if report.series %}{{ report.series }}{% else %}Single programme{% endif %}
+              {% if report.transmission_date %} &nbsp;/&nbsp; TX {{ report.transmission_date.isoformat() }}{% endif %}</div>
+            <h1>{{ report.title }}</h1>
+            <div class="meta">
+              <span>{{ duration_text }}</span><span>·</span>
+              {% if report.media.width %}<span>{{ report.media.width }}×{{ report.media.height }}</span><span>·</span>{% endif %}
+              <span>{{ report.frames_unique }} of {{ report.frames_sampled }} sampled frames analysed</span><span>·</span>
+              <span>Generated {{ report.generated_at.strftime("%Y-%m-%d %H:%M UTC") }}</span><span>·</span>
+              <span>Job {{ report.job_id }}</span><span>·</span>
+              <span>Blur list: {{ redaction_rows }} item{{ "" if redaction_rows == 1 else "s" }}</span>
+            </div>
+          </div>
+          <div class="headright">
+            <span class="pill green">{{ icon("circle-check") }} Scan complete</span>
+            <span class="pill amber" id="review-pill" {% if not review_enabled %}hidden{% endif %}></span>
+            {% if urls.pdf %}<a class="secondary" id="pdf-link" href="{{ urls.pdf }}">{{ icon("file-down") }} <span id="pdf-label">Download PDF</span></a>{% endif %}
+            <button type="button" class="secondary" id="export">{{ icon("download") }} JSON</button>
+          </div>
+        </div>
+
+        {% if report.notices %}
+        <div class="notices" role="note">{% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}</div>
+        {% endif %}
+
+        <div class="metrics" aria-label="Review status">
+          <button type="button" class="metric selected" data-status="all"><span class="metric-label">Total findings</span><span class="metric-main"><span class="metric-icon">{{ icon("scan") }}</span><span class="metric-num">0</span></span></button>
+          <button type="button" class="metric" data-status="action_required"><span class="metric-label">Action required</span><span class="metric-main"><span class="metric-icon red">{{ icon("circle-alert") }}</span><span class="metric-num">0</span></span></button>
+          <button type="button" class="metric" data-status="needs_review"><span class="metric-label">Needs review</span><span class="metric-main"><span class="metric-icon amber">{{ icon("eye") }}</span><span class="metric-num">0</span></span></button>
+          <button type="button" class="metric" data-status="cleared"><span class="metric-label">Reviewed / cleared</span><span class="metric-main"><span class="metric-icon green">{{ icon("check-check") }}</span><span class="metric-num">0</span></span></button>
+        </div>
+
+        <div class="categorytabs" id="tabs" role="tablist" aria-label="Compliance categories"></div>
+
+        <div class="review-grid">
+          <div class="panel">
+            <div class="panelhead">
+              <h2>Video review</h2>
+              {% if urls.proxy %}<label class="toggle"><input type="checkbox" checked id="detections"> Show detections</label>{% endif %}
+            </div>
+            <div class="viewer">
+              <div class="frame" style="--ar: {{ aspect }}">
+                {% if urls.proxy %}<video id="player" src="{{ urls.proxy }}" preload="metadata" playsinline aria-label="Programme review copy"></video>
+                {% elif urls.frames %}<img id="still" src="{{ urls.frames }}0" alt="First sampled frame">{% endif %}
+                <div class="boxes" id="boxes" aria-hidden="true"></div>
+                <div class="frametop"><span class="frame-label">{{ icon("scan-line", 11) }} AI review</span><span>{% if urls.proxy %}Review copy{% else %}Still frame{% endif %}</span></div>
+                <div class="frame-note" id="frame-note" {% if urls.proxy %}hidden{% endif %}>{% if not urls.proxy %}No review copy was kept for this job. Showing sampled frames only.{% endif %}</div>
+              </div>
+              <div class="player-controls">
+                <div class="player-control-left">
+                  {% if urls.proxy %}<button type="button" id="play" aria-label="Play or pause"></button>{% endif %}
+                  <button type="button" id="prev" aria-label="Previous finding">{{ icon("skip-back") }}</button>
+                  <button type="button" id="next" aria-label="Next finding">{{ icon("skip-forward") }}</button>
+                  <span class="timecode"><span id="tc-now">00:00:00</span> / {{ timecode_total }}</span>
+                </div>
+                <div class="player-control-right"><span style="font-size:10px">{% if report.media.fps %}{{ "%g"|format(report.media.fps|round(2)) }}fps{% endif %}</span>{{ icon("film") }}</div>
+              </div>
+              <div class="timeline" aria-label="Compliance finding timeline">
+                <div class="ticklabels" id="ticks"></div>
+                <div class="lanes" id="lanes"></div>
+              </div>
+              <div class="timeline-footer"><span>{{ icon("mouse-pointer-click") }} Select a marker to review</span><span id="timeline-label"></span></div>
+            </div>
+            <div class="selected-note"><div class="noticeicon">{{ icon("scan-eye") }}</div>
+              <div><strong id="sel-title">Nothing selected</strong><span class="mini" id="sel-meta"></span></div></div>
+          </div>
+
+          <div class="panel">
+            <div class="panelhead queuehead"><div><h2>Findings to review</h2><div class="mini">Select a finding to see the evidence and next steps</div></div><span class="pill blue" id="count"></span></div>
+            <div class="searchrow"><input id="search" type="search" placeholder="Search findings…" aria-label="Search findings"></div>
+            <div class="findings" id="findings" aria-live="polite"></div>
+            <div class="queuefooter"><span id="showing"></span><button type="button" class="textbutton" id="more">Show more</button></div>
+            <div class="resolution" id="resolution"></div>
+            <div class="detail" id="detail"></div>
+          </div>
+        </div>
+
+        {% if review_enabled %}<div class="panel section" id="signoff" aria-label="Reviewer sign-off"></div>{% endif %}
+
+        {% if rules_cited %}
+        <details class="panel section">
+          <summary>Rules cited in this report <span class="mini">{{ rules_cited|length }} rule{{ "" if rules_cited|length == 1 else "s" }}</span></summary>
+          <div class="body rules"><p class="mini">Flags are review prompts. Editorial justification is a human decision.</p>
+            <dl>{% for r in rules_cited %}<dt>{{ r.rule_id }}</dt><dd>{{ r.title }}: {{ r.source }}<br><q>{{ r.clause }}</q></dd>{% endfor %}</dl></div>
+        </details>
+        {% endif %}
+
+        {% if report.cost %}
+        <details class="panel section">
+          <summary>Processing cost <span class="mini">estimated, list prices · ${{ "%.2f"|format(report.cost.total_usd) }}</span></summary>
+          <div class="body">
+            <p class="mini">{{ report.frames_sampled }} frames sampled · {{ report.frames_unique }} unique · budget ${{ "%.2f"|format(report.cost.budget_usd) }}{% if report.cost.outside_budget_usd %} · fact checks ${{ "%.2f"|format(report.cost.outside_budget_usd) }}, outside the budget (HSE-03){% endif %}</p>
+            <table>
+              <thead><tr><th>Item</th><th>Quantity</th><th class="num">Cost (USD)</th></tr></thead>
+              <tbody>
+              {% for l in report.cost.lines %}
+                <tr><td>{{ l.description }}{% if not l.verified %} <span class="badge warn">quote needed</span>{% endif %}</td>
+                    <td>{{ l.quantity }} {{ l.unit }}</td><td class="num">${{ "%.4f"|format(l.usd) }}</td></tr>
+              {% endfor %}
+                <tr><th>Total</th><th></th><th class="num">${{ "%.2f"|format(report.cost.total_usd) }}</th></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+        {% endif %}
+
+        {% if report.unmatched_releases %}
+        <details class="panel section">
+          <summary>Releases on file not matched to anyone on screen <span class="mini">{{ report.unmatched_releases|length }}</span></summary>
+          <div class="body"><ul>{% for r in report.unmatched_releases %}<li>{{ r.release_id }} · {{ r.full_name }}{% if r.profession %} · {{ r.profession }}{% endif %}</li>{% endfor %}</ul></div>
+        </details>
+        {% endif %}
+
+        {% if review_enabled %}
+        <details class="panel section">
+          <summary>Audit trail <span class="mini" id="audit-count"></span></summary>
+          <div class="body" id="audit-body"></div>
+        </details>
+        {% endif %}
+
+        <div class="footer"><span>{{ icon("info") }} AI-assisted screening · human approval required</span><span>Providers: {{ report.provider_set }}</span></div>
+      </div>
+    </main>
   </div>
-</header>
-<main>
-  {% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
+  <dialog id="dlg" aria-modal="true"></dialog>
+</div>
 
-  <div class="tiles">
-    <div class="tile"><div class="n">{{ report.findings|length }}</div><div class="k">Total findings</div></div>
-    <div class="tile"><div class="n">{{ summary.by_status.get("uncleared", 0) }}</div><div class="k">Uncleared</div></div>
-    <div class="tile"><div class="n">{{ summary.by_status.get("needs_review", 0) }}</div><div class="k">Needs review</div></div>
-    <div class="tile"><div class="n">{{ summary.by_status.get("likely_cleared", 0) }}</div><div class="k">Likely cleared</div></div>
-    <div class="tile"><div class="n">{{ report.unmatched_releases|length }}</div><div class="k">Unused releases</div></div>
-  </div>
-
-  <div class="controls" role="toolbar" aria-label="Filters">
-    <button type="button" data-type="all" aria-pressed="true">All</button>
-    <button type="button" data-type="person" aria-pressed="false">People ({{ summary.by_type.get("person", 0) }})</button>
-    <button type="button" data-type="logo" aria-pressed="false">Logos ({{ summary.by_type.get("logo", 0) }})</button>
-    <button type="button" data-type="artwork" aria-pressed="false">Art &amp; archive ({{ summary.by_type.get("artwork", 0) }})</button>
-    <button type="button" data-type="location" aria-pressed="false">Locations ({{ summary.by_type.get("location", 0) }})</button>
-    <button type="button" data-type="music" aria-pressed="false">Music ({{ summary.by_type.get("music", 0) }})</button>
-    <button type="button" data-type="fact" aria-pressed="false">Facts ({{ summary.by_type.get("fact", 0) }})</button>
-    <select id="status" aria-label="Clearance status">
-      <option value="all">Any status</option>
-      <option value="uncleared">Uncleared</option>
-      <option value="needs_review">Needs review</option>
-      <option value="likely_cleared">Likely cleared</option>
-      <option value="not_required">Not required</option>
-    </select>
-    <input id="search" type="search" placeholder="Search findings…" aria-label="Search">
-    <span class="spacer"></span>
-    <button type="button" id="export">Export JSON</button>
-  </div>
-
-  <table>
-    <thead>
-      <tr>
-        <th data-sort="finding_id">ID</th>
-        <th data-sort="finding_type">Type</th>
-        <th data-sort="label">Finding</th>
-        <th data-sort="first">First seen</th>
-        <th data-sort="confidence">Confidence</th>
-        <th data-sort="clearance">Clearance</th>
-        <th>Release match</th>
-        <th data-sort="flags">Flags</th>
-      </tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
-
-  {% if report.cost %}
-  <section class="cost">
-    <h3>Processing cost (estimated, list prices)</h3>
-    <p class="meta">{{ report.frames_sampled }} frames sampled · {{ report.frames_unique }} unique ·
-      budget ${{ "%.2f"|format(report.cost.budget_usd) }}{% if report.cost.outside_budget_usd %}
-      · fact checks ${{ "%.2f"|format(report.cost.outside_budget_usd) }}, outside the budget (HSE-03){% endif %}</p>
-    <table>
-      <thead><tr><th>Item</th><th>Quantity</th><th>Cost (USD)</th></tr></thead>
-      <tbody>
-      {% for l in report.cost.lines %}
-        <tr><td>{{ l.description }}{% if not l.verified %} <span class="badge needs_review">quote needed</span>{% endif %}</td>
-            <td class="num">{{ l.quantity }} {{ l.unit }}</td><td class="num">${{ "%.4f"|format(l.usd) }}</td></tr>
-      {% endfor %}
-        <tr><th>Total</th><th></th><th class="num">${{ "%.2f"|format(report.cost.total_usd) }}</th></tr>
-      </tbody>
-    </table>
-  </section>
-  {% endif %}
-
-  {% if rules_cited %}
-  <section class="rules">
-    <h3>Rules cited in this report</h3>
-    <p class="meta">Flags are review prompts. Editorial justification is a human decision.</p>
-    <dl>
-    {% for r in rules_cited %}
-      <dt>{{ r.rule_id }}</dt>
-      <dd>{{ r.title }}: {{ r.source }}<br><q>{{ r.clause }}</q></dd>
-    {% endfor %}
-    </dl>
-  </section>
-  {% endif %}
-
-  {% if report.unmatched_releases %}
-  <section class="unmatched">
-    <h3>Releases on file not matched to anyone on screen</h3>
-    <ul>
-      {% for r in report.unmatched_releases %}
-      <li>{{ r.release_id }} · {{ r.full_name }}{% if r.profession %} · {{ r.profession }}{% endif %}</li>
-      {% endfor %}
-    </ul>
-  </section>
-  {% endif %}
-</main>
-
-<script id="report-data" type="application/json">{{ report_json|tojson }}</script>
+<script id="report-data" type="application/json">{{ page|tojson }}</script>
 <script>
-(() => {
-  "use strict";
-  const report = JSON.parse(document.getElementById("report-data").textContent);
-  const framePrefix = {{ frame_url_prefix|tojson }};
-  const STATUS_LABEL = { likely_cleared: "Likely cleared", needs_review: "Needs review",
-                         uncleared: "Uncleared", not_required: "Not required" };
-  const STATUS_RANK = { uncleared: 0, needs_review: 1, likely_cleared: 2, not_required: 3 };
-  const state = { type: "all", status: "all", q: "", sort: "clearance", dir: 1, open: new Set() };
-
-  const tc = (s) => {
-    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = (s % 60).toFixed(1);
-    return [h, m].map(v => String(v).padStart(2, "0")).join(":") + ":" + sec.padStart(4, "0");
-  };
-  const first = (f) => f.appearances.length ? f.appearances[0].start_s : 0;
-  const SEV_RANK = { high: 100, warn: 10, info: 1 };
-  const flagScore = (f) => f.flags.reduce((n, x) => n + SEV_RANK[x.severity], 0);
-  const flagSummary = (f) => {
-    const hi = f.flags.filter(x => x.severity === "high").length;
-    const wa = f.flags.filter(x => x.severity === "warn").length;
-    const span = el("span");
-    if (hi) span.append(el("span", { className: "badge sev-high" }, hi + " high"), " ");
-    if (wa) span.append(el("span", { className: "badge sev-warn" }, wa + " warn"));
-    if (!hi && !wa) span.append(f.flags.length ? "info" : "—");
-    return span;
-  };
-  const el = (tag, props = {}, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    children.flat().forEach(c => node.append(c instanceof Node ? c : document.createTextNode(String(c))));
-    return node;
-  };
-
-  function sortKey(f) {
-    switch (state.sort) {
-      case "first": return first(f);
-      case "confidence": return f.confidence;
-      case "clearance": return STATUS_RANK[f.clearance];
-      case "flags": return -flagScore(f);
-      default: return String(f[state.sort]).toLowerCase();
-    }
-  }
-
-  function visible() {
-    const q = state.q.toLowerCase();
-    return report.findings
-      .filter(f => state.type === "all" || f.finding_type === state.type)
-      .filter(f => state.status === "all" || f.clearance === state.status)
-      .filter(f => !q || JSON.stringify(f).toLowerCase().includes(q))
-      .sort((a, b) => (sortKey(a) > sortKey(b) ? 1 : sortKey(a) < sortKey(b) ? -1 : 0) * state.dir);
-  }
-
-  function detailRow(f) {
-    const grid = el("div", { className: "detail-grid" });
-    const thumb = f.attributes.thumbnail_frame;
-    grid.append(thumb !== undefined && framePrefix
-      ? el("img", { src: framePrefix + thumb, alt: "Frame for " + f.label, loading: "lazy" })
-      : el("div"));
-    const body = el("div", { className: "detail" });
-    if (f.flags.length) {
-      const order = ["high", "warn", "info"];
-      const sorted = [...f.flags].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
-      body.append(el("h4", {}, "Compliance flags"), el("ul", { className: "flags" }, sorted.map(x =>
-        el("li", {}, el("span", { className: "badge sev-" + x.severity }, x.rule_id), x.message))));
-    }
-    body.append(el("h4", {}, "Appearances"),
-      el("div", {}, f.appearances.map(a => tc(a.start_s) + " – " + tc(a.end_s)).join(", ") || "—"));
-    const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
-    if (attrs.length) {
-      const dl = el("dl", { className: "kv" });
-      attrs.forEach(([k, v]) => dl.append(el("dt", {}, k.replaceAll("_", " ")), el("dd", {}, v)));
-      body.append(el("h4", {}, "Attributes"), dl);
-    }
-    const ev = [...f.evidence, ...(f.release_match ? f.release_match.evidence : [])];
-    if (ev.length) {
-      body.append(el("h4", {}, "Evidence"), el("ul", {}, ev.map(e => {
-        const li = el("li", {}, e.detail);
-        // Only web links: source URLs can come from third-party search results.
-        if (e.source_url && /^https?:\/\//i.test(e.source_url)) {
-          li.append(" ", el("a", { href: e.source_url, target: "_blank", rel: "noopener noreferrer" }, "source"));
-        } else if (e.source_url) {
-          li.append(" ", el("code", {}, e.source_url));
-        }
-        return li;
-      })));
-    }
-    if (f.alternative_matches.length) {
-      body.append(el("h4", {}, "Alternative matches"), el("ul", {}, f.alternative_matches.map(m =>
-        el("li", {}, `${m.full_name} (${m.release_id}) — ${Math.round(m.confidence * 100)}%`))));
-    }
-    grid.append(body);
-    return el("tr", { className: "detail" }, el("td", { colSpan: 8 }, grid));
-  }
-
-  function render() {
-    const tbody = document.getElementById("rows");
-    tbody.replaceChildren();
-    const rows = visible();
-    if (!rows.length) {
-      tbody.append(el("tr", {}, el("td", { colSpan: 8, className: "empty" }, "No findings match the current filters.")));
-      return;
-    }
-    rows.forEach(f => {
-      const pct = Math.round(f.confidence * 100);
-      const bar = el("div", { className: "bar" }, el("span"));
-      bar.firstChild.style.width = pct + "%";
-      const tr = el("tr", { className: "row", tabIndex: 0 },
-        el("td", {}, f.finding_id),
-        el("td", {}, f.finding_type),
-        el("td", {}, f.label),
-        el("td", { className: "num" }, tc(first(f))),
-        el("td", { className: "num" }, pct + "%", bar),
-        el("td", {}, el("span", { className: "badge " + f.clearance }, STATUS_LABEL[f.clearance])),
-        el("td", {}, f.release_match
-          ? `${f.release_match.release_id} (${Math.round(f.release_match.confidence * 100)}%)` : "—"),
-        el("td", {}, flagSummary(f)));
-      const toggle = () => { state.open.has(f.finding_id) ? state.open.delete(f.finding_id) : state.open.add(f.finding_id); render(); };
-      tr.addEventListener("click", toggle);
-      tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
-      tbody.append(tr);
-      if (state.open.has(f.finding_id)) tbody.append(detailRow(f));
-    });
-  }
-
-  document.querySelectorAll("[data-type]").forEach(b => b.addEventListener("click", () => {
-    document.querySelectorAll("[data-type]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
-    state.type = b.dataset.type; render();
-  }));
-  document.getElementById("status").addEventListener("change", e => { state.status = e.target.value; render(); });
-  document.getElementById("search").addEventListener("input", e => { state.q = e.target.value; render(); });
-  document.querySelectorAll("th[data-sort]").forEach(th => th.addEventListener("click", () => {
-    state.dir = state.sort === th.dataset.sort ? -state.dir : 1;
-    state.sort = th.dataset.sort; render();
-  }));
-  document.getElementById("export").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
-    const a = el("a", { href: URL.createObjectURL(blob), download: `release-me-${report.job_id}.json` });
-    a.click(); URL.revokeObjectURL(a.href);
-  });
-  render();
-})();
+{{ js }}
 </script>
 </body>
 </html>

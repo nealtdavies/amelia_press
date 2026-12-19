@@ -194,3 +194,17 @@ def test_reviewer_identity_is_validated(name: str, initials: str) -> None:
 def test_reviewer_is_normalised() -> None:
     r = Reviewer(name="  Alex   Reviewer ", initials=" ar ")
     assert (r.name, r.initials) == ("Alex Reviewer", "AR")
+
+
+def test_state_exposes_server_side_categories_buckets_and_note_rules(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [
+        _finding("F1", clearance=ClearanceStatus.UNCLEARED, flags=(("HSE-01", Severity.HIGH),)),
+        _finding("F2", FindingType.LOGO, ClearanceStatus.LIKELY_CLEARED),
+        _finding("F3", FindingType.MUSIC, ClearanceStatus.LIKELY_CLEARED,
+                 flags=(("BRD-01", Severity.HIGH),)),
+    ])
+    state = store.state(report)
+    assert state.categories == {"F1": Category.CHILDREN, "F2": Category.LOGOS, "F3": Category.AUDIO}
+    assert {k: v.value for k, v in state.buckets.items()} == {
+        "F1": "action_required", "F2": "cleared", "F3": "cleared"}
+    assert state.clear_needs_note == ["F1", "F3"]  # F2 is scan-cleared with no high flag

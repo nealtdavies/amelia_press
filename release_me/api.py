@@ -19,7 +19,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from . import media
 from .billing import get_billing_gateway, quote_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
-from .models import Job, JobStatus, Report
+from .models import Job, JobStatus, Report, utcnow
+from .pdf import PdfUnavailable, render_pdf
 from .pipeline import run_pipeline
 from .providers import get_provider_set
 from .redaction import RedactionList, build_redaction_list, to_csv
@@ -239,6 +240,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Report not ready")
         return report
 
+    @app.get("/api/jobs/{job_id}/report.pdf")
+    def get_report_pdf(job_id: str) -> Response:
+        """The reviewer's PDF. DRAFT until every category is signed against this analysis."""
+        report = get_report(job_id)
+        state = reviews.state(report)
+        try:
+            pdf = render_pdf(report, state, utcnow())
+        except PdfUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        label = "final" if state.overview.complete else "draft"
+        return Response(
+            content=pdf, media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="release-me-{job_id}-{label}.pdf"',
+                     "Cache-Control": "no-store"},
+        )
+
     @app.get("/api/jobs/{job_id}/redactions")
     def get_redactions(job_id: str) -> RedactionList:
         return build_redaction_list(get_report(job_id))
@@ -311,8 +328,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/jobs/{job_id}/report", response_class=HTMLResponse)
     def report_page(job_id: str) -> str:
         report = get_report(job_id)
-        return render_html(report, frame_url_prefix=f"/api/jobs/{job_id}/frames/",
-                           redaction_url=f"/api/jobs/{job_id}/redactions")
+        has_proxy = (store.job_dir(job_id) / "proxy.mp4").is_file()
+        base = f"/api/jobs/{job_id}"
+        return render_html(
+            report, frame_url_prefix=f"{base}/frames/", redaction_url=f"{base}/redactions",
+            review=reviews.state(report), review_url=f"{base}/review",
+            proxy_url=f"{base}/proxy" if has_proxy else None,
+            pdf_url=f"{base}/report.pdf",
+        )
 
     return app
 

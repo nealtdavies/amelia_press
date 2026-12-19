@@ -15,6 +15,7 @@ dependencies = [
     "pydantic>=2.6",
     "pillow>=10",
     "numpy>=1.26",
+    "weasyprint>=70,<71",
 ]
 
 [project.optional-dependencies]
@@ -26,7 +27,7 @@ audd = ["audd>=1.5,<2"]
 include = ["release_me*"]
 
 [tool.setuptools.package-data]
-release_me = ["templates/*.html"]
+release_me = ["templates/*.html", "templates/*.css", "templates/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
