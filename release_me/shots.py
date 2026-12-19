@@ -5,6 +5,12 @@ detection boxes we use the frame where its largest box was seen and draw every b
 finding has in that frame, in the category's colour. A finding with no boxes (a spoken fact,
 say) falls back to its thumbnail frame with nothing drawn. Music has no picture.
 
+Children. Every detected face of a finding in the Children category (anyone who looks under
+18, or whose age could not be worked out) is blacked out in every picture, whichever finding
+the picture belongs to, so a child cannot appear in the background of a logo's screenshot. A
+Children finding with no box to black out gets no picture at all. Only detected faces can be
+covered: a face the detector missed is not.
+
 Pictures are shrunk for print and returned as ``data:`` URIs so the PDF never loads anything
 from outside.
 """
@@ -24,6 +30,7 @@ from .review import Bucket, Category, ReviewState
 
 MAX_SHOTS = 250  # a 3-hour show can have thousands of findings; a PDF of them would be unusable
 SHOT_WIDTH_PX = 480
+REDACT_PAD = 0.25  # detection boxes are tight; cover this much extra on each side
 JPEG_QUALITY = 70
 CATEGORY_RGB: dict[Category, tuple[int, int, int]] = {
     Category.LOGOS: (222, 172, 79), Category.PEOPLE: (90, 149, 217),
@@ -75,13 +82,21 @@ def pick_shot(finding: Finding, frame_times: list[float]) -> Shot | None:
     return None
 
 
-def render_shot(path: Path, boxes: tuple[Box, ...], rgb: tuple[int, int, int]) -> bytes:
+def render_shot(path: Path, boxes: tuple[Box, ...], rgb: tuple[int, int, int],
+                redact: tuple[Box, ...] = ()) -> bytes:
     """A JPEG of the frame at print size with each box outlined (dark under bright, so it
-    reads on any picture). The original frame file is never modified."""
+    reads on any picture) and each ``redact`` box filled solid black before anything else is
+    drawn, at full resolution, so no face detail survives the resize. The original frame file
+    is never modified."""
     with Image.open(path) as source:
         image = source.convert("RGB")
     draw = ImageDraw.Draw(image)
     width, height = image.size
+    for box in redact:
+        pad_x, pad_y = box.w * REDACT_PAD, box.h * REDACT_PAD
+        draw.rectangle((max(0.0, box.x - pad_x) * width, max(0.0, box.y - pad_y) * height,
+                        min(1.0, box.x + box.w + pad_x) * width, min(1.0, box.y + box.h + pad_y) * height),
+                       fill=(0, 0, 0))
     thick = max(2, round(width / 220))
     for box in boxes:
         rect = (box.x * width, box.y * height, (box.x + box.w) * width, (box.y + box.h) * height)
@@ -92,6 +107,18 @@ def render_shot(path: Path, boxes: tuple[Box, ...], rgb: tuple[int, int, int]) -
     out = io.BytesIO()
     image.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)
     return out.getvalue()
+
+
+def _children_boxes(report: Report, state: ReviewState) -> dict[int, list[Box]]:
+    """Every face box of every Children finding, keyed by the frame it was seen in."""
+    by_frame: dict[int, list[Box]] = {}
+    if not report.frame_times:
+        return by_frame
+    for finding in report.findings:
+        if state.categories[finding.finding_id] is Category.CHILDREN:
+            for box in finding.boxes:
+                by_frame.setdefault(_nearest(report.frame_times, box.t_s), []).append(box)
+    return by_frame
 
 
 def _priority(finding: Finding, state: ReviewState) -> tuple[int, int, int, float]:
@@ -113,18 +140,26 @@ def build_shots(report: Report, state: ReviewState, frames_dir: Path | None,
                 limit: int = MAX_SHOTS) -> ShotSet:
     if frames_dir is None:
         return ShotSet({}, {}, 0, 0)
+    covered = _children_boxes(report, state)
     candidates: list[tuple[Finding, Shot]] = []
     for finding in report.findings:
         shot = pick_shot(finding, report.frame_times)
-        if shot is not None and frame_path(frames_dir, shot.frame_index).is_file():
-            candidates.append((finding, shot))
+        if shot is None or not frame_path(frames_dir, shot.frame_index).is_file():
+            continue
+        if state.categories[finding.finding_id] is Category.CHILDREN and not shot.boxes:
+            continue  # nothing to black out, so nothing is printed
+        candidates.append((finding, shot))
     candidates.sort(key=lambda pair: _priority(pair[0], state))
     images: dict[str, str] = {}
     captions: dict[str, str] = {}
     for finding, shot in candidates[:limit]:
         category = state.categories[finding.finding_id]
-        jpeg = render_shot(frame_path(frames_dir, shot.frame_index), shot.boxes, CATEGORY_RGB[category])
+        redact = tuple(covered.get(shot.frame_index, ()))
+        jpeg = render_shot(frame_path(frames_dir, shot.frame_index), shot.boxes, CATEGORY_RGB[category], redact)
         images[finding.finding_id] = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
         when = f"frame at {_hms(shot.time_s)}" if shot.time_s is not None else "frame near first appearance"
-        captions[finding.finding_id] = f"{when}, detection outlined" if shot.boxes else when
+        notes = ["detection outlined"] if shot.boxes else []
+        if redact:
+            notes.append("possible under-18 faces blacked out")
+        captions[finding.finding_id] = ", ".join([when, *notes])
     return ShotSet(images, captions, len(candidates), max(0, len(candidates) - limit))

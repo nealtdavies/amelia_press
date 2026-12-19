@@ -98,9 +98,15 @@ Code: `release_me/shots.py`.
   first, then unresolved ones, then by start time. When findings are left out the PDF says how many;
   they remain in the interactive report.
 * The extracted frames on disk are never modified; outlines are drawn on a copy.
-* **Children.** Any finding categorised as Children is printed with its frame, so the PDF can show a
-  child's face. The PDF is a confidential clearance record, but the retention and blurring policy for
-  it is not yet settled.
+* **Children are blacked out.** Every detected face of a finding in the Children category (anyone
+  who looks under 18, or whose age could not be worked out) is filled solid black, with 25% padding,
+  in every printed picture, including pictures that belong to other findings (a child in the
+  background of a logo's screenshot is covered too). The black is applied to the full-size frame
+  before it is shrunk, so no face detail survives. A Children finding with no box to cover gets no
+  picture. Captions say "possible under-18 faces blacked out".
+  * Limits: only faces the detector found can be covered, and a person never classed as a child is
+    shown as detected. The reviewer still sees the unredacted faces in the interactive report, which
+    is needed to clear them; the blur list export remains the source for blurring the programme.
 
 ### System requirements for the PDF
 

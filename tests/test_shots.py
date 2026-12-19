@@ -122,3 +122,62 @@ def test_cap_keeps_children_then_high_severity_and_says_how_many_were_left_out(t
     assert list(shots.images) == ["F1", "F2"]  # child first, then the high-severity logo
     assert (shots.eligible, shots.omitted) == (3, 1)
     assert list(build_shots(report, state, frames, limit=10).images) == ["F1", "F2", "F3"]
+
+
+# ---- children are blacked out
+
+def _white_frames(directory: Path, count=4, size=(960, 540)) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    for i in range(count):
+        Image.new("RGB", size, (255, 255, 255)).save(frame_path(directory, i), "JPEG")
+    return directory
+
+
+def _decode(data_uri: str) -> Image.Image:
+    return Image.open(io.BytesIO(base64.b64decode(data_uri.split(",", 1)[1])))
+
+
+def _luma(image: Image.Image, fx: float, fy: float) -> int:
+    return max(image.getpixel((round(fx * (image.width - 1)), round(fy * (image.height - 1)))))
+
+
+CHILD_FLAG = (("CHD-01", Severity.HIGH),)
+
+
+def test_render_fills_redacted_boxes_solid_black_with_padding(tmp_path: Path) -> None:
+    frames = _white_frames(tmp_path / "frames")
+    face = _box(0.0, x=0.4, y=0.4, w=0.2, h=0.2)
+    image = Image.open(io.BytesIO(render_shot(frame_path(frames, 0), (), (231, 133, 138), (face,))))
+    assert _luma(image, 0.5, 0.5) < 15  # centre of the face
+    assert _luma(image, 0.385, 0.5) < 15  # inside the 25% padding (0.4 - 0.05 = 0.35)
+    assert _luma(image, 0.30, 0.5) > 240 and _luma(image, 0.5, 0.30) > 240  # outside it, untouched
+
+
+def test_a_child_findings_own_picture_has_the_face_blacked_out(tmp_path: Path) -> None:
+    child = _finding("F1", boxes=[_box(2.0, x=0.4, y=0.4, w=0.2, h=0.2)], flags=CHILD_FLAG)
+    report = _report([child])
+    state = _state(tmp_path, report)
+    shots = build_shots(report, state, _white_frames(tmp_path / "frames"))
+    assert _luma(_decode(shots.images["F1"]), 0.5, 0.5) < 15
+    assert shots.captions["F1"] == "frame at 00:00:02, detection outlined, possible under-18 faces blacked out"
+
+
+def test_a_child_in_the_background_of_another_finding_is_blacked_out_too(tmp_path: Path) -> None:
+    child = _finding("F1", boxes=[_box(4.0, x=0.7, y=0.1, w=0.2, h=0.2)], flags=CHILD_FLAG)
+    logo = _finding("F2", FindingType.LOGO, boxes=[_box(4.0, x=0.05, y=0.6, w=0.2, h=0.2)])
+    elsewhere = _finding("F3", FindingType.LOGO, boxes=[_box(0.0, x=0.05, y=0.6, w=0.2, h=0.2)])
+    report = _report([child, logo, elsewhere])
+    state = _state(tmp_path, report)
+    shots = build_shots(report, state, _white_frames(tmp_path / "frames"))
+    same_frame, other_frame = _decode(shots.images["F2"]), _decode(shots.images["F3"])
+    assert _luma(same_frame, 0.8, 0.2) < 15 and _luma(other_frame, 0.8, 0.2) > 240
+    assert "blacked out" in shots.captions["F2"] and "blacked out" not in shots.captions["F3"]
+
+
+def test_a_child_with_no_box_to_cover_gets_no_picture(tmp_path: Path) -> None:
+    child = _finding("F1", attrs={"thumbnail_frame": "1"}, flags=CHILD_FLAG)
+    adult = _finding("F2", FindingType.FACT, attrs={"thumbnail_frame": "1"})
+    report = _report([child, adult])
+    state = _state(tmp_path, report)
+    shots = build_shots(report, state, _white_frames(tmp_path / "frames"))
+    assert list(shots.images) == ["F2"] and shots.eligible == 1
