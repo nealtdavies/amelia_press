@@ -18,17 +18,17 @@ def test_45_minute_worst_case_without_fact_checks_is_under_six_dollars() -> None
     assert not summary.trimmed
     by_key = {l.key: l.usd for l in summary.lines}
     assert by_key["vision_logo"] == pytest.approx(0.90)
-    assert by_key["transcribe"] == pytest.approx(0.27)
+    assert by_key["transcribe"] == pytest.approx(1.08)  # 2,700 s at $0.024 a minute
     assert by_key["compute"] == pytest.approx(0.357)  # one worker-hour per 45 min
     assert by_key["vision_text"] == pytest.approx(0.45)  # OCR cap 300 frames
-    assert summary.total_usd == pytest.approx(4.4453, abs=1e-4)
+    assert summary.total_usd == pytest.approx(5.2553, abs=1e-4)
 
 
 def test_over_budget_trims_least_critical_first() -> None:
     plan = plan_calls(duration_s=FORTY_FIVE_MIN, unique_frames=10_000, face_clusters=100,
-                      source_gb=10, budget_usd=3.0, fact_checking=False)
-    summary = plan.cost(3.0)
-    assert summary.total_usd <= 3.0
+                      source_gb=10, budget_usd=4.5, fact_checking=False)
+    summary = plan.cost(4.5)
+    assert summary.total_usd <= 4.5
     assert list(summary.trimmed)[0] == "web_frames"
     assert plan.celebrity_faces == 100  # higher-priority stage untouched
 
@@ -130,4 +130,4 @@ def test_worst_case_scales_linearly_and_fits_the_scaled_budget_untrimmed(minutes
     summary = plan.cost(6.0 * factor)
     assert 6.0 * factor == budget
     assert not summary.trimmed and summary.total_usd < budget
-    assert summary.total_usd == pytest.approx(4.4456 * factor, rel=0.01)
+    assert summary.total_usd == pytest.approx(5.2556 * factor, rel=0.01)

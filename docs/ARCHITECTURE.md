@@ -143,15 +143,16 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0. Scaffold** ✅ | Pipeline, matching, report, API, mocks, tests | End-to-end run verified in a browser |
-| **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | 45-min run $3.76 (incl. OCR); worst case $4.50 |
+| **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | 45-min run $4.57 (incl. OCR and Google speech); worst case $5.26 |
 | **0.6 Compliance rules** ✅ | BBC s15 brand prominence, s9 children rules, series totals, rule citations in reports | Every flag cites a verbatim clause; 53 tests |
 | **0.7 Blur list** ✅ | Face/logo positions, BRD-12 export (CSV/JSON) with timecodes | 65 tests; checked on an end-to-end run |
 | **0.8 Children & Ofcom** ✅ | House policy HSE-01 (under 18 or clearly young), Ofcom s1/s7/s8 rules with parallels, sensitive-place check (8.8) | 72 tests; Ofcom quotes verified verbatim; incidental adults (HSE-02) |
 | **0.9 Fact checking** ✅ (mocked) | HSE-03 triple verification of spoken and on-screen facts against approved sources; Claude + web search costs in the planner | 97 tests. Every claim checked, no cap; verification costed outside the budget guard. Real adapter: Claude Sonnet 5.5 with structured outputs for claim extraction (transcript split into sections so no claim is lost to output length), plus the server-side web search tool limited to approved domains (`allowed_domains`); handle the `refusal` stop reason and enable server-side fallbacks |
 | **0.10 Music adapter** ✅ (untested on real library music) | Vendor-neutral music layer, AudD adapter, evaluation harness, music failures reported in the report | 140 tests. AudD standard endpoint tried on 2 Audio Network files: no match; see [MUSIC.md](MUSIC.md). Soundmouse parked |
 | **0.11 Reviewer workflow** ✅ | Report page rebuilt in the supplied Compliance.io style; retained review copy with detections over the video; six categories each signed with name and initials; DRAFT/FINAL PDF; audit trail | 193 tests. Checked in a real browser (desktop and phone). Reviewer identity is typed, not authenticated, until Phase 1. Review copy is retained with no expiry yet. See [REVIEW.md](REVIEW.md) |
+| **0.12 Google analysers** ✅ (live-checked with a restricted key; not yet run on a whole programme) | Cloud Vision logos, landmarks, web matches and on-screen text; Speech-to-Text transcript; faces of anyone not confirmed adult blacked out before any frame leaves our servers (CHD-08); provider set `google` | Contract tests on replies recorded from the live services; [GOOGLE.md](GOOGLE.md) |
 | **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
-| **2. Real analysers** | Rekognition (faces + celebrities), Google Video Intelligence / Vision, ACRCloud, speech-to-text, OCR of lower-thirds | Each adapter has contract tests and recorded fixtures |
+| **2. Real analysers** (remaining) | Music vendor (open), Vertex AI fact checking, age estimation, public-figure lookup | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |
 | **4. Commercial** | Stripe Checkout + webhooks, metered pricing, invoices, usage dashboard | Paid pilot with one production company |
 | **5. Reviewer workflow** | Human sign-off per finding, audit trail, PDF/Excel export (clearance log / music cue sheet) | Pilot customer signs off a real delivery |

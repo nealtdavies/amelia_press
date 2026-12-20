@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .compliance import (
     sensitive_place_flag,
 )
 from .keyframes import evenly_sample, unique_frames
+from .masking import mask_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
 from .models import (
     AgeBand,
@@ -326,13 +328,34 @@ def run_pipeline(
     # Paid stages, each limited to the planner's allowance.
     providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
     items: list[DetectedItem] = []
-    for vp in providers.visual:
-        items.extend(vp.analyse(evenly_sample(keyframes, allowance[vp.price_key])))
     provider_notices: list[str] = []
+    mask_dir = work_dir / "masked"
+    masked_frames: set[int] = set()
+    try:
+        for vp in providers.visual:
+            sample = evenly_sample(keyframes, allowance[vp.price_key])
+            if getattr(vp, "sends_images", False):
+                # CHD-08: nothing that might show a child's face leaves our servers.
+                masked = mask_frames(sample, people, mask_dir)
+                sample, masked_frames = masked.frames, masked_frames | masked.masked_indices
+            items.extend(vp.analyse(sample))
+            provider_notices.extend(getattr(vp, "notices", []))
+    finally:
+        shutil.rmtree(mask_dir, ignore_errors=True)  # masked copies exist only for the job
+    if masked_frames:
+        provider_notices.append(
+            f"Faces of people not confirmed as adult were blacked out in {len(masked_frames)} frame(s) before "
+            "they were sent to a third party (CHD-08). A face our detector missed would not have been covered.")
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
         provider_notices.extend(getattr(ap, "notices", []))  # e.g. "music was NOT checked"
     transcript = providers.speech.transcribe(audio, info.duration_s)
+    provider_notices.extend(getattr(providers.speech, "notices", []))
+    if not providers.audio:
+        provider_notices.append("Music was NOT identified: no music recognition service is connected.")
+    if providers.facts is None:
+        provider_notices.append("Facts stated in the programme were NOT checked: no fact-checking service "
+                                "is connected (HSE-03).")
     findings = build_findings(people, items, releases, frames, transcript, thresholds)
     findings += _fact_findings(providers, transcript, items, frames, plan)
     matched = {f.release_match.release_id for f in findings if f.release_match}

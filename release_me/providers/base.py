@@ -10,8 +10,9 @@ for cost (docs/COSTS.md):
 * Logos: Google Vision LOGO_DETECTION on de-duplicated keyframes.
 * Artwork / archive provenance: Google Vision WEB_DETECTION (matching pages).
 * Locations: Google Vision LANDMARK_DETECTION + transcript cues.
+* On-screen text: Google Vision TEXT_DETECTION. Speech: Google Speech-to-Text v1.
 * On-screen text: Google Vision TEXT_DETECTION (school names, signs, plates).
-* Speech: AWS Transcribe standard batch.
+* Speech: Google Cloud Speech-to-Text v1 (``google_speech.py``), standard model, no data logging.
 * Music: vendor under evaluation (docs/MUSIC.md). ``music.MusicProvider`` wraps any
   ``MusicRecogniser``; the AudD adapter is built, ACRCloud and BMAT are not.
 

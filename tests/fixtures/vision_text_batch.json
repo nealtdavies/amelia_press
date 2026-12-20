@@ -1,0 +1,299 @@
+{
+ "responses": [
+  {
+   "textAnnotations": [
+    {
+     "locale": "en",
+     "description": "Google",
+     "boundingPoly": {
+      "vertices": [
+       {
+        "x": 29,
+        "y": 39
+       },
+       {
+        "x": 483,
+        "y": 39
+       },
+       {
+        "x": 483,
+        "y": 294
+       },
+       {
+        "x": 29,
+        "y": 294
+       }
+      ]
+     }
+    },
+    {
+     "description": "Google",
+     "boundingPoly": {
+      "vertices": [
+       {
+        "x": 66,
+        "y": 39
+       },
+       {
+        "x": 483,
+        "y": 137
+       },
+       {
+        "x": 446,
+        "y": 294
+       },
+       {
+        "x": 29,
+        "y": 196
+       }
+      ]
+     }
+    }
+   ],
+   "fullTextAnnotation": {
+    "pages": [
+     {
+      "property": {
+       "detectedLanguages": [
+        {
+         "languageCode": "en",
+         "confidence": 1
+        }
+       ]
+      },
+      "width": 640,
+      "height": 427,
+      "blocks": [
+       {
+        "boundingBox": {
+         "vertices": [
+          {
+           "x": 66,
+           "y": 39
+          },
+          {
+           "x": 483,
+           "y": 137
+          },
+          {
+           "x": 446,
+           "y": 294
+          },
+          {
+           "x": 29,
+           "y": 196
+          }
+         ]
+        },
+        "paragraphs": [
+         {
+          "boundingBox": {
+           "vertices": [
+            {
+             "x": 66,
+             "y": 39
+            },
+            {
+             "x": 483,
+             "y": 137
+            },
+            {
+             "x": 446,
+             "y": 294
+            },
+            {
+             "x": 29,
+             "y": 196
+            }
+           ]
+          },
+          "words": [
+           {
+            "property": {
+             "detectedLanguages": [
+              {
+               "languageCode": "en",
+               "confidence": 1
+              }
+             ]
+            },
+            "boundingBox": {
+             "vertices": [
+              {
+               "x": 66,
+               "y": 39
+              },
+              {
+               "x": 483,
+               "y": 137
+              },
+              {
+               "x": 446,
+               "y": 294
+              },
+              {
+               "x": 29,
+               "y": 196
+              }
+             ]
+            },
+            "symbols": [
+             {
+              "boundingBox": {
+               "vertices": [
+                {
+                 "x": 66,
+                 "y": 40
+                },
+                {
+                 "x": 231,
+                 "y": 79
+                },
+                {
+                 "x": 195,
+                 "y": 235
+                },
+                {
+                 "x": 29,
+                 "y": 196
+                }
+               ]
+              },
+              "text": "G"
+             },
+             {
+              "boundingBox": {
+               "vertices": [
+                {
+                 "x": 248,
+                 "y": 82
+                },
+                {
+                 "x": 349,
+                 "y": 106
+                },
+                {
+                 "x": 313,
+                 "y": 262
+                },
+                {
+                 "x": 211,
+                 "y": 238
+                }
+               ]
+              },
+              "text": "o"
+             },
+             {
+              "boundingBox": {
+               "vertices": [
+                {
+                 "x": 328,
+                 "y": 101
+                },
+                {
+                 "x": 423,
+                 "y": 123
+                },
+                {
+                 "x": 387,
+                 "y": 279
+                },
+                {
+                 "x": 291,
+                 "y": 257
+                }
+               ]
+              },
+              "text": "o"
+             },
+             {
+              "boundingBox": {
+               "vertices": [
+                {
+                 "x": 358,
+                 "y": 108
+                },
+                {
+                 "x": 445,
+                 "y": 128
+                },
+                {
+                 "x": 408,
+                 "y": 284
+                },
+                {
+                 "x": 321,
+                 "y": 264
+                }
+               ]
+              },
+              "text": "g"
+             },
+             {
+              "boundingBox": {
+               "vertices": [
+                {
+                 "x": 414,
+                 "y": 121
+                },
+                {
+                 "x": 475,
+                 "y": 135
+                },
+                {
+                 "x": 439,
+                 "y": 291
+                },
+                {
+                 "x": 377,
+                 "y": 277
+                }
+               ]
+              },
+              "text": "l"
+             },
+             {
+              "property": {
+               "detectedBreak": {
+                "type": "LINE_BREAK"
+               }
+              },
+              "boundingBox": {
+               "vertices": [
+                {
+                 "x": 427,
+                 "y": 124
+                },
+                {
+                 "x": 482,
+                 "y": 137
+                },
+                {
+                 "x": 446,
+                 "y": 293
+                },
+                {
+                 "x": 390,
+                 "y": 280
+                }
+               ]
+              },
+              "text": "e"
+             }
+            ]
+           }
+          ]
+         }
+        ],
+        "blockType": "TEXT"
+       }
+      ]
+     }
+    ],
+    "text": "Google"
+   }
+  },
+  {}
+ ]
+}

@@ -1,0 +1,129 @@
+{
+ "responses": [
+  {
+   "webDetection": {
+    "webEntities": [
+     {
+      "entityId": "/m/045c7b",
+      "score": 0.9442,
+      "description": "Google"
+     },
+     {
+      "entityId": "/t/24bjj59_jbj9f",
+      "score": 0.737
+     },
+     {
+      "entityId": "/m/0b34hf",
+      "score": 0.5584,
+      "description": "Google logo"
+     },
+     {
+      "entityId": "/m/0387r",
+      "score": 0.5489,
+      "description": "Google Search"
+     },
+     {
+      "entityId": "/g/11c59p0g8n",
+      "score": 0.5129,
+      "description": "Google"
+     },
+     {
+      "entityId": "/m/02wvbrv",
+      "score": 0.5047,
+      "description": "Search engine"
+     },
+     {
+      "entityId": "/m/03w9g0f",
+      "score": 0.432,
+      "description": "Google Drive"
+     },
+     {
+      "entityId": "/m/019qb_",
+      "score": 0.4097,
+      "description": "Search engine optimization"
+     },
+     {
+      "entityId": "/m/08w9_f",
+      "score": 0.409,
+      "description": "Google Analytics"
+     },
+     {
+      "entityId": "/g/11fll3lfhf",
+      "score": 0.4003,
+      "description": "history of Google"
+     }
+    ],
+    "fullMatchingImages": [
+     {
+      "url": "https://www.elephantdrive.com/wp-content/uploads/2022/07/4249731778_c071fcb365_o-scaled.jpg"
+     },
+     {
+      "url": "https://miro.medium.com/1*z01YaFQ2_SXfGpWjEHneHQ.jpeg"
+     },
+     {
+      "url": "https://cdn.img.sarabic.ae/img/101753/22/1017532252_0:0:0:0_2072x0_60_0_0_a04d5788f871914715a53c4f97979216.jpg"
+     },
+     {
+      "url": "https://cdn1.img.sputniknews.jp/img/398/19/3981956_0:0:0:0_1920x0_80_0_0_688b168b411baac34df168e680ec75d4.jpg"
+     },
+     {
+      "url": "https://cdn.img.sarabic.ae/img/101753/22/1017532252_0:0:0:0_1920x0_80_0_0_2aff5e26fb73634cb7ba0f4621b3545b.jpg"
+     },
+     {
+      "url": "https://undark.org/wp-content/uploads/2020/10/Google-in-shadows_robert-scoble-crop.jpg"
+     },
+     {
+      "url": "https://fotografias-2.larazon.es/v27/clipping/cmsimages01/2026/12/05/FE96F093-DB55-4B8C-8C23-05502D59A6D9/f3dc866d-default.jpg?width=1920&height=1080&optimize=high&format=jpg"
+     },
+     {
+      "url": "https://americanbutler.ru/storage/app/media/useful/brands/google/google-01.webp"
+     },
+     {
+      "url": "https://fotografias-2.larazon.es/v27/clipping/cmsimages01/2026/12/05/FE96F093-DB55-4B8C-8C23-05502D59A6D9/f3dc866d-default.jpg?width=1600&height=900&optimize=low&format=webply"
+     },
+     {
+      "url": "https://external-preview.redd.it/senior-google-engineer-quits-over-companys-ai-weapons-v0-igsVcQoqEa1ebB1GSj7iGr8FvWKy1An0FCbNYpQmDYs.jpeg?auto=webp&s=10e7de9f58536e222cc22f8af962710c81895e3e"
+     }
+    ],
+    "visuallySimilarImages": [
+     {
+      "url": "https://external-preview.redd.it/senior-google-engineer-quits-over-companys-ai-weapons-v0-igsVcQoqEa1ebB1GSj7iGr8FvWKy1An0FCbNYpQmDYs.jpeg?auto=webp&s=10e7de9f58536e222cc22f8af962710c81895e3e"
+     },
+     {
+      "url": "https://cdn.vesti.ru/photobank/prod/small/157/825/26.jpg"
+     },
+     {
+      "url": "https://www.gstatic.com/marketing-cms/assets/images/7c/ab/540cf15745d6903b0490e0a145c0/google.png=n-w1440-h1080-fcrop64=1,00002dccffffd3a0-rw"
+     },
+     {
+      "url": "https://poetsandquants.com/wp-content/uploads/sites/5/2022/11/Google-HQ-460x240.jpg"
+     },
+     {
+      "url": "https://assets.newsweek.com/wp-content/uploads/2026/03/GettyImages-2211981905.jpg?w=1600&quality=80&webp=1"
+     },
+     {
+      "url": "https://media0.faz.net/image/w730/fa6541db2e5d/w5276h2967x0y307/202612/f2375ac5-5ff5-4f06-94bf-e6947cb68333/live-is-life-am-stand-von-ebay.webp"
+     },
+     {
+      "url": "https://pbs.twimg.com/card_img/2132826112057065472/9irkP9O2?format=jpg&name=medium"
+     },
+     {
+      "url": "https://www.greenpeace.org/static/planet4-africa-stateless/2026/11/0198f01b-cop31-antalya-greenpeace-2048x1364.jpg"
+     },
+     {
+      "url": "https://img.haarets.co.il/bs/000001a2-8000-de8a-abe2-9810f6970000/c0/09/c239c5524327b42f7f3a6e195552/828408.jpg?precrop=2400,1396,x0,y0&width=475&height=276&cmsprod"
+     },
+     {
+      "url": "https://ecoonline.s3.amazonaws.com/uploads/2026/04/cropped-doc202510284593443512488709-2.jpg"
+     }
+    ],
+    "bestGuessLabels": [
+     {
+      "label": "google logo on a building",
+      "languageCode": "en"
+     }
+    ]
+   }
+  }
+ ]
+}

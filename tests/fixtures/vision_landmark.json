@@ -1,0 +1,36 @@
+{
+ "responses": [
+  {
+   "landmarkAnnotations": [
+    {
+     "mid": "/m/02j81",
+     "description": "Eiffel Tower",
+     "score": 0.7338449,
+     "boundingPoly": {
+      "vertices": [
+       {},
+       {
+        "x": 640
+       },
+       {
+        "x": 640,
+        "y": 426
+       },
+       {
+        "y": 426
+       }
+      ]
+     },
+     "locations": [
+      {
+       "latLng": {
+        "latitude": 48.858370099999995,
+        "longitude": 2.2944813
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

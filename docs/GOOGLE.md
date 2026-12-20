@@ -1,0 +1,57 @@
+# Release Me — Google analysers
+
+What the `google` provider set does, what it sends to Google, and what it still does not do.
+Select it with `RELEASE_ME_PROVIDER_SET=google`.
+
+## What is real
+
+| Stage | Service | Code |
+|---|---|---|
+| Faces | Our own servers (OpenCV YuNet + SFace). **Never sent to Google.** | `providers/local_faces.py` |
+| Logos | Cloud Vision `LOGO_DETECTION` | `providers/google_vision.py` |
+| Artwork, archive, web matches | Cloud Vision `WEB_DETECTION` (whole frame) | `providers/google_vision.py` |
+| Locations | Cloud Vision `LANDMARK_DETECTION` (name, latitude and longitude) | `providers/google_vision.py` |
+| On-screen text (captions, signs, plates) | Cloud Vision `TEXT_DETECTION` | `providers/google_vision.py` |
+| Speech | Speech-to-Text v1, standard model | `providers/google_speech.py` |
+
+## What is not done yet
+
+Each of these appears in the report as a notice, never silently.
+
+* **Music** is not identified until a vendor is chosen (Soundmouse is parked). Notice: "Music was NOT identified".
+* **Facts** are not checked by this set. Notice: "Facts stated in the programme were NOT checked" (HSE-03).
+* **Age estimation** does not exist yet, so every detected face is treated as possibly a minor and blacked out in what is sent.
+* **Artwork inside a shot** is not found: web matching looks at the whole frame only.
+* **A face the detector misses** is not blacked out. The report says so.
+* **OCR confidence**: Vision reports none, so a fixed 0.85 is recorded.
+* **Hold times** are over-stated: a detection is taken to last until the next analysed frame, capped at 10 s. This errs towards flagging.
+* **Children's voices** in the audio go to Speech-to-Text. CHD-08 covers faces only; whether speech needs a rule is a policy decision.
+
+## Privacy
+
+* Before any frame goes to Google, the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.
+* Speech-to-Text is called **without data logging**, which is the default; the request carries no logging or model-improvement field. Nothing is opted in.
+* The key travels only in the `X-Goog-Api-Key` header, never in a URL, and is hidden from logs, errors and `repr`.
+* Customer programmes need a paid, business Google Cloud account. The free trial is for test or own footage only.
+
+## Setup
+
+1. Create the key in the Google Cloud project and restrict it to the Cloud Vision API and Cloud Speech-to-Text API only (`docs/GCP_SETUP_PROMPT.md`).
+2. Give it to the server as `RELEASE_ME_GOOGLE_API_KEY` through the secret store or the environment's settings. Do not put it in a file, in git or in chat. If it has ever been pasted anywhere, delete it and make a new one.
+3. Set `RELEASE_ME_PROVIDER_SET=google` and `RELEASE_ME_FACE_MODEL_DIR` (the two `.onnx` face models).
+4. Optional: `RELEASE_ME_SPEECH_LANGUAGE` (default `en-GB`).
+
+## Limits found by testing the live services
+
+* Vision accepts at most 16 images per request (17 returns `400 Too many images per request`). The adapter batches at 16.
+* Synchronous Speech accepts one minute of audio (65 s returns `400 Sync input too long`). The adapter splits at 55 s, cutting at the quietest 200 ms in the last 6 s so words are not split, and skips silent chunks, which are therefore not billed.
+* Vision omits bounding-box coordinates equal to 0; the adapter reads a missing coordinate as 0.
+* HTTP 429 and 5xx are retried with back-off, up to four attempts. A stage that still fails is reported as not checked; the rest of the programme carries on.
+
+## Prices
+
+Vision $1.50 per 1,000 images (web $3.50); Speech $0.024 per minute without data logging, billed per second. Sources and dates are in [COSTS.md](COSTS.md) §4.
+
+## Tests
+
+`tests/test_google_api.py`, `test_google_vision.py`, `test_google_speech.py`, `test_masking.py` and `test_google_set.py` run without a key or network. Their reply fixtures in `tests/fixtures/` were recorded from the live services. `test_google_set.py` runs a whole pipeline against a fake Google and checks that no unmasked face is ever sent.

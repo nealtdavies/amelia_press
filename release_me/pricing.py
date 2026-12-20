@@ -6,8 +6,11 @@ are not published and must be replaced by a vendor quote.
 
 Sources:
   AWS price-list files: https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/
-      {AmazonRekognition, transcribe, AmazonEC2, AmazonS3}/current/us-east-1/
+      {AmazonRekognition, AmazonEC2, AmazonS3}/current/us-east-1/
   Google Cloud Vision pricing: https://cloud.google.com/vision/pricing
+  Google Cloud Speech-to-Text pricing: https://cloud.google.com/speech-to-text/pricing
+      (v1 API, Standard models, "without data logging": $0.024 per minute after the first
+      60 free minutes a month; billed per second. Data logging is opt-in and never used.)
   Claude API pricing (tokens, web search): https://platform.claude.com/docs/en/about-claude/pricing
 """
 
@@ -43,8 +46,8 @@ PRICES: dict[str, UnitPrice] = {
                   "cloud.google.com/vision/pricing", "2026-12-19"),
         UnitPrice("vision_text", "Google Vision TEXT_DETECTION (OCR)", 0.0015, "image",
                   "cloud.google.com/vision/pricing", "2026-12-19"),
-        UnitPrice("transcribe", "AWS Transcribe standard batch", 0.0001, "second",
-                  "AWS price list (transcribe)", "2026-11-21"),
+        UnitPrice("transcribe", "Google Cloud Speech-to-Text v1 standard, no data logging",
+                  0.024 / 60, "second", "cloud.google.com/speech-to-text/pricing", "2026-12-20"),
         UnitPrice("acrcloud", "ACRCloud music identification (10 s window)", 0.0058, "request",
                   "dBpoweramp forum, 2020; not published, quote required", "2020", verified=False),
         UnitPrice("compute", "AWS EC2 c7i.2xlarge on-demand Linux", 0.357, "hour",

@@ -25,12 +25,12 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from .masking import mask_rect
 from .models import Box, Finding, Report, Severity
 from .review import Bucket, Category, ReviewState
 
 MAX_SHOTS = 250  # a 3-hour show can have thousands of findings; a PDF of them would be unusable
 SHOT_WIDTH_PX = 480
-REDACT_PAD = 0.25  # detection boxes are tight; cover this much extra on each side
 JPEG_QUALITY = 70
 CATEGORY_RGB: dict[Category, tuple[int, int, int]] = {
     Category.LOGOS: (222, 172, 79), Category.PEOPLE: (90, 149, 217),
@@ -93,10 +93,7 @@ def render_shot(path: Path, boxes: tuple[Box, ...], rgb: tuple[int, int, int],
     draw = ImageDraw.Draw(image)
     width, height = image.size
     for box in redact:
-        pad_x, pad_y = box.w * REDACT_PAD, box.h * REDACT_PAD
-        draw.rectangle((max(0.0, box.x - pad_x) * width, max(0.0, box.y - pad_y) * height,
-                        min(1.0, box.x + box.w + pad_x) * width, min(1.0, box.y + box.h + pad_y) * height),
-                       fill=(0, 0, 0))
+        draw.rectangle(mask_rect(box, width, height), fill=(0, 0, 0))
     thick = max(2, round(width / 220))
     for box in boxes:
         rect = (box.x * width, box.y * height, (box.x + box.w) * width, (box.y + box.h) * height)

@@ -1,0 +1,33 @@
+{
+ "responses": [
+  {
+   "logoAnnotations": [
+    {
+     "mid": "/m/045c7b",
+     "description": "Google",
+     "score": 0.7604959,
+     "boundingPoly": {
+      "vertices": [
+       {
+        "x": 41,
+        "y": 50
+       },
+       {
+        "x": 448,
+        "y": 50
+       },
+       {
+        "x": 448,
+        "y": 293
+       },
+       {
+        "x": 41,
+        "y": 293
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
