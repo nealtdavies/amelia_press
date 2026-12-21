@@ -103,7 +103,7 @@ class StageCaps:
     min_compute_hours: float = 0.05
     source_retention_days: float = 1.0
 
-    def scaled(self, factor: float) -> "StageCaps":
+    def scaled(self, factor: float) -> StageCaps:
         """The per-stage ceilings multiplied for a longer programme. Token estimates and the
         compute rate are per unit of work already, so they are left alone."""
         grow = {name: math.ceil(getattr(self, name) * factor) for name in
@@ -174,7 +174,7 @@ class CallPlan:
             line("compute", self.compute_hours),
             line("storage", self.storage_gb_months),
         ]
-        return CostSummary(budget_usd=budget_usd, total_usd=round(sum(l.usd for l in lines), 4),
+        return CostSummary(budget_usd=budget_usd, total_usd=round(sum(line.usd for line in lines), 4),
                            lines=lines, trimmed=dict(self.trimmed),
                            outside_budget_usd=round(self.fact_claims * self.claim_usd(), 4))
 

@@ -27,6 +27,19 @@ Each of these appears in the report as a notice, never silently.
 * **Hold times** are over-stated: a detection is taken to last until the next analysed frame, capped at 10 s. This errs towards flagging.
 * **Children's voices** in the audio go to Speech-to-Text. CHD-08 covers faces only; whether speech needs a rule is a policy decision.
 
+## How findings are filtered
+
+These rules remove noise Google produces on real programmes. Anything removed is named in a notice
+(never silently dropped), and every threshold below was chosen on one 44-minute programme and still needs
+checking on more.
+
+| Rule | What it does | Why (test episode) | Code |
+|---|---|---|---|
+| Own title graphics | The programme title (as submitted) is looked for in the on-screen text. Logo and artwork matches that overlap a moment where it is on screen are set aside. The text stage also reads the frame where each artwork match starts, at no extra cost (same frame budget). | The title card matched a stock "sunflower" image online and was flagged as third-party artwork needing clearance | `own_graphics.py` |
+| Locations need support | A landmark match is kept if its distinctive words are all heard or read within 20 s of each other. Otherwise it is kept only if Google scored it at least 0.45, and labelled "Google's match alone". Below that it is not reported. | Seven suggestions, six wrong (Iowa, Michigan, Buenos Aires). The one right one, Minchinhampton, is spoken at 28:05. "Henry" alone does not count for the Henry Ford Museum | `corroboration.py` |
+| Flags are not branding | Matches whose name contains "flag" or "Union Jack" are not treated as logos. | Bunting in a street scene was reported as a brand | `providers/google_vision.py` |
+| Failed frames are named | A frame Google rejects is retried once, re-saved cleanly. If it still fails, the notice gives the times. | Two frames failed with "Bad image data" and the notice did not say which | `providers/google_vision.py` |
+
 ## Privacy
 
 * Before any frame goes to Google, the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.

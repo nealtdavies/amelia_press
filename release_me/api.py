@@ -65,7 +65,8 @@ UPLOAD_PAGE = """<!DOCTYPE html>
 <form id="f">
  <label for="title">Programme title</label><input id="title" name="title" required>
  <label for="series">Series (optional, enables series-wide brand totals)</label><input id="series" name="series">
- <label for="transmission_date">Transmission date (optional)</label><input id="transmission_date" name="transmission_date" type="date">
+ <label for="transmission_date">Transmission date (optional)</label>
+ <input id="transmission_date" name="transmission_date" type="date">
  <label for="video">Video file</label><input id="video" name="video" type="file" required>
  <div class="hint">Programmes up to 3 hours. Best results from a master of at least 8 Mbps
  (10 Mbps recommended); lower quality is accepted with a warning.</div>

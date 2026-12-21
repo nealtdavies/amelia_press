@@ -67,7 +67,7 @@ class GoogleApiClient:
         self._sleep = sleep
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> "GoogleApiClient":
+    def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> GoogleApiClient:
         key = (os.environ if env is None else env).get(API_KEY_ENV, "")
         if not key.strip():
             raise GoogleApiError(

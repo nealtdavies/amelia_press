@@ -53,7 +53,8 @@ def test_retries_stop_and_report_the_last_status() -> None:
 
 
 def test_a_client_error_is_not_retried_and_carries_googles_message() -> None:
-    body = json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "Too many images per request"}}).encode()
+    body = json.dumps({"error": {"code": 400, "status": "INVALID_ARGUMENT",
+                                 "message": "Too many images per request"}}).encode()
     transport = Script((400, body))
     with pytest.raises(GoogleApiError, match="Too many images per request"):
         _client(transport).post_json(URL, {})

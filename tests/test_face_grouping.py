@@ -121,3 +121,11 @@ def test_a_weak_face_is_not_attached_to_a_person_seen_clearly_only_a_few_times()
     enough = MIN_CLEAR_TO_ATTACH
     s = _sightings(_axis(0), range(enough)) + [Sighting(90, _axis(0), False)]
     assert _sizes(group_sightings(s, THRESHOLD)) == [enough + 1]
+
+
+def test_too_many_distinct_faces_degrade_gracefully_instead_of_exhausting_memory() -> None:
+    rng = np.random.default_rng(7)
+    s = [Sighting(f, _unit(rng.standard_normal(64)), True) for f in range(40)]  # 40 unrelated faces
+    groups = group_sightings(s, THRESHOLD, max_micro=10)
+    assert sorted(m for g in groups for m in g.members) == list(range(40))  # nobody lost
+    assert all(len(g.members) >= 1 for g in groups)

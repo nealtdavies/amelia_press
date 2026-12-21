@@ -2,7 +2,7 @@
 
 import shutil
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -24,7 +24,7 @@ from release_me.pdf import MAX_TIMECODES, render_pdf, render_pdf_html
 from release_me.review import Category, Decision, Reviewer, ReviewStore
 from release_me.storage import JobStore
 
-WHEN = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+WHEN = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
 ALEX = Reviewer(name="Alex Reviewer", initials="ar")
 
 

@@ -35,7 +35,7 @@ def _normalise(row: dict[str, object], index: int) -> dict[str, object]:
             raise ReleaseParseError(f"Row {index + 1}: age must be a whole number") from exc
     for key in ("signed", "is_minor"):
         if key in clean and isinstance(clean[key], str):
-            clean[key] = clean[key].lower() in _TRUE
+            clean[key] = str(clean[key]).lower() in _TRUE
     if "identification_allowed" in clean:
         clean["identification_allowed"] = (
             str(clean["identification_allowed"]).lower().replace(" ", "_").replace("-", "_")
@@ -62,7 +62,7 @@ def parse_releases(path: Path) -> list[ReleaseRecord]:
         if not isinstance(row, dict):
             raise ReleaseParseError(f"Row {i + 1}: expected an object")
         try:
-            records.append(ReleaseRecord(**_normalise(row, i)))
+            records.append(ReleaseRecord.model_validate(_normalise(row, i)))
         except ValidationError as exc:
             raise ReleaseParseError(f"Row {i + 1}: {exc.errors()[0]['msg']}") from exc
     ids = [r.release_id for r in records]

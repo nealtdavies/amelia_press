@@ -20,6 +20,7 @@ started a new "person". The grouping here gave seven, checked by eye by someone 
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -34,9 +35,17 @@ MIN_CLEAR_SIGHTINGS = 3
 # of two or three faces is too unreliable to decide who a blurred face is. On the test programme the
 # only wrong match came from attaching a weak face to a person with three clear sightings.
 MIN_CLEAR_TO_ATTACH = 5
+# The merge step compares every pair of micro-groups, so it needs memory in proportion to their square.
+# Above this many, the seeding is loosened a little (never below MIN_SEED_THRESHOLD), and if that is
+# not enough the groups are returned unmerged rather than risk running out of memory.
+MAX_MICRO_GROUPS = 4000
+MIN_SEED_THRESHOLD = 0.45
 # Stage one: sightings this similar are the same person without question. Only to keep the merging
 # fast on long programmes; it does not change which people come out.
 SEED_THRESHOLD = 0.6
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -88,11 +97,19 @@ def _seed(vecs: np.ndarray, frames: list[int], seed_threshold: float) -> list[li
     return members
 
 
-def _merge(vecs: np.ndarray, frames: list[int], threshold: float, seed_threshold: float) -> list[list[int]]:
+def _merge(vecs: np.ndarray, frames: list[int], threshold: float, seed_threshold: float,
+           max_micro: int = MAX_MICRO_GROUPS) -> list[list[int]]:
     """Average-link merging of ``vecs`` (indices returned), honouring the same-frame rule."""
     if len(vecs) == 0:
         return []
     micro = _seed(vecs, frames, seed_threshold)
+    while len(micro) > max_micro and seed_threshold > MIN_SEED_THRESHOLD:
+        seed_threshold = max(MIN_SEED_THRESHOLD, seed_threshold - 0.05)
+        micro = _seed(vecs, frames, seed_threshold)
+    if len(micro) > max_micro:
+        log.warning("face grouping: %d distinct face groups is more than can be merged (limit %d); "
+                    "returning them unmerged", len(micro), max_micro)
+        return micro
     n = len(micro)
     sums = np.array([vecs[m].sum(axis=0) for m in micro])
     in_frame: dict[int, list[int]] = defaultdict(list)
@@ -131,6 +148,7 @@ def group_sightings(
     *,
     min_clear: int = MIN_CLEAR_SIGHTINGS,
     seed_threshold: float = SEED_THRESHOLD,
+    max_micro: int = MAX_MICRO_GROUPS,
 ) -> list[Group]:
     """Group ``sightings`` into people; ``threshold`` is the cosine at which two faces are one person."""
     if not sightings:
@@ -141,7 +159,8 @@ def group_sightings(
 
     anchors: list[list[int]] = []
     pool = [i for i, s in enumerate(sightings) if not s.clear]
-    for members in _merge(vecs[clear], [frames[i] for i in clear], threshold, seed_threshold) if clear else []:
+    for members in (_merge(vecs[clear], [frames[i] for i in clear], threshold, seed_threshold, max_micro)
+                    if clear else []):
         original = [clear[j] for j in members]
         if len(original) >= min_clear:
             anchors.append(original)
@@ -168,7 +187,7 @@ def group_sightings(
 
     groups = [Group(tuple(sorted(m)), sum(sightings[i].clear for i in m)) for m in anchors]
     if leftover:
-        for members in _merge(vecs[leftover], [frames[i] for i in leftover], threshold, seed_threshold):
+        for members in _merge(vecs[leftover], [frames[i] for i in leftover], threshold, seed_threshold, max_micro):
             original = [leftover[j] for j in members]
             groups.append(Group(tuple(sorted(original)), sum(sightings[i].clear for i in original)))
     return groups

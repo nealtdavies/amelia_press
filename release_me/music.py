@@ -100,6 +100,13 @@ def _fill(base: MusicMatch, other: MusicMatch) -> MusicMatch:
     return replace(base, **gaps) if gaps else base
 
 
+def _span(m: MusicMatch) -> tuple[float, float]:
+    """Start and end of a timed match; a match with no end ends where it starts."""
+    if m.start_s is None:
+        raise ValueError("a match with no start time cannot be placed")
+    return m.start_s, m.end_s if m.end_s is not None else m.start_s
+
+
 def merge_cues(matches: list[MusicMatch], gap_s: float = CUE_MERGE_GAP_S) -> list[MusicMatch]:
     """Join fragments of one track into cues, ordered by start time.
 
@@ -108,19 +115,18 @@ def merge_cues(matches: list[MusicMatch], gap_s: float = CUE_MERGE_GAP_S) -> lis
     later stays two cues. Matches with no timing cannot be placed, so they are only
     de-duplicated by track.
     """
-    timed = sorted((m for m in matches if m.start_s is not None and m.identified),
-                   key=lambda m: (m.start_s, m.end_s if m.end_s is not None else m.start_s))
+    timed = sorted((m for m in matches if m.start_s is not None and m.identified), key=_span)
     cues: list[MusicMatch] = []
     open_cue: dict[str, int] = {}   # identity -> index in ``cues`` of its latest cue
     for m in timed:
-        end = m.end_s if m.end_s is not None else m.start_s
+        start, end = _span(m)
         idx = open_cue.get(m.identity)
         if idx is not None:
             cur = cues[idx]
-            cur_end = cur.end_s if cur.end_s is not None else cur.start_s
-            if m.start_s - cur_end <= gap_s:
+            cur_start, cur_end = _span(cur)
+            if start - cur_end <= gap_s:
                 cues[idx] = replace(
-                    _fill(cur, m), start_s=min(cur.start_s, m.start_s), end_s=max(cur_end, end),
+                    _fill(cur, m), start_s=min(cur_start, start), end_s=max(cur_end, end),
                     score=max((s for s in (cur.score, m.score) if s is not None), default=None),
                     confidence=max((c for c in (cur.confidence, m.confidence) if c is not None),
                                    default=None))

@@ -127,3 +127,49 @@ def test_the_report_is_honest_about_what_was_not_checked(sample_video: Path, tmp
     assert MOCK_NOTICE not in report.notices  # real services, so no "demo data" banner
     assert "Music was NOT identified: no music recognition service is connected." in report.notices
     assert any(n.startswith("Facts stated in the programme were NOT checked") for n in report.notices)
+
+
+class SceneGoogle(FakeGoogle):
+    """A programme whose title card matches online, with a wrong landmark, a right one and a flag."""
+
+    def __call__(self, url: str, headers: dict, body: bytes, timeout: float):
+        if "speech" in url:
+            return super().__call__(url, headers, body, timeout)
+        payload = json.loads(body)
+        feature = payload["requests"][0]["features"][0]["type"]
+        self.hosts.add(url.split("/")[2])
+        self.vision_images += [base64.b64decode(r["image"]["content"]) for r in payload["requests"]]
+        poly = {"vertices": [{"x": 1, "y": 1}, {"x": 20, "y": 1}, {"x": 20, "y": 20}, {"x": 1, "y": 20}]}
+        reply: dict
+        if feature == "TEXT_DETECTION":
+            reply = json.loads((FIXTURES / "vision_text_batch.json").read_text())["responses"][0]  # the title
+        elif feature == "WEB_DETECTION":
+            reply = {"webDetection": {"pagesWithMatchingImages": [{"url": "https://example.com/promo"}],
+                                      "bestGuessLabels": [{"label": "sunflower"}],
+                                      "webEntities": [{"description": "sunflower", "score": 0.9}]}}
+        elif feature == "LANDMARK_DETECTION":
+            reply = {"landmarkAnnotations": [
+                {"description": "Plaza De Mayo", "score": 0.19, "boundingPoly": poly},
+                {"description": "Brooklyn Bridge", "score": 0.2, "boundingPoly": poly}]}
+        else:
+            reply = {"logoAnnotations": [{"description": "Union Jack", "score": 0.7, "boundingPoly": poly},
+                                         {"description": "Samsung", "score": 0.9, "boundingPoly": poly}]}
+        return 200, json.dumps({"responses": [reply for _ in payload["requests"]]}).encode()
+
+
+def test_title_graphics_flags_and_uncorroborated_places_are_set_aside_and_named(sample_video: Path,
+                                                                                  tmp_path: Path) -> None:
+    google = SceneGoogle()
+    # The title is the word in the text fixture, which stands in for the title card.
+    report = run_pipeline(job_id="g", title="Google", video=sample_video, work_dir=tmp_path, releases=[],
+                          providers=_providers(google), scene_threshold=0.4, allow_public_figures=False,
+                          budget_usd=6.0)
+    labels = {f.label for f in report.findings}
+    assert "sunflower" not in labels  # the title card's online match
+    assert "Plaza De Mayo" not in labels and "Union Jack" not in labels
+    assert "Brooklyn Bridge" in labels  # named in the speech ("how old is the Brooklyn Bridge")
+    notices = " | ".join(report.notices)
+    assert "inside the programme's own title graphics" in notices and "sunflower" in notices
+    assert "Plaza De Mayo (0.19)" in notices and "not treated as branding: Union Jack" in notices
+    bridge = next(f for f in report.findings if f.label == "Brooklyn Bridge")
+    assert bridge.attributes["corroboration"].startswith("speech at 0:00")

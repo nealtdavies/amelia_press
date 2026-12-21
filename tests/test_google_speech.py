@@ -127,7 +127,8 @@ def test_each_chunk_is_a_separate_request_and_offsets_follow_the_chunk(tmp_path:
 
 def test_a_failed_chunk_is_reported_and_the_rest_is_kept(tmp_path: Path) -> None:
     reply = json.loads((FIXTURES / "speech_brooklyn.json").read_text())
-    replies = iter([(200, json.dumps(reply).encode()), (403, b'{"error": {"status": "PERMISSION_DENIED", "message": "API disabled"}}')])
+    denied = b'{"error": {"status": "PERMISSION_DENIED", "message": "API disabled"}}'
+    replies = iter([(200, json.dumps(reply).encode()), (403, denied)])
     provider = GoogleSpeechProvider(GoogleApiClient("k", transport=lambda *a: next(replies)))
     segments = provider.transcribe(_wav(tmp_path / "long.wav", _tone(80)), 80.0)
     assert len(segments) == 1

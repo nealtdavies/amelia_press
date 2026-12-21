@@ -43,7 +43,7 @@ class Settings:
     proxy_height: int
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         return cls(
             data_dir=Path(os.environ.get("RELEASE_ME_DATA_DIR", "./data")).resolve(),
             max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "16384")) * 1024 * 1024,

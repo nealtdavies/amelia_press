@@ -44,6 +44,14 @@ Set `RELEASE_ME_PROVIDER_SET=local` and `RELEASE_ME_FACE_MODEL_DIR` to a folder 
 .venv/bin/python -m pytest -q
 ```
 
+Before a change is committed, all three must pass (settings are in `pyproject.toml`):
+
+```bash
+.venv/bin/python -m pytest -q -W error   # tests, with warnings treated as failures
+.venv/bin/ruff check release_me tests    # style and common mistakes
+.venv/bin/mypy release_me                # types
+```
+
 The tests generate a synthetic clip with FFmpeg and cover media extraction, frame
 de-duplication, release parsing, matching, local face clustering, the cost planner and budget
 guard, the full pipeline, HTML escaping, the HTTP API, the reviewer workflow and the PDF.

@@ -105,7 +105,7 @@ def extract_frames(
         )
     return [
         Frame(index=i, timestamp_s=ts, path=str(p))
-        for i, (p, ts) in enumerate(zip(paths, timestamps))
+        for i, (p, ts) in enumerate(zip(paths, timestamps, strict=True))
     ]
 
 

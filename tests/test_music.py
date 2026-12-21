@@ -35,7 +35,8 @@ def test_different_tracks_stay_separate_and_ordered() -> None:
 
 
 def test_track_identity_prefers_isrc_over_spelling() -> None:
-    cues = merge_cues([m("Song", "Artist", 0, 12, isrc="gb-abc-01"), m("SONG (Remix)", "Artist", 12, 24, isrc="GB-ABC-01")])
+    cues = merge_cues([m("Song", "Artist", 0, 12, isrc="gb-abc-01"),
+                       m("SONG (Remix)", "Artist", 12, 24, isrc="GB-ABC-01")])
     assert len(cues) == 1
 
 

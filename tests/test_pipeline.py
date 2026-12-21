@@ -157,7 +157,7 @@ def test_mock_fact_checks_cover_each_outcome(sample_video, sample_releases, tmp_
 
 def test_cost_counts_claims_checked_not_reserved(sample_video, sample_releases, tmp_path) -> None:
     report = _run(sample_video, sample_releases, tmp_path)
-    searches = next(l for l in report.cost.lines if l.key == "web_search")
+    searches = next(line for line in report.cost.lines if line.key == "web_search")
     assert searches.quantity == 3 * 3  # three mock claims, three searches each
     disputed = next(f for f in report.findings if f.label == "Population: 52,000")
     assert disputed.confidence == 0.0
@@ -178,14 +178,14 @@ def test_every_claim_is_checked_however_many() -> None:
     assert all(f.attributes["verification"] in {"verified", "partially_verified"}
                for f in findings)
     summary = plan.cost(6.0)
-    assert next(l for l in summary.lines if l.key == "web_search").quantity == 360
+    assert next(line for line in summary.lines if line.key == "web_search").quantity == 360
     assert summary.outside_budget_usd > 6.0  # not limited by the budget
 
 
 def test_no_speech_or_on_screen_text_skips_extraction() -> None:
     plan = _fact_plan()
     assert _fact_findings(get_provider_set("mock"), [], [], [], plan) == []
-    lines = {l.key: l for l in plan.cost(6.0).lines}
+    lines = {line.key: line for line in plan.cost(6.0).lines}
     assert lines["claude_input"].usd == lines["web_search"].usd == 0
 
 
@@ -193,7 +193,7 @@ def test_programme_without_facts_pays_for_extraction_only() -> None:
     plan = _fact_plan()
     transcript = [TranscriptSegment(start_s=0, end_s=5, text="Welcome back to the show.")]
     assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan) == []
-    lines = {l.key: l for l in plan.cost(6.0).lines}
+    lines = {line.key: line for line in plan.cost(6.0).lines}
     assert lines["web_search"].quantity == 0 and lines["claude_input"].quantity > 0
 
 

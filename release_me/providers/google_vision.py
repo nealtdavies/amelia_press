@@ -26,6 +26,7 @@ undue prominence), never under-state it; the last frame of a run is a single mom
 from __future__ import annotations
 
 import base64
+import io
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -125,29 +126,60 @@ class _VisionProvider:
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
         self.notices = []
         hits: list[Hit] = []
-        failed = 0
-        first_problem = ""
+        failed: list[tuple[float, str]] = []  # (time in the programme, what Google said)
         for batch in _batches(frames):
-            payload = {"requests": [{"image": {"content": base64.b64encode(data).decode("ascii")},
-                                     "features": [{"type": self.feature}]} for _, _, data, _ in batch]}
             try:
-                replies = self._client.post_json(VISION_URL, payload).get("responses", [])
+                replies = self._call([data for _, _, data, _ in batch])
                 if len(replies) != len(batch):
                     raise GoogleApiError(f"Google answered {len(replies)} of {len(batch)} images")
             except GoogleApiError as exc:
-                failed += len(batch)
-                first_problem = first_problem or str(exc)
+                failed += [(frame.timestamp_s, str(exc)) for _, frame, _, _ in batch]
                 continue
-            for (position, frame, _, size), reply in zip(batch, replies, strict=True):
+            for (position, frame, _data, size), reply in zip(batch, replies, strict=True):
                 if "error" in reply:
-                    failed += 1
-                    first_problem = first_problem or str(reply["error"].get("message", "unspecified error"))[:200]
-                else:
-                    hits.append(Hit(position, frame, size, reply))
+                    # Google sometimes cannot decode a file it should be able to read; once re-saved
+                    # cleanly it often can. One retry, then it is reported as not checked.
+                    problem = str(reply["error"].get("message", "unspecified error"))[:200]
+                    retried = self._retry_reencoded(frame)
+                    if retried is None or "error" in retried:
+                        failed.append((frame.timestamp_s, problem))
+                        continue
+                    reply = retried
+                hits.append(Hit(position, frame, size, reply))
         if failed:
-            self.notices.append(f"{self.stage}: Google could not analyse {failed} of {len(frames)} frames "
-                                f"({first_problem}); those frames were NOT checked.")
+            self.notices.append(f"{self.stage}: Google could not analyse {len(failed)} of {len(frames)} frames "
+                                f"({failed[0][1]}) at {_clock_list([t for t, _ in failed])}; "
+                                "those frames were NOT checked.")
         return self.parse(hits, frames)
+
+    def _call(self, images: list[bytes]) -> list[dict[str, Any]]:
+        payload = {"requests": [{"image": {"content": base64.b64encode(data).decode("ascii")},
+                                 "features": [{"type": self.feature}]} for data in images]}
+        return self._client.post_json(VISION_URL, payload).get("responses", [])
+
+    def _retry_reencoded(self, frame: Frame) -> dict[str, Any] | None:
+        try:
+            with Image.open(frame.path) as image:
+                buffer = io.BytesIO()
+                image.convert("RGB").save(buffer, "JPEG", quality=90)
+            replies = self._call([buffer.getvalue()])
+        except (OSError, GoogleApiError):
+            return None
+        return replies[0] if len(replies) == 1 else None
+
+
+def _clock(t_s: float) -> str:
+    total = int(t_s)
+    hours, rest = divmod(total, 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+
+def _clock_list(times: list[float], limit: int = 6) -> str:
+    shown = ", ".join(_clock(t) for t in sorted(times)[:limit])
+    return shown + (f" and {len(times) - limit} more" if len(times) > limit else "")
+
+
+_FLAG = re.compile(r"\b(flag|union jack)\b", re.I)
 
 
 class GoogleLogoProvider(_VisionProvider):
@@ -158,10 +190,14 @@ class GoogleLogoProvider(_VisionProvider):
 
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         found: dict[str, dict[str, Any]] = {}
+        flags: set[str] = set()
         for hit in hits:
             for ann in hit.reply.get("logoAnnotations", []):
                 label = str(ann.get("description", "")).strip()
                 if not label:
+                    continue
+                if _FLAG.search(label):  # bunting and flags are not corporate branding
+                    flags.add(label)
                     continue
                 entry = found.setdefault(label.casefold(), {"label": label, "positions": [], "boxes": [],
                                                             "score": 0.0, "mid": ann.get("mid", "")})
@@ -170,6 +206,9 @@ class GoogleLogoProvider(_VisionProvider):
                 box = box_from_poly(ann.get("boundingPoly", {}), hit.size, hit.frame.timestamp_s)
                 if box:
                     entry["boxes"].append(box)
+        if flags:
+            self.notices.append(f"{self.stage}: flags were found but are not treated as branding: "
+                                f"{', '.join(sorted(flags))}.")
         items = []
         for e in found.values():
             share = max((b.w * b.h for b in e["boxes"]), default=None)
@@ -208,7 +247,7 @@ class GoogleLandmarkProvider(_VisionProvider):
                     entry["latlng"] = ann["locations"][0].get("latLng")
         items = []
         for e in found.values():
-            attributes = {"mid": e["mid"]} if e["mid"] else {}
+            attributes = {"detector": "landmark", **({"mid": e["mid"]} if e["mid"] else {})}
             if e["latlng"]:
                 attributes.update(lat=f"{e['latlng']['latitude']:.5f}", lng=f"{e['latlng']['longitude']:.5f}")
             items.append(DetectedItem(

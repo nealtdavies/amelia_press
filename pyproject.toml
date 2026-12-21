@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx2>=2.0", "opencv-python-headless>=4.8", "audd>=1.5,<2"]
+dev = ["pytest>=8", "httpx2>=2.0", "opencv-python-headless>=4.8", "audd>=1.5,<2", "ruff>=0.17", "mypy>=2.5"]
 local = ["opencv-python-headless>=4.8"]
 audd = ["audd>=1.5,<2"]
 
@@ -31,3 +31,23 @@ release_me = ["templates/*.html", "templates/*.css", "templates/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]
+# UP042: these enums are (str, Enum) on purpose; changing them to StrEnum changes how they print and format.
+ignore = ["UP042"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Defaults that are immutable (frozen dataclasses) or FastAPI's own idiom are not shared mutable state.
+extend-immutable-calls = ["fastapi.File", "fastapi.Query", "release_me.rules.Thresholds", "release_me.pricing.StageCaps"]
+
+[tool.ruff.lint.per-file-ignores]
+"release_me/icons.py" = ["E501"]  # inline SVG path data
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true

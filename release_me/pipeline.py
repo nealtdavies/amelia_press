@@ -18,6 +18,7 @@ from .compliance import (
     is_possible_minor,
     sensitive_place_flag,
 )
+from .corroboration import corroborate_locations
 from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .keyframes import evenly_sample, unique_frames
 from .masking import mask_frames
@@ -34,11 +35,13 @@ from .models import (
     PersonCandidate,
     ReleaseRecord,
     Report,
+    RuleFlag,
     Severity,
     TimeRange,
     TranscriptSegment,
 )
 from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
+from .own_graphics import own_graphics_windows, remove_own_graphics
 from .pricing import MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
 from .rules import Thresholds
@@ -178,7 +181,7 @@ def build_findings(
         counters[item.finding_type] = counters.get(item.finding_type, 0) + 1
         clearance, extra = _item_clearance(item, releases)
         attributes = dict(item.attributes)
-        flags = []
+        flags: list[RuleFlag] = []
         if item.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
             measures, flags = brand_prominence(item, transcript, thresholds)
             attributes.update(measures)
@@ -270,6 +273,18 @@ def _fact_findings(
     return findings
 
 
+def _artwork_frames(items: list[DetectedItem], keyframes: list[Frame]) -> list[Frame]:
+    """The analysed frame nearest to where each artwork match starts, so its on-screen text is read too
+    (a title card is how a match on the programme's own graphics is recognised)."""
+    chosen: dict[int, Frame] = {}
+    for item in items:
+        if item.finding_type is FindingType.ARTWORK and keyframes:
+            for appearance in item.appearances:
+                frame = min(keyframes, key=lambda f: abs(f.timestamp_s - appearance.start_s))
+                chosen[frame.index] = frame
+    return sorted(chosen.values(), key=lambda f: f.timestamp_s)
+
+
 def _coverage_notices(plan: CallPlan, shots: int, faces: int, info: MediaInfo) -> list[str]:
     """Say so whenever a paid stage looked at fewer items than the programme has, whether the cap
     or the budget caused it. Coverage that is silently partial would read as an all-clear."""
@@ -339,7 +354,12 @@ def run_pipeline(
     masked_frames: set[int] = set()
     try:
         for vp in providers.visual:
-            sample = evenly_sample(keyframes, allowance[vp.price_key])
+            limit = allowance[vp.price_key]
+            sample = evenly_sample(keyframes, limit)
+            if vp.price_key == "vision_text" and limit:
+                extra = _artwork_frames(items, keyframes)[:limit]
+                even = evenly_sample(keyframes, limit - len(extra))  # same number of frames, nothing extra to pay
+                sample = sorted({f.index: f for f in [*even, *extra]}.values(), key=lambda f: f.timestamp_s)
             if getattr(vp, "sends_images", False):
                 # CHD-08: nothing that might show a child's face leaves our servers.
                 masked = mask_frames(sample, people, mask_dir)
@@ -362,6 +382,10 @@ def run_pipeline(
     if providers.facts is None:
         provider_notices.append("Facts stated in the programme were NOT checked: no fact-checking service "
                                 "is connected (HSE-03).")
+    ocr_items = [i for i in items if i.finding_type is FindingType.IDENTIFIER]
+    items, own_notices = remove_own_graphics(items, own_graphics_windows(title, ocr_items), title)
+    items, location_notices = corroborate_locations(items, transcript, ocr_items)
+    provider_notices.extend([*own_notices, *location_notices])
     findings = build_findings(people, items, releases, frames, transcript, thresholds)
     findings += _fact_findings(providers, transcript, items, frames, plan)
     matched = {f.release_match.release_id for f in findings if f.release_match}

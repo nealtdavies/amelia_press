@@ -10,7 +10,8 @@ from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
 
 
 def _person(band, *boxes, track="t") -> PersonCandidate:
-    return PersonCandidate(track_id=track, appearances=[TimeRange(start_s=0, end_s=1)], age_band=band, boxes=list(boxes))
+    return PersonCandidate(track_id=track, appearances=[TimeRange(start_s=0, end_s=1)], age_band=band,
+                           boxes=list(boxes))
 
 
 def _frames(directory: Path, times=(0.0, 2.0, 4.0)) -> list[Frame]:

@@ -17,7 +17,7 @@ def test_extract_frames_catches_cut_and_periodic_floor(sample_video: Path, tmp_p
     ts = [round(f.timestamp_s, 1) for f in frames]
     assert ts[0] == 0.0
     assert 3.0 in ts  # hard cut detected
-    assert all(b - a <= 2.0 + 1e-6 for a, b in zip(ts, ts[1:]))  # periodic floor honoured
+    assert all(b - a <= 2.0 + 1e-6 for a, b in zip(ts, ts[1:], strict=False))  # periodic floor honoured
     assert all(Path(f.path).is_file() for f in frames)
 
 

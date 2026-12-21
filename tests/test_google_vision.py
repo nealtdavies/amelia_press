@@ -107,7 +107,8 @@ def test_web_reply_becomes_an_online_match_with_sources() -> None:
     assert item.confidence == pytest.approx(0.9442)  # the best entity score Google returned
     assert item.attributes == {"web_matches": "10", "likely_origin": "unknown", "material": "online_match"}
     sources = [e for e in item.evidence if e.source_url]
-    assert len(sources) == 5 and sources[0].source_url.startswith("https://") and sources[0].detail.startswith("Matching image on ")
+    assert len(sources) == 5 and sources[0].source_url.startswith("https://")
+    assert sources[0].detail.startswith("Matching image on ")
 
 
 def test_a_match_on_a_stock_library_is_marked_archive() -> None:
@@ -186,18 +187,22 @@ def test_a_rejected_picture_is_reported_not_silently_skipped(tmp_path: Path) -> 
     provider, _ = _provider(GoogleTextProvider, handler)
     assert provider.analyse(_frames(2, directory=tmp_path)) == []
     assert provider.notices == ["On-screen text reading: Google could not analyse 1 of 2 frames "
-                                "(Bad image data.); those frames were NOT checked."]
+                                "(Bad image data.) at 0:00; those frames were NOT checked."]
 
 
 def test_a_failed_request_marks_its_frames_unchecked_and_does_not_stop_the_job(tmp_path: Path) -> None:
-    transport = lambda url, headers, body, timeout: (403, b'{"error": {"status": "PERMISSION_DENIED", "message": "API disabled"}}')
+    def transport(url, headers, body, timeout):
+        return 403, b'{"error": {"status": "PERMISSION_DENIED", "message": "API disabled"}}'
+
     provider = GoogleLandmarkProvider(GoogleApiClient("k", transport=transport))
     assert provider.analyse(_frames(2, directory=tmp_path)) == []
     assert "2 of 2 frames" in provider.notices[0] and "PERMISSION_DENIED: API disabled" in provider.notices[0]
 
 
 def test_notices_do_not_carry_over_between_jobs(tmp_path: Path) -> None:
-    ok = lambda p: {"responses": [{} for _ in p["requests"]]}
+    def ok(p):
+        return {"responses": [{} for _ in p["requests"]]}
+
     provider, transport = _provider(GoogleLogoProvider, ok)
     provider.notices = ["stale"]
     provider.analyse(_frames(1, directory=tmp_path))
@@ -213,4 +218,49 @@ def test_a_reply_with_the_wrong_number_of_answers_is_treated_as_a_failure(tmp_pa
 def test_the_providers_declare_they_send_pictures_and_their_price_keys() -> None:
     keys = {c.price_key for c in (GoogleLogoProvider, GoogleLandmarkProvider, GoogleWebProvider, GoogleTextProvider)}
     assert keys == {"vision_logo", "vision_landmark", "vision_web", "vision_text"}
-    assert all(c.sends_images for c in (GoogleLogoProvider, GoogleLandmarkProvider, GoogleWebProvider, GoogleTextProvider))
+    providers = (GoogleLogoProvider, GoogleLandmarkProvider, GoogleWebProvider, GoogleTextProvider)
+    assert all(c.sends_images for c in providers)
+
+
+def test_a_picture_google_rejects_is_retried_once_re_saved_and_then_counts_as_checked(tmp_path: Path) -> None:
+    calls: list[int] = []
+
+    def handler(payload):
+        calls.append(len(payload["requests"]))
+        if len(calls) == 1:
+            return {"responses": [{"error": {"code": 3, "message": "Bad image data."}}, {}]}
+        return {"responses": [{"textAnnotations": []}]}  # the re-saved copy is accepted
+
+    provider, _ = _provider(GoogleTextProvider, handler)
+    provider.analyse(_frames(2, directory=tmp_path))
+    assert calls == [2, 1] and provider.notices == []  # one batch, then one single-image retry
+
+
+def test_failed_frames_are_named_by_their_time_in_the_programme(tmp_path: Path) -> None:
+    def handler(payload):
+        return {"responses": [{"error": {"code": 3, "message": "Bad image data."}} for _ in payload["requests"]]}
+
+    provider, _ = _provider(GoogleLogoProvider, handler)
+    provider.analyse(_frames(9, step=400.0, directory=tmp_path))  # 0:00, 6:40, 13:20 ... 53:20
+    assert provider.notices == ["Logo detection: Google could not analyse 9 of 9 frames (Bad image data.) "
+                                "at 0:00, 6:40, 13:20, 20:00, 26:40, 33:20 and 3 more; "
+                                "those frames were NOT checked."]
+
+
+def test_flags_are_not_treated_as_branding_and_are_named_in_a_notice(tmp_path: Path) -> None:
+    def handler(payload):
+        return {"responses": [{"logoAnnotations": [
+            {"description": "Union Jack", "score": 0.73, "boundingPoly": {"vertices": []}},
+            {"description": "Samsung", "score": 0.93, "boundingPoly": {"vertices": []}}]}]}
+
+    provider, _ = _provider(GoogleLogoProvider, handler)
+    items = provider.analyse(_frames(1, directory=tmp_path))
+    assert [i.label for i in items] == ["Samsung"]
+    assert provider.notices == ["Logo detection: flags were found but are not treated as branding: Union Jack."]
+
+
+def test_landmark_items_say_which_detector_found_them(tmp_path: Path) -> None:
+    provider, _ = _provider(GoogleLandmarkProvider, lambda p: {"responses": [{"landmarkAnnotations": [
+        {"description": "Tower Bridge", "score": 0.9, "boundingPoly": {"vertices": []}}]}]})
+    [item] = provider.analyse(_frames(1, directory=tmp_path))
+    assert item.attributes["detector"] == "landmark"

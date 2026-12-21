@@ -67,7 +67,7 @@ class Expectation(BaseModel):
     start_s: float | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
-    def _matchable_needs_a_track(self) -> "Expectation":
+    def _matchable_needs_a_track(self) -> Expectation:
         if self.matchable and not (self.title or self.artist):
             raise ValueError("a matchable clip needs an expected title or artist")
         return self
@@ -85,7 +85,7 @@ class Manifest(BaseModel):
     clips: list[Clip] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def _unique_ids(self) -> "Manifest":
+    def _unique_ids(self) -> Manifest:
         ids = [c.id for c in self.clips]
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         if dupes:
@@ -93,7 +93,7 @@ class Manifest(BaseModel):
         return self
 
     @classmethod
-    def load(cls, path: Path) -> "Manifest":
+    def load(cls, path: Path) -> Manifest:
         manifest = cls.model_validate_json(path.read_text(encoding="utf-8"))
         for clip in manifest.clips:
             if not clip.path.is_absolute():

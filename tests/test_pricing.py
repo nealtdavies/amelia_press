@@ -16,7 +16,7 @@ def test_45_minute_worst_case_without_fact_checks_is_under_six_dollars() -> None
     summary = plan.cost(6.0)
     assert summary.total_usd < 6.0
     assert not summary.trimmed
-    by_key = {l.key: l.usd for l in summary.lines}
+    by_key = {line.key: line.usd for line in summary.lines}
     assert by_key["vision_logo"] == pytest.approx(0.90)
     assert by_key["transcribe"] == pytest.approx(1.08)  # 2,700 s at $0.024 a minute
     assert by_key["compute"] == pytest.approx(0.357)  # one worker-hour per 45 min
@@ -53,7 +53,7 @@ def test_fact_check_cost_uses_verified_claude_prices() -> None:
                       source_gb=0, budget_usd=100)
     plan.fact_claims = 20
     summary = plan.cost(100)
-    by_key = {l.key: l for l in summary.lines}
+    by_key = {line.key: line for line in summary.lines}
     # 20 claims x 3 searches at $10 per 1,000 searches.
     assert by_key["web_search"].quantity == 60 and by_key["web_search"].usd == pytest.approx(0.60)
     # Extraction 3,000 + 45 min x 200 tokens; 20 claims x 20,000 tokens; $2 / MTok.
@@ -72,7 +72,7 @@ def test_planning_includes_extraction_but_no_checks() -> None:
     summary = plan.cost(6.0)
     assert plan.fact_claims == 0 and summary.outside_budget_usd == 0
     assert summary.total_usd <= 6.0 and not summary.trimmed
-    assert next(l for l in summary.lines if l.key == "claude_input").quantity == 12_000
+    assert next(line for line in summary.lines if line.key == "claude_input").quantity == 12_000
 
 
 def test_fact_checks_are_never_trimmed_even_over_budget() -> None:
@@ -84,14 +84,14 @@ def test_fact_checks_are_never_trimmed_even_over_budget() -> None:
     assert summary.outside_budget_usd == pytest.approx(8.5)
     # Everything except fact verification stays within the budget.
     assert summary.total_usd - summary.outside_budget_usd <= 6.0
-    assert next(l for l in summary.lines if l.key == "web_search").quantity == 300
+    assert next(line for line in summary.lines if line.key == "web_search").quantity == 300
 
 
 def test_skip_extraction_costs_nothing() -> None:
     plan = plan_calls(duration_s=FORTY_FIVE_MIN, unique_frames=0, face_clusters=0,
                       source_gb=0, budget_usd=6.0)
     plan.skip_extraction()
-    by_key = {l.key: l for l in plan.cost(6.0).lines}
+    by_key = {line.key: line for line in plan.cost(6.0).lines}
     assert by_key["claude_input"].usd == by_key["claude_output"].usd == 0
 
 

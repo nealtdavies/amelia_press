@@ -16,6 +16,7 @@ the published cosine same-person threshold of 0.363.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -24,6 +25,8 @@ import numpy as np
 
 from ..face_grouping import MIN_CLEAR_WIDTH, Sighting, group_sightings
 from ..models import Box, Frame, PersonCandidate, ReleaseRecord, TimeRange
+
+log = logging.getLogger(__name__)
 
 SFACE_COSINE_THRESHOLD = 0.363  # opencv_zoo face_recognition_sface/sface.py
 YUNET_MODEL = "face_detection_yunet_2023mar.onnx"
@@ -161,7 +164,11 @@ class LocalFaceProvider:
             for face in self._backend.detect(img):
                 score = float(face[-1])
                 clear = score >= MIN_FACE_SCORE and float(face[2]) / img.shape[1] >= MIN_CLEAR_WIDTH
-                sightings.append(Sighting(frame.index, _unit(self._backend.embed(img, face)), clear))
+                vec = _unit(self._backend.embed(img, face))
+                if not np.all(np.isfinite(vec)) or not vec.any():
+                    log.warning("frame %d: a face gave an unusable fingerprint and was skipped", frame.index)
+                    continue
+                sightings.append(Sighting(frame.index, vec, clear))
                 seen.append(_Seen(frame.index, frame.timestamp_s, _box(face, img, frame.timestamp_s), score, face))
 
         refs = self._reference_embeddings(references)

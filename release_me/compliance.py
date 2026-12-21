@@ -184,7 +184,7 @@ def minor_reason(person: PersonCandidate, release: ReleaseRecord | None) -> str 
                                 (release.age is not None and release.age < CHILD_AGE_LIMIT)):
         return "release states under 18"
     if appears_clearly_young(person):
-        if _release_states_adult(release):
+        if release is not None and _release_states_adult(release):
             return (f"appears clearly young although the release states age {release.age}: "
                     "verify age before relying on it")
         return "appears clearly young"
@@ -238,8 +238,8 @@ def assess_minor(
     # only under-16s, so 16-17s without it are uncleared too.
     consent = release is not None and release.signed and bool(release.consent_by)
     if not consent:
-        stated = release is not None and release.age is not None and release.age < CHILD_AGE_LIMIT
-        who = f"an under-18 (age {release.age})" if stated else "a possible under-18"
+        age = release.age if release is not None else None
+        who = f"an under-18 (age {age})" if age is not None and age < CHILD_AGE_LIMIT else "a possible under-18"
         flags.append(flag("CHD-03", Severity.HIGH,
                           f"No signed parental consent on file for {who} (house policy HSE-01)."))
         clearance = ClearanceStatus.UNCLEARED

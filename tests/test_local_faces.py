@@ -132,3 +132,21 @@ def test_two_people_in_one_frame_are_never_merged() -> None:
         SCENES.clear()
         SCENES.update(original)
     assert len(people) == 2 and all(p.sightings == 3 for p in people)
+
+
+class BrokenFingerprintBackend(FakeBackend):
+    def embed(self, image, face):
+        return np.array([np.nan, 0.0, 0.0])
+
+
+def test_a_face_with_an_unusable_fingerprint_is_skipped_not_fatal() -> None:
+    assert LocalFaceProvider(BrokenFingerprintBackend()).analyse(_frames("a", "b"), []) == []
+
+
+class ZeroFingerprintBackend(FakeBackend):
+    def embed(self, image, face):
+        return np.zeros(3)
+
+
+def test_an_all_zero_fingerprint_is_also_skipped() -> None:
+    assert LocalFaceProvider(ZeroFingerprintBackend()).analyse(_frames("a"), []) == []

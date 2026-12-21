@@ -53,7 +53,7 @@ class AuddRecogniser:
         self._limit = limit
 
     @classmethod
-    def from_env(cls, limit: int | None = None) -> "AuddRecogniser":
+    def from_env(cls, limit: int | None = None) -> AuddRecogniser:
         if not os.environ.get(TOKEN_ENV):
             raise ValueError(f"Music vendor 'audd' requires {TOKEN_ENV} (a paid AudD account: "
                              "programmes are confidential and must not go through a free tier)")
