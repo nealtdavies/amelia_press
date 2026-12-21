@@ -16,12 +16,13 @@ the published cosine same-person threshold of 0.363.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
+from ..face_grouping import MIN_CLEAR_WIDTH, Sighting, group_sightings
 from ..models import Box, Frame, PersonCandidate, ReleaseRecord, TimeRange
 
 SFACE_COSINE_THRESHOLD = 0.363  # opencv_zoo face_recognition_sface/sface.py
@@ -105,12 +106,14 @@ def cosine_to_score(cos: float, threshold: float = SFACE_COSINE_THRESHOLD) -> fl
 
 
 @dataclass
-class _Cluster:
-    centroid: np.ndarray
-    count: int = 0
-    timestamps: list[float] = field(default_factory=list)
-    boxes: list[Box] = field(default_factory=list)
-    best: tuple[float, int, np.ndarray] | None = None  # (score, frame index, face row)
+class _Seen:
+    """One detected face, with where and when it was seen."""
+
+    frame_index: int
+    t_s: float
+    box: Box
+    score: float
+    face: np.ndarray  # the detector's row, kept so the best face can be cropped later
 
 
 def _ranges(ts: list[float]) -> list[TimeRange]:
@@ -149,42 +152,40 @@ class LocalFaceProvider:
 
     def analyse(self, frames: list[Frame], references: list[ReleaseRecord]) -> list[PersonCandidate]:
         self._frames = {f.index: f for f in frames}
-        clusters: list[_Cluster] = []
+        seen: list[_Seen] = []
+        sightings: list[Sighting] = []
         for frame in frames:
             img = self._backend.load(frame.path)
             if img is None:
                 continue
             for face in self._backend.detect(img):
-                vec = _unit(self._backend.embed(img, face))
-                sims = [float(np.dot(vec, c.centroid)) for c in clusters]
-                if sims and max(sims) >= SFACE_COSINE_THRESHOLD:
-                    c = clusters[int(np.argmax(sims))]
-                    c.centroid = _unit(c.centroid * c.count + vec)
-                else:
-                    c = _Cluster(centroid=vec)
-                    clusters.append(c)
-                c.count += 1
-                c.timestamps.append(frame.timestamp_s)
-                c.boxes.append(_box(face, img, frame.timestamp_s))
                 score = float(face[-1])
-                if c.best is None or score > c.best[0]:
-                    c.best = (score, frame.index, face)
+                clear = score >= MIN_FACE_SCORE and float(face[2]) / img.shape[1] >= MIN_CLEAR_WIDTH
+                sightings.append(Sighting(frame.index, _unit(self._backend.embed(img, face)), clear))
+                seen.append(_Seen(frame.index, frame.timestamp_s, _box(face, img, frame.timestamp_s), score, face))
 
         refs = self._reference_embeddings(references)
+        groups = group_sightings(sightings, SFACE_COSINE_THRESHOLD)
         people: list[PersonCandidate] = []
         self._best = {}
-        for i, c in enumerate(sorted(clusters, key=lambda c: min(c.timestamps)), start=1):
+        for i, group in enumerate(sorted(groups, key=lambda g: min(seen[m].t_s for m in g.members)), start=1):
             track = f"track-{i}"
-            assert c.best is not None
-            self._best[track] = (c.best[1], c.best[2])
+            members = sorted(group.members, key=lambda m: seen[m].t_s)
+            best = max(members, key=lambda m: (sightings[m].clear, seen[m].score))
+            self._best[track] = (seen[best].frame_index, seen[best].face)
+            trusted = [m for m in members if sightings[m].clear] or members
+            centroid = _unit(np.sum([sightings[m].vec for m in trusted], axis=0))
+            boxes = [seen[m].box for m in members]
             people.append(PersonCandidate(
                 track_id=track,
-                appearances=_ranges(c.timestamps),
-                thumbnail_frame=c.best[1],
-                boxes=c.boxes,
-                max_frame_share=round(max(b.w * b.h for b in c.boxes), 4),
+                appearances=_ranges([seen[m].t_s for m in members]),
+                thumbnail_frame=seen[best].frame_index,
+                boxes=boxes,
+                max_frame_share=round(max(b.w * b.h for b in boxes), 4),
+                sightings=len(members),
+                clear_sightings=group.clear_members,
                 reference_similarity={
-                    rid: round(cosine_to_score(float(np.dot(c.centroid, emb))), 4)
+                    rid: round(cosine_to_score(float(np.dot(centroid, emb))), 4)
                     for rid, emb in refs.items()
                 },
             ))

@@ -101,3 +101,34 @@ def test_boxes_are_normalised_frame_fractions() -> None:
     # Fake row is x=10, y=10, w=20, h=20 on a 200x100 frame.
     assert (box.t_s, box.x, box.y, box.w, box.h) == (0.0, 0.05, 0.1, 0.1, 0.2)
     assert people[0].max_frame_share == pytest.approx(0.02)
+
+
+class NarrowFaceBackend(FakeBackend):
+    """Same faces, but only 2 px wide on a 200 px frame (1%): far too small to trust for identity."""
+
+    def detect(self, image):
+        rows = super().detect(image)
+        rows[:, 2] = 2
+        return rows
+
+
+def test_a_clear_person_is_reliable_and_tiny_faces_are_not() -> None:
+    clear = LocalFaceProvider(FakeBackend()).analyse(_frames("a", "a", "a", "b"), [])
+    alice, bob = clear
+    assert (alice.sightings, alice.clear_sightings) == (3, 3)
+    assert (bob.sightings, bob.clear_sightings) == (1, 1)  # seen once: counted, but not enough to rely on
+    tiny = LocalFaceProvider(NarrowFaceBackend()).analyse(_frames("a", "a", "a", "b"), [])
+    assert [(p.sightings, p.clear_sightings) for p in tiny] == [(3, 0), (1, 0)]
+    assert len(tiny) == 2  # still reported as people, so nobody on screen is dropped
+
+
+def test_two_people_in_one_frame_are_never_merged() -> None:
+    near_twins = {**SCENES, "twins": [ALICE, np.array([0.99, 0.01, 0.0])]}  # cosine ~1.0
+    original = dict(SCENES)
+    SCENES.update(near_twins)
+    try:
+        people = LocalFaceProvider(FakeBackend()).analyse(_frames("twins", "twins", "twins"), [])
+    finally:
+        SCENES.clear()
+        SCENES.update(original)
+    assert len(people) == 2 and all(p.sightings == 3 for p in people)

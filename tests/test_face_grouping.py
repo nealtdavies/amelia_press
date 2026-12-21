@@ -1,0 +1,123 @@
+"""Grouping face sightings into people (synthetic embeddings: no real person's face data in the repo)."""
+
+import numpy as np
+
+from release_me.face_grouping import MIN_CLEAR_SIGHTINGS, MIN_CLEAR_TO_ATTACH, Sighting, group_sightings
+
+THRESHOLD = 0.363  # the published SFace same-person cosine
+DIM = 16
+
+
+def _axis(i: int) -> np.ndarray:
+    v = np.zeros(DIM)
+    v[i] = 1.0
+    return v
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    return v / np.linalg.norm(v)
+
+
+def _near(base: np.ndarray, rng: np.random.Generator, noise: float = 0.15) -> np.ndarray:
+    return _unit(base + noise * rng.standard_normal(DIM))
+
+
+def _sightings(base: np.ndarray, frames: range, clear: bool = True, seed: int = 0) -> list[Sighting]:
+    rng = np.random.default_rng(seed)
+    return [Sighting(f, _near(base, rng), clear) for f in frames]
+
+
+def _sizes(groups) -> list[int]:
+    return sorted((len(g.members) for g in groups), reverse=True)
+
+
+def test_nothing_in_nothing_out() -> None:
+    assert group_sightings([], THRESHOLD) == []
+
+
+def test_one_person_seen_in_many_frames_is_one_group() -> None:
+    groups = group_sightings(_sightings(_axis(0), range(40)), THRESHOLD)
+    assert len(groups) == 1 and groups[0].clear_members == 40
+
+
+def test_different_people_stay_apart() -> None:
+    s = _sightings(_axis(0), range(0, 20), seed=1) + _sightings(_axis(1), range(20, 40), seed=2)
+    assert _sizes(group_sightings(s, THRESHOLD)) == [20, 20]
+
+
+def test_two_faces_in_one_frame_are_never_the_same_person_even_if_they_look_alike() -> None:
+    rng = np.random.default_rng(3)
+    twin_a, twin_b = _unit(_axis(0) + 0.05 * _axis(1)), _unit(_axis(0) - 0.05 * _axis(1))  # cosine ~0.995
+    s = [x for f in range(6) for x in (Sighting(f, _near(twin_a, rng, 0.01), True),
+                                       Sighting(f, _near(twin_b, rng, 0.01), True))]
+    assert _sizes(group_sightings(s, THRESHOLD)) == [6, 6]
+
+
+def test_a_side_on_face_still_joins_its_person_but_only_where_that_person_is_absent() -> None:
+    frontal = _sightings(_axis(0), range(0, 10))
+    profile_vec = _unit(0.5 * _axis(0) + 0.87 * _axis(5))  # cosine 0.5 to the frontal views
+    profile_elsewhere = Sighting(50, profile_vec, False)
+    profile_same_frame = Sighting(3, profile_vec, False)  # frame 3 already shows this person
+    groups = group_sightings(frontal + [profile_elsewhere, profile_same_frame], THRESHOLD)
+    sizes = _sizes(groups)
+    assert sizes == [11, 1]  # joined once; the one in an already-occupied frame is someone else
+    assert sorted(g.clear_members for g in groups) == [0, 10]
+
+
+def test_a_weak_face_that_matches_nobody_is_kept_as_its_own_brief_appearance() -> None:
+    s = _sightings(_axis(0), range(10)) + [Sighting(99, _axis(7), False)]
+    groups = group_sightings(s, THRESHOLD)
+    assert _sizes(groups) == [10, 1]
+    brief = next(g for g in groups if len(g.members) == 1)
+    assert brief.clear_members == 0 < MIN_CLEAR_SIGHTINGS
+
+
+def test_blurry_faces_alone_never_make_a_reliable_person() -> None:
+    groups = group_sightings(_sightings(_axis(2), range(30), clear=False), THRESHOLD)
+    assert len(groups) == 1 and groups[0].clear_members == 0
+
+
+def test_too_few_clear_sightings_means_a_brief_appearance_not_a_person() -> None:
+    s = _sightings(_axis(0), range(10)) + _sightings(_axis(3), range(20, 22), seed=4)
+    groups = group_sightings(s, THRESHOLD)
+    assert _sizes(groups) == [10, 2]
+    assert sorted(g.clear_members for g in groups) == [2, 10]  # 2 < MIN_CLEAR_SIGHTINGS
+
+
+def test_a_loose_match_below_the_threshold_does_not_attach() -> None:
+    s = _sightings(_axis(0), range(10))
+    s.append(Sighting(77, _unit(0.3 * _axis(0) + 0.95 * _axis(8)), False))  # cosine 0.3 < 0.363
+    assert _sizes(group_sightings(s, THRESHOLD)) == [10, 1]
+
+
+def test_every_sighting_ends_up_in_exactly_one_group() -> None:
+    rng = np.random.default_rng(5)
+    s = []
+    for f in range(60):
+        for who in rng.choice(6, size=rng.integers(1, 4), replace=False):
+            s.append(Sighting(f, _near(_axis(int(who)), rng, 0.3), bool(rng.random() > 0.3)))
+    groups = group_sightings(s, THRESHOLD)
+    members = sorted(m for g in groups for m in g.members)
+    assert members == list(range(len(s)))
+    for g in groups:
+        frames = [s[m].frame for m in g.members]
+        assert len(frames) == len(set(frames)), "one person twice in a frame"
+
+
+def test_a_long_programme_is_grouped_quickly_and_correctly() -> None:
+    rng = np.random.default_rng(6)
+    ids = [who for _ in range(900) for who in range(4)]
+    s = [Sighting(f, _near(_axis(who), rng, 0.15), True) for f in range(900) for who in range(4)]  # 3,600 faces
+    groups = group_sightings(s, THRESHOLD)
+    assert _sizes(groups) == [900] * 4
+    assert all(len({ids[m] for m in g.members}) == 1 for g in groups)  # and nobody is mixed up
+
+
+def test_a_weak_face_is_not_attached_to_a_person_seen_clearly_only_a_few_times() -> None:
+    few = MIN_CLEAR_TO_ATTACH - 1  # a perfectly good match, but the person's average is too thin to trust
+    s = _sightings(_axis(0), range(few)) + [Sighting(90, _axis(0), False)]
+    groups = group_sightings(s, THRESHOLD)
+    assert _sizes(groups) == [few, 1]
+    enough = MIN_CLEAR_TO_ATTACH
+    s = _sightings(_axis(0), range(enough)) + [Sighting(90, _axis(0), False)]
+    assert _sizes(group_sightings(s, THRESHOLD)) == [enough + 1]

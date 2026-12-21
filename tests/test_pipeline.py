@@ -236,3 +236,20 @@ def test_a_three_hour_programme_gets_four_times_the_budget(
     monkeypatch.setattr(media, "probe", lambda path: real_probe(path).model_copy(update={"duration_s": 10_800.0}))
     report = _run(sample_video, sample_releases, tmp_path)
     assert report.cost.budget_usd == 24.0
+
+
+def test_people_are_labelled_by_how_reliably_they_were_seen() -> None:
+    from release_me.models import Frame, PersonCandidate, TimeRange
+    from release_me.pipeline import build_findings
+
+    def person(track: str, sightings: int, clear: int) -> PersonCandidate:
+        return PersonCandidate(track_id=track, appearances=[TimeRange(start_s=0, end_s=1)],
+                               sightings=sightings, clear_sightings=clear)
+
+    frames = [Frame(index=0, timestamp_s=0.0, path="f.jpg")]
+    findings = build_findings([person("a", 300, 280), person("b", 2, 0), PersonCandidate(
+        track_id="c", appearances=[TimeRange(start_s=0, end_s=1)])], [], [], frames)
+    a, b, c = (f.attributes for f in findings)
+    assert (a["face_sightings"], a["identity_reliability"]) == ("300 (280 clear)", "solid")
+    assert b["face_sightings"] == "2 (0 clear)" and b["identity_reliability"].startswith("brief appearance")
+    assert "identity_reliability" not in c  # a provider that does not count sightings says nothing

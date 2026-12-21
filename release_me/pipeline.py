@@ -18,6 +18,7 @@ from .compliance import (
     is_possible_minor,
     sensitive_place_flag,
 )
+from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .keyframes import evenly_sample, unique_frames
 from .masking import mask_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
@@ -80,6 +81,11 @@ def _person_finding(
         attributes["estimated_age"] = f"{person.estimated_age_low}-{person.estimated_age_high}"
     if person.max_frame_share is not None:
         attributes["max_frame_share"] = f"{person.max_frame_share:.0%}"
+    if person.sightings:
+        solid = person.clear_sightings >= MIN_CLEAR_SIGHTINGS
+        attributes["face_sightings"] = f"{person.sightings} ({person.clear_sightings} clear)"
+        attributes["identity_reliability"] = ("solid" if solid
+                                              else "brief appearance: check this is one person")
     minor = is_possible_minor(person, release)
     incidental_flag = None
 

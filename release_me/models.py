@@ -168,6 +168,10 @@ class PersonCandidate(BaseModel):
     age_band: AgeBand = AgeBand.UNKNOWN
     max_frame_share: float | None = Field(default=None, ge=0, le=1)
     boxes: list[Box] = Field(default_factory=list)
+    # How many times this person's face was seen, and how many of those were large and sharp enough
+    # to trust for identity (see face_grouping.py). Few clear sightings means a brief appearance.
+    sightings: int = Field(default=0, ge=0)
+    clear_sightings: int = Field(default=0, ge=0)
 
 
 class TranscriptSegment(BaseModel):
