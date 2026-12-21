@@ -45,6 +45,15 @@ a compressed broadcast.
 * The 4% width, the 3 and 5 sighting counts and the 0.363 threshold come from one programme and the models'
   documentation. They need checking on more programmes, ideally with release headshots.
 * Without release headshots nobody is *identified*; people are only grouped.
+* **Some known people stay among the brief appearances.** On the test episode, 4 of the 9 brief appearances
+  were confirmed (by someone who knows the show) to be people already found: the presenter, the female
+  contributor and the male contributor twice. They were 27 to 65 px wide, and matched the right person at
+  cosine 0.28 to 0.36, just under the 0.363 line. The other brief appearances scored 0.21 to 0.31, so no
+  single threshold separates them without risking wrong merges. Position does not help either: with frames
+  about 2 s apart, people have moved too far to link a blurred face to a neighbour. A wrong merge can hide
+  an unreleased person, an unplaced face only costs the reviewer a look, so the rule stays strict. Better
+  fixes to try: a higher-quality master (these faces were 27 to 65 px on a 0.7 Mbps 720p copy), denser
+  sampling around faces so they can be tracked, and a reviewer merge control.
 * Age is not estimated yet, so every person is treated as not confirmed adult.
 * Speed: 53 s to find and group 1,562 frames on four CPU cores; the grouping itself takes under a second.
 * Run on a few hundred real faces, brief appearances are the place to look for a split person or a
