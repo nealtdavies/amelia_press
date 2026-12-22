@@ -70,6 +70,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/compliance.py` | Brand prominence measures, spoken mentions, child/minor assessment |
 | `release_me/camera_shots.py` | Which camera shot something is in, from the sampled frames |
 | `release_me/signs.py` | Business names read in two or more camera shots (HSE-05) |
+| `release_me/badges.py` | Badges on clothing that nothing else could name, found on our own server (HSE-08) |
 | `release_me/trademarks.py` | Characters and brand images named in web answers (HSE-07) |
 | `release_me/redaction.py` | Blur list: what to obscure, SMPTE timecode, on-screen position, injection-safe CSV |
 | `release_me/factcheck.py` | Approved-source registry, organisation-level independence, HSE-03 verification status |
@@ -146,7 +147,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0. Scaffold** ✅ | Pipeline, matching, report, API, mocks, tests | End-to-end run verified in a browser |
-| **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | Real 44-min run $4.02 without music; worst case $5.83 with it ([COSTS.md](COSTS.md)) |
+| **0.5 Cost model** ✅ | Budget guard, dedupe, local faces, per-person celebrity lookup | Real 44-min run $4.02 without music; worst case $5.89 with it ([COSTS.md](COSTS.md)) |
 | **0.6 Compliance rules** ✅ | BBC s15 brand prominence, s9 children rules, series totals, rule citations in reports | Every flag cites a verbatim clause; 53 tests |
 | **0.7 Blur list** ✅ | Face/logo positions, BRD-12 export (CSV/JSON) with timecodes | 65 tests; checked on an end-to-end run |
 | **0.8 Children & Ofcom** ✅ | House policy HSE-01 (under 18 or clearly young), Ofcom s1/s7/s8 rules with parallels, sensitive-place check (8.8) | 72 tests; Ofcom quotes verified verbatim; incidental adults (HSE-02) |

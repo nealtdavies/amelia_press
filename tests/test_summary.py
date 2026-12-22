@@ -36,7 +36,7 @@ def test_key_points_put_children_first_and_count_what_a_group_gathers() -> None:
         _finding("L5", FindingType.LOGO, "Vinnies", flags=[_flag("BRD-06", Severity.WARN)], brand_kind="sign"),
         _finding("L6", FindingType.LOGO, "Trade mark: Mickey Mouse (Disney)", flags=[_flag("HSE-07", Severity.WARN)],
                  brand_kind="trademark"),
-        _finding("L4", FindingType.LOGO, "Unclear logos to check (3)", grouped="3"),
+        _finding("L4", FindingType.LOGO, "Unclear logos to identify (3)", grouped="3"),
         _finding("P1", FindingType.PERSON, "Person 1", ClearanceStatus.UNCLEARED),
         _finding("P2", FindingType.PERSON, "Person 2", ClearanceStatus.UNCLEARED, [_flag("HSE-01", Severity.HIGH)]),
         _finding("P3", FindingType.PERSON, "Faces seen briefly (9)", flags=[_flag("HSE-04", Severity.WARN)],
@@ -50,7 +50,7 @@ def test_key_points_put_children_first_and_count_what_a_group_gathers() -> None:
     assert "1 other well-known brand to cover or clear: Samsung." in text
     assert "1 trade mark image to cover or clear: Mickey Mouse (Disney)." in text
     assert "1 name on screen in more than one shot, possible undue prominence: Vinnies." in text
-    assert "3 logos could not be read clearly" in text and "12 small pictures in the background" in text
+    assert "3 badges or logos the scan could not name" in text and "12 small pictures in the background" in text
     assert "BBC" not in text  # the channel's own brand is settled
     assert [p.severity for p in points] == sorted((p.severity for p in points),
                                                   key=[Severity.HIGH, Severity.WARN, Severity.INFO].index)
@@ -85,7 +85,7 @@ def test_short_gaps_are_joined_for_reading_but_long_ones_are_not() -> None:
 def test_the_page_and_the_pdf_lead_with_key_points_and_fold_method_notes_away() -> None:
     report = _report(_finding("P1", FindingType.PERSON, "One", ClearanceStatus.UNCLEARED,
                               [_flag("HSE-04", Severity.WARN)]),
-                     _finding("L1", FindingType.LOGO, "Unclear logos to check (2)", grouped="2"))
+                     _finding("L1", FindingType.LOGO, "Unclear logos to identify (2)", grouped="2"))
     report.notices = ["Music was NOT identified: no service.", "Flags are not treated as branding."]
     page = render_html(report)
     assert page.index("Not covered by this scan") < page.index("Music was NOT identified")

@@ -118,7 +118,7 @@ def test_logos_that_cannot_be_confirmed_become_one_finding_that_says_what_is_wri
     items = provider.parse([_hit(0, frames, {"logoAnnotations": [_logo("Marmite", 0.73)]}),
                             _hit(1, frames, {"logoAnnotations": [_logo("Gemite", 0.93), _logo("Haro", 0.6, 300)]})],
                            frames)
-    assert [i.label for i in items] == ["Gemite", "Unclear logos to check (2)"]
+    assert [i.label for i in items] == ["Gemite", "Unclear logos to identify (2)"]
     assert calls == [3]
     assert items[1].attributes["grouped"] == "2" and len(items[1].boxes) == 2
     assert items[1].evidence[0].detail == '0:00: might be Marmite (73%); the lettering reads "GEMITE"'
@@ -128,7 +128,7 @@ def test_a_high_score_does_not_keep_a_name_the_lettering_contradicts(tmp_path: P
     frames = _frames(1, directory=tmp_path)
     reply = {"logoAnnotations": [_logo("Marmite", 0.84)]}
     [item] = GoogleLogoProvider(_reader("GEMITE")).parse([_hit(0, frames, reply)], frames)
-    assert item.label == "Unclear logo to check (1)"
+    assert item.label == "Unclear logo to identify (1)"
     [item] = GoogleLogoProvider(_reader("")).parse([_hit(0, frames, reply)], frames)
     assert item.label == "Marmite"  # nothing written on it to say otherwise
 

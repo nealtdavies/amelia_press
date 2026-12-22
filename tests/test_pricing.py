@@ -20,10 +20,10 @@ def test_45_minute_worst_case_without_fact_checks_is_under_six_dollars() -> None
     assert by_key["vision_logo"] == pytest.approx(0.90)
     assert by_key["transcribe"] == pytest.approx(1.08)  # 2,700 s at $0.024 a minute
     assert by_key["compute"] == pytest.approx(0.357)  # one worker-hour per 45 min
-    assert by_key["vision_text"] == pytest.approx(0.486)  # OCR cap 300 frames + 24 logo readings
+    assert by_key["vision_text"] == pytest.approx(0.54)  # OCR cap 300 frames + 60 logos and badges read
     assert by_key["vision_object"] == pytest.approx(0.54)  # 240 frames at $2.25 per 1,000
     assert by_key["vision_web"] == pytest.approx(0.35)  # 60 frames + 40 pictures looked up
-    assert summary.total_usd == pytest.approx(5.8313, abs=1e-4)
+    assert summary.total_usd == pytest.approx(5.8853, abs=1e-4)
 
 
 def test_over_budget_trims_least_critical_first() -> None:
@@ -114,7 +114,7 @@ def test_scale_factor_is_one_up_to_45_minutes_then_proportional() -> None:
 def test_scaled_caps_multiply_only_the_per_stage_ceilings() -> None:
     caps = StageCaps().scaled(4.0)
     assert (caps.logo_frames, caps.landmark_frames, caps.web_frames, caps.text_frames) == (2400, 1200, 240, 1200)
-    assert (caps.object_frames, caps.picture_lookups, caps.logo_readings) == (960, 160, 96)
+    assert (caps.object_frames, caps.picture_lookups, caps.logo_readings) == (960, 160, 240)
     assert (caps.celebrity_faces, caps.music_requests) == (400, 1200)
     base = StageCaps()
     assert (caps.claim_input_tokens, caps.searches_per_claim, caps.compute_hours_per_programme_hour) == (
@@ -133,7 +133,7 @@ def test_worst_case_scales_linearly_and_fits_the_scaled_budget_untrimmed(minutes
     summary = plan.cost(6.0 * factor)
     assert 6.0 * factor == budget
     assert not summary.trimmed and summary.total_usd < budget
-    assert summary.total_usd == pytest.approx(5.8316 * factor, rel=0.01)
+    assert summary.total_usd == pytest.approx(5.8856 * factor, rel=0.01)
 
 
 def test_measured_fact_usage_replaces_the_estimate() -> None:

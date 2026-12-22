@@ -73,7 +73,7 @@ def _finding(group: list[_Sign]) -> DetectedItem:
         finding_type=FindingType.LOGO, confidence=max(s.confidence for s in group),
         appearances=sorted({(a.start_s, a.end_s): a for s in group for a in s.appearances}.values(),
                            key=lambda a: a.start_s),
-        attributes={"brand_kind": "sign"},
+        attributes={"brand_kind": "sign", "wording": " ".join(s.text for s in group)},
         evidence=[Evidence(kind="ocr", detail=(
             f"Read on screen in {len(shots)} different camera shots: {wording}. "
             "Check whether it is a business or product name."))])
@@ -83,6 +83,15 @@ def _already_reported(key: str, known_words: set[str]) -> bool:
     """Is this another reading, perhaps a poor one, of a sign that is already reported as a logo?"""
     return any(k in w or SequenceMatcher(None, w, k).ratio() >= KNOWN_LIKENESS
                for w in key.split() if len(w) >= MIN_KNOWN_LETTERS for k in known_words)
+
+
+def _words_of(names: Sequence[str]) -> set[str]:
+    return {w for name in names for w in _key(name).split() if len(w) >= MIN_KNOWN_LETTERS}
+
+
+def is_known_wording(text: str, known: Sequence[str]) -> bool:
+    """Does this lettering belong to something already reported under one of the ``known`` names?"""
+    return _already_reported(_key(text), _words_of(known))
 
 
 def _is_candidate(item: DetectedItem, title_words: set[str], own_brands: Sequence[str]) -> bool:
@@ -104,7 +113,7 @@ def repeated_names(
     twice. The channel's own logos belong in it too.
     """
     title_words = set(title_tokens(title)) if title else set()
-    known_words = {w for name in (*known, *own_brands) for w in _key(name).split() if len(w) >= MIN_KNOWN_LETTERS}
+    known_words = _words_of((*known, *own_brands))
     signs: list[_Sign] = []
     for item in texts:
         key = _key(item.label)

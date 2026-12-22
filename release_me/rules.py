@@ -228,6 +228,10 @@ _RULES = (
          "And pics associated ... Or Disney it could be Mickey Mouse etc or other characters. Again that "
          "would be more a 'trademark' flag",
          RuleStatus.IMPLEMENTED, parallels=("BRD-01", "BRD-09")),
+    Rule("HSE-08", "Unidentified badges and logos",
+         "Release Me house policy (product owner, 2026-12-22)",
+         "Unidentified Badges and logos as a flag category?",
+         RuleStatus.IMPLEMENTED, parallels=("BRD-01",)),
 )
 
 # HSE-01: every under-18 gets the strictest handling, so the BBC's 16-17

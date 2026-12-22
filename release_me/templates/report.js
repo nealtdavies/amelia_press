@@ -7,7 +7,7 @@
   const data = JSON.parse(document.getElementById("report-data").textContent);
   const { report, rules, urls, icons } = data;
   const CATS = data.categories; // [{id, label}] in display order
-  const CAT_ICON = { logos: "tag", people: "users", children: "baby", artwork: "image",
+  const CAT_ICON = { logos: "tag", unidentified: "badge-question-mark", people: "users", children: "baby", artwork: "image",
                      audio: "audio-lines", other: "shield-alert" };
   const BUCKET_RANK = { action_required: 0, needs_review: 1, cleared: 2 };
   const BUCKET_TEXT = { action_required: "Action required", needs_review: "Needs review", cleared: "Cleared" };
@@ -395,6 +395,11 @@
         : ["Cover it or clear it",
           "Blur or cover this brand before delivery, or clear it with a note saying why it is justified."];
     }
+    if (catOf(f) === "unidentified" && f.clearance === "needs_review") {
+      return ["Work out whose badge this is",
+        "Nothing in the scan could name it. If it is a brand, cover it or clear it with a note. If it is not a badge "
+        + "or logo at all, clear it."];
+    }
     return {
       uncleared: ["No clearance found",
         "Obtain a release or licence, or remove or obscure this before delivery. The scan does not establish a legal requirement."],
@@ -428,7 +433,7 @@
     box.append(h("div", { class: "resolution-label" }, "RECOMMENDED ACTION"), h("h3", {}, title),
       h("p", {}, copy, ` Scan rating: ${SCAN_TEXT[f.clearance]}${
         showsConfidence(f) ? `, ${Math.round(f.confidence * 100)}% confidence` : ""}.`));
-    if (reviewEnabled) box.append(decisionControls(f), mergeControls(f));
+    if (reviewEnabled) box.append(...[decisionControls(f), mergeControls(f)].filter(Boolean));
 
     const d = h("div", {});
     if (frameUrl(f)) d.append(h("img", { src: frameUrl(f), alt: `Frame for ${f.label}`, loading: "lazy" }));

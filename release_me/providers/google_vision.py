@@ -30,7 +30,7 @@ import base64
 import io
 import re
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -284,6 +284,10 @@ def lettering_disagrees(name: str, lettering: str) -> bool:
                    for word in words)
 
 
+def _plain_text(reply: dict[str, Any]) -> str:
+    return " ".join(str((reply.get("fullTextAnnotation") or {}).get("text", "")).split())[:60]
+
+
 def crop_jpeg(path: str, box: Box) -> bytes:
     """The box with a margin, enlarged if it is small, as a JPEG."""
     with Image.open(path) as source:
@@ -356,7 +360,7 @@ class GoogleLogoProvider(_VisionProvider):
                 continue  # nothing is confirmed or ruled out
             self.extra_units["vision_text"] = self.extra_units.get("vision_text", 0) + len(batch)
             for logo, reply in zip(batch, replies, strict=False):
-                logo.lettering = " ".join(str((reply.get("fullTextAnnotation") or {}).get("text", "")).split())[:60]
+                logo.lettering = _plain_text(reply)
                 logo.name_confirmed = name_is_written(logo.label, logo.lettering)
 
     @staticmethod
@@ -379,14 +383,33 @@ class GoogleLogoProvider(_VisionProvider):
         logos = sorted(logos, key=lambda e: min(e.positions))
         n = len(logos)
         return DetectedItem(
-            label=f"Unclear logo{'s' if n > 1 else ''} to check ({n})", finding_type=FindingType.LOGO,
+            label=f"Unclear logo{'s' if n > 1 else ''} to identify ({n})", finding_type=FindingType.LOGO,
             confidence=min(1.0, max(e.score for e in logos)),
             appearances=appearance_ranges([p for e in logos for p in e.positions], frames),
-            boxes=[b for e in logos for b in e.boxes], attributes={"grouped": str(n)},
+            boxes=[b for e in logos for b in e.boxes], attributes={"grouped": str(n), "brand_kind": "unidentified"},
             evidence=[Evidence(kind="logo_model", detail=(
                 f"{_clock(frames[min(e.positions)].timestamp_s)}: might be {e.label} ({e.score:.0%})"
                 + (f"; the lettering reads \"{e.lettering}\"" if e.lettering else "; no readable lettering")))
                 for e in logos])
+
+
+def lettering_reader(client: GoogleApiClient) -> Callable[[list[tuple[str, Box]]], list[str]]:
+    """Reads the lettering inside each (picture, box). What cannot be read comes back empty."""
+    vision = GoogleLogoProvider(client)
+
+    def read(spots: list[tuple[str, Box]]) -> list[str]:
+        texts: list[str] = []
+        for start in range(0, len(spots), MAX_IMAGES_PER_REQUEST):
+            batch = spots[start:start + MAX_IMAGES_PER_REQUEST]
+            try:
+                replies = vision._call([crop_jpeg(path, box) for path, box in batch], "TEXT_DETECTION")
+            except GoogleApiError:
+                replies = []
+            replies += [{}] * (len(batch) - len(replies))
+            texts += [_plain_text(reply) for reply in replies]
+        return texts
+
+    return read
 
 
 class GoogleLandmarkProvider(_VisionProvider):

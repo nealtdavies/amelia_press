@@ -8,6 +8,7 @@ What counts as a brand finding, and what it takes to be flagged. The policy is t
 | **Well-known brand** (Samsung, Nissan, Guinness) | Cover or clear | Cover or clear, and possible undue prominence | HSE-06, BRD-06 |
 | **Trade mark image** with no name on it (Mickey Mouse) | Cover or clear | The same, and possible undue prominence | HSE-07, BRD-06 |
 | **Ordinary business name** (a shop front, a van, a slogan T-shirt) | Nothing to do, not listed | Possible undue prominence: check | HSE-05, BRD-06 |
+| **Badge or logo nothing can name** | Identify it, then cover or clear | The same, still one row per wearer | HSE-08 |
 | The channel's or producer's own brand, as listed at upload | Not required | Not required | |
 
 A close-up (BRD-02), a lingering shot (BRD-03) or a spoken mention (BRD-04, BRD-05) of a well-known brand is flagged as well.
@@ -22,6 +23,48 @@ A close-up (BRD-02), a lingering shot (BRD-03) or a spoken mention (BRD-04, BRD-
   logos are left out.
 * **Trade mark image:** the names in Google's web answer for a picture (`trademarks.py`). A plain three-circle mouse
   silhouette, drawn for a test, came back as "Mickey Mouse" (1.10) and "Disney logo" (0.71).
+
+## Unidentified badges and logos
+
+The logo service reports only brands it knows. In The Rap Game UK an ape's-head badge is on screen throughout, and
+Google's logo, web and text answers did not name it, on the whole garment or on a tight crop. So `badges.py` asks a
+different question, on our own server: is there a logo here at all?
+
+1. **Look close.** Up to 12 close-ups of each main person's clothing, spread through the programme.
+2. **Find anything like a logo**, with OWLv2, a model that finds things from a description.
+3. **Look again, closer.** "Logo" must beat a necklace, a collar, a zip, a tattoo and nine other things.
+4. **Drop what already has a name**, by its place in the picture or the lettering read on it.
+5. **One row per wearer**, however many shots it is in.
+
+On the four test programmes, judged by eye:
+
+| Programme | Rows added | What they are | Rows in the report |
+|---|---|---|---|
+| The Rap Game UK | 2 | Ape's-head sweatshirt; graffiti-style hoodie | 23 |
+| Wife Swap Australia | 1 | One man's two printed T-shirts | 30 |
+| Supernanny | 1 | One man's printed T-shirt and polo-shirt logo | 22 |
+| Escape to the Country | 2 | Two archers' club and kit logos | 22 |
+
+Every row was a real badge or print. One box inside a Rap Game row was the BBC's own microphone. The first look takes
+about 1.5 to 2 minutes a programme on four processor cores; the lettering costs about $0.0015 a badge.
+
+### Is this how others do it?
+
+Yes. Published systems for brands not known in advance work in two stages: find anything that looks like a logo, then
+work out whose it is.
+
+* [Bastan and others, 2022](https://arxiv.org/abs/1911.07440) (Amazon, Pinterest and others): one detector for "logo
+  or not", tuned to miss little, with false finds filtered out in the second stage. It found 96.2% of logos on its
+  own test set, and 76.9% on a different set it was not trained on.
+* [Tüzkö and others, 2017](https://arxiv.org/abs/1710.10891) (Fraunhofer and Karlsruhe Institute of Technology): the
+  same design, detection and then comparison.
+* [Logo-VGR, 2025](https://arxiv.org/abs/2509.25811): four large general AI models, choosing the right brand from
+  three candidates, were right 67% to 90% of the time (Gemini 2.5 Pro: 67% and 89% on its two test sets). So a brand
+  name from such a model should be a suggestion for the reviewer, not an answer.
+
+What those systems have and this one does not is a **library of known logos** to match against. Two ways to add one
+are open: ask Gemini for a suggested name once its key exists, and remember each badge a reviewer names so the next
+programme recognises it. Neither is built.
 
 ## What a camera shot is
 
@@ -57,11 +100,10 @@ in the part of each programme measured:
   missed if only one of them was read.
 * It cannot tell a business name from other wording. That is a language task; the planned route is the Gemini call
   that already looks for facts, once its key exists.
-* **A badge or print with no readable name is missed unless the logo service knows it.** In The Rap Game UK the
-  A Bathing Ape / AAPE badge on a pink sweatshirt and the print on a yellow hoodie are on screen throughout. Google's
-  logo, web and text answers did not name either, on the whole garment or on a tight crop of the badge. Every report
-  says so and asks for clothing to be checked by eye. A model that understands pictures, such as Gemini on the
-  fact-checking key, is the next thing to test; The Rap Game UK is the test case.
+* **Unnamed badges are looked for on the main people's clothing only**, in up to 96 close-ups per 45 minutes. A badge
+  on a bag, a wall or someone glimpsed is missed, and every report says so. The Rap Game UK's yellow hoodie print,
+  mostly hidden by a microphone in the shots examined, was missed.
+* The two scores were set on the four test programmes. Programmes not used for tuning will show how well they hold.
 * Trade mark images are looked for in whole shots and in pictures and posters, within those stages' limits. Prints on
   clothing are not looked up: 80 lookups of clothes, bags and cushions in two programmes named no trade mark.
 * No test programme contains a known character, so this is proven only on the drawn silhouette. The Guinness toucan

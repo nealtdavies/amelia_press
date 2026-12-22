@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import shutil
 from collections.abc import Sequence
 from datetime import date
@@ -57,6 +58,9 @@ from .trademarks import TRADEMARK_LABEL, merge_marks
 WORDLESS_BRANDS_NOTICE = (
     "Brand badges and prints without a readable name, common on clothing, are NOT identified unless the logo "
     "service knows them. Check by eye what people are wearing.")
+UNSEEN_BADGES_NOTICE = (
+    "Badges without a known name are looked for on the clothing of the main people only, in a sample of their shots. "
+    "Ones on objects, or on people seen only briefly, are NOT identified.")
 
 log = logging.getLogger(__name__)
 
@@ -231,6 +235,14 @@ def _item_clearance(item: DetectedItem, releases: list[ReleaseRecord]) -> tuple[
     return ClearanceStatus.NEEDS_REVIEW, []
 
 
+def _worn_by(item: DetectedItem, wearers: dict[str, str]) -> str:
+    """An unnamed badge is called after the person wearing it, so the reviewer knows where to look."""
+    wearer = wearers.get(item.attributes.get("wearer", ""))
+    if wearer is None:
+        return item.label
+    return "Badge or logo worn by " + re.sub(r"^(Unidentified|Incidental|Background)", lambda m: m[0].lower(), wearer)
+
+
 def build_findings(
     people: list[PersonCandidate],
     items: list[DetectedItem],
@@ -249,6 +261,7 @@ def build_findings(
                  and i.attributes.get("material") == "archive"],
     )
     findings = _people_findings(people, releases, ctx, thresholds)
+    wearers = {f.attributes["track_id"]: f.label for f in findings if "track_id" in f.attributes}
     starts = shot_starts(frames)
     prefix = {FindingType.LOGO: "L", FindingType.ARTWORK: "A",
               FindingType.LOCATION: "G", FindingType.MUSIC: "M"}
@@ -277,7 +290,7 @@ def build_findings(
         findings.append(Finding(
             finding_id=f"{prefix[item.finding_type]}{counters[item.finding_type]:03d}",
             finding_type=item.finding_type,
-            label=item.label,
+            label=_worn_by(item, wearers),
             confidence=item.confidence,
             clearance=clearance,
             appearances=item.appearances,
@@ -473,18 +486,13 @@ def run_pipeline(
         shutil.rmtree(mask_dir, ignore_errors=True)  # masked copies exist only for the job
     plan.picture_lookups = extra_units.get("vision_web", 0)
     plan.logo_readings = extra_units.get("vision_text", 0)
-    if masked_frames:
-        provider_notices.append(
-            f"Faces of people not confirmed as adult, and anything that might be a face, were blacked out in "
-            f"{len(masked_frames)} frame(s) before they were sent to a third party (CHD-08). A face our detector "
-            "gave no sign of would not have been covered.")
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
         provider_notices.extend(getattr(ap, "notices", []))  # e.g. "music was NOT checked"
     transcript = providers.speech.transcribe(audio, info.duration_s)
     provider_notices.extend(getattr(providers.speech, "notices", []))
     if any(vp.price_key == "vision_logo" and getattr(vp, "sends_images", False) for vp in providers.visual):
-        provider_notices.append(WORDLESS_BRANDS_NOTICE)
+        provider_notices.append(WORDLESS_BRANDS_NOTICE if providers.badges is None else UNSEEN_BADGES_NOTICE)
     if not providers.audio:
         provider_notices.append("Music was NOT identified: no music recognition service is connected.")
     if providers.facts is None:
@@ -499,6 +507,27 @@ def run_pipeline(
     items += repeated_names(ocr_items, shot_starts(frames), thresholds.recurrence_shots, title=title,
                             own_brands=own_brands,
                             known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))])
+    if providers.badges is not None:
+        def cover(chosen: list[Frame]) -> list[Frame]:
+            nonlocal masked_frames
+            masked = mask_frames(chosen, people, mask_dir, unsure_faces)
+            masked_frames = masked_frames | masked.masked_indices
+            return masked.frames
+
+        named = [i for i in items if i.finding_type is FindingType.LOGO]
+        try:
+            items += providers.badges.analyse(
+                frames, people, caps.badge_looks, cover, named=named,
+                known=[*own_brands, *(text for i in named for text in (
+                    i.label, i.attributes.get("lettering", ""), i.attributes.get("wording", "")))])
+        finally:
+            shutil.rmtree(mask_dir, ignore_errors=True)
+        plan.logo_readings += providers.badges.readings
+    if masked_frames:
+        provider_notices.append(
+            f"Faces of people not confirmed as adult, and anything that might be a face, were blacked out in "
+            f"{len(masked_frames)} frame(s) before they were sent to a third party (CHD-08). A face our detector "
+            "gave no sign of would not have been covered.")
     findings = build_findings(people, items, releases, frames, transcript, thresholds, own_brands)
     if providers.facts is not None and hasattr(providers.facts, "title"):
         providers.facts.title = title  # context for resolving "here" and "the show"

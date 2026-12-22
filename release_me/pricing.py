@@ -97,9 +97,10 @@ class StageCaps:
     # Prices are verified; the token volumes are planning estimates to be replaced
     # with measured usage from real runs.
     # Follow-up calls on what the stages above found, set aside in the plan: pictures looked up online,
-    # and doubtful logos whose lettering is read.
+    # and logos whose lettering is read.
     picture_lookups: int = 40
-    logo_readings: int = 24
+    logo_readings: int = 60  # the lettering on every logo and badge found
+    badge_looks: int = 96  # close-ups of clothing, examined on our own server at no charge per picture
     searches_per_claim: int = 3  # one per independent source sought
     extract_prompt_tokens: int = 3_000
     extract_tokens_per_minute: int = 200  # ~150 spoken words a minute
@@ -117,7 +118,7 @@ class StageCaps:
         compute rate are per unit of work already, so they are left alone."""
         grow = {name: math.ceil(getattr(self, name) * factor) for name in
                 ("logo_frames", "landmark_frames", "web_frames", "object_frames", "text_frames",
-                 "picture_lookups", "logo_readings", "celebrity_faces", "music_requests")}
+                 "picture_lookups", "logo_readings", "badge_looks", "celebrity_faces", "music_requests")}
         return replace(self, **grow)
 
 

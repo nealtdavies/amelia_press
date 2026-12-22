@@ -11,10 +11,13 @@ Only frames that differ visually are sent to paid per-image APIs.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TypeVar
 
 from PIL import Image
 
 from .models import Frame
+
+T = TypeVar("T")
 
 HASH_SIZE = 16  # 256-bit hash: finer than the common 64-bit default, fewer false merges
 DEFAULT_MAX_DISTANCE = 24  # ~9% of bits; conservative default, to be tuned on real footage
@@ -66,11 +69,11 @@ def unique_frames(
     return [f for _, f in kept]
 
 
-def evenly_sample(frames: Sequence[Frame], limit: int) -> list[Frame]:
-    """Pick ``limit`` frames spread evenly across the programme."""
+def evenly_sample(items: Sequence[T], limit: int) -> list[T]:
+    """Pick ``limit`` items, such as frames, spread evenly across the programme."""
     if limit <= 0:
         return []
-    if len(frames) <= limit:
-        return list(frames)
-    step = len(frames) / limit
-    return [frames[int(i * step)] for i in range(limit)]
+    if len(items) <= limit:
+        return list(items)
+    step = len(items) / limit
+    return [items[int(i * step)] for i in range(limit)]

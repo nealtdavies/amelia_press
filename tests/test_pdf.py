@@ -50,7 +50,7 @@ def test_unsigned_review_is_marked_draft_on_every_page(tmp_path: Path) -> None:
     store, report = _setup(tmp_path, [_finding("F1")])
     html = render_pdf_html(report, store.state(report), WHEN)
     assert "DRAFT: review incomplete" in html and "FINAL" not in html.replace("FINAL: every", "")
-    assert "0 of 6 categories signed" in html
+    assert "0 of 7 categories signed" in html
 
 
 def test_fully_signed_review_is_marked_final_and_shows_who_signed(tmp_path: Path) -> None:

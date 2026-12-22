@@ -16,6 +16,7 @@ body { background: light-dark(#eef2f6, #0d141d); padding: 24px; }
   --red: light-dark(#bc3f49, #ff9a9d); --red-bg: light-dark(#fcebec, #572b37);
   --amber: light-dark(#a66613, #f4c36f); --amber-bg: light-dark(#fff3dc, #4c3a22);
   --green: light-dark(#18785d, #81d9ad); --green-bg: light-dark(#e7f6ee, #244537);
+  --pink: light-dark(#a83a7d, #f2a3d0); --pink-bg: light-dark(#fbeaf4, #482a3d);
   --purple: light-dark(#7756b4, #c6aaff); --purple-bg: light-dark(#f2edfa, #392f54);
   font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--ink); background: var(--page); border: 1px solid var(--line);
@@ -123,6 +124,7 @@ body { background: light-dark(#eef2f6, #0d141d); padding: 24px; }
 #rm .frame-label svg { width: 11px; height: 11px; }
 #rm .boxes { position: absolute; inset: 0; pointer-events: none; }
 #rm .bbox { position: absolute; border: 2px solid #ffd374; background: #f6d16710; border-radius: 3px; }
+#rm .bbox.cat-unidentified { border-color: #d97bb5; background: #d97bb510; }
 #rm .bbox.cat-people { border-color: #5a95d9; background: #5a95d910; }
 #rm .bbox.cat-children { border-color: #e7858a; background: #e7858a18; }
 #rm .bbox.cat-artwork { border-color: #a888df; background: #a888df10; }
@@ -144,6 +146,7 @@ body { background: light-dark(#eef2f6, #0d141d); padding: 24px; }
 #rm .lane-text { font-size: 9px; color: var(--sub); }
 #rm .track { height: 14px; background: var(--surface2); border-radius: 3px; position: relative; cursor: pointer; }
 #rm .mark { position: absolute; top: 2px; bottom: 2px; min-width: 4px; border-radius: 2px; background: #deac4f; padding: 0; }
+#rm .mark.cat-unidentified { background: #d97bb5; }
 #rm .mark.cat-people { background: #5a95d9; }
 #rm .mark.cat-children { background: #e7858a; }
 #rm .mark.cat-artwork { background: #a888df; }
@@ -168,6 +171,7 @@ body { background: light-dark(#eef2f6, #0d141d); padding: 24px; }
 #rm .finding:hover { background: var(--surface2); }
 #rm .finding.active { background: var(--teal-bg); box-shadow: inset 3px 0 var(--teal); }
 #rm .findingtype { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--amber-bg); color: var(--amber); flex: none; }
+#rm .findingtype.cat-unidentified { background: var(--pink-bg); color: var(--pink); }
 #rm .findingtype.cat-people { background: var(--blue-bg); color: var(--blue); }
 #rm .findingtype.cat-children { background: var(--red-bg); color: var(--red); }
 #rm .findingtype.cat-artwork { background: var(--purple-bg); color: var(--purple); }

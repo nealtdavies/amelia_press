@@ -26,6 +26,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from ..badges import ClothingBadges
 from ..models import (
     Claim,
     DetectedItem,
@@ -116,6 +117,7 @@ class ProviderSet:
         audio: list[AudioProvider],
         speech: SpeechProvider,
         facts: FactCheckProvider | None = None,
+        badges: ClothingBadges | None = None,
     ) -> None:
         self.name = name
         self.faces = faces
@@ -123,3 +125,4 @@ class ProviderSet:
         self.audio = audio
         self.speech = speech
         self.facts = facts
+        self.badges = badges  # unnamed badges on clothing (HSE-08), found on our own server

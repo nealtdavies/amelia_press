@@ -54,7 +54,8 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     from .google_pictures import GooglePictureProvider
     from .google_speech import DEFAULT_LANGUAGE, LANGUAGE_ENV, GoogleSpeechProvider
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
-                                GoogleWebProvider)
+                                GoogleWebProvider, lettering_reader)
+    from ..badges import ClothingBadges, OwlBadgeBackend
     from ..age import OnnxAgeBackend
     from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
 
@@ -71,6 +72,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         audio=[] if music_vendor == "mock" else [build_music_provider(music_vendor)],
         speech=GoogleSpeechProvider(client, language=os.environ.get(LANGUAGE_ENV, DEFAULT_LANGUAGE)),
         facts=GoogleFactCheckProvider.from_env(),  # None until a Vertex AI key is configured
+        badges=ClothingBadges(OwlBadgeBackend(face_model_dir), lettering_reader(client)),
     )
 
 

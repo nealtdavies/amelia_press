@@ -117,7 +117,7 @@ def test_sign_off_needs_explicit_confirmation(tmp_path: Path) -> None:
         store.sign_off(report, Category.LOGOS, ALEX, confirm=False)
 
 
-def test_empty_category_can_be_signed_and_all_six_complete_the_review(tmp_path: Path) -> None:
+def test_empty_category_can_be_signed_and_every_category_signed_completes_the_review(tmp_path: Path) -> None:
     store, report = _setup(tmp_path, [])
     assert not store.overview(report).complete
     for category in Category:

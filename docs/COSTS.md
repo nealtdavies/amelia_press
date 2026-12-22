@@ -1,7 +1,7 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$4.02** measured for a real 44-minute programme, without music (no vendor yet) and before fact checking; the worst case for 45 minutes, with every stage at its cap and music included, is **$5.83**. Programmes run to 3 hours: the budget and the per-stage caps scale with length (a 3-hour programme gets 4x: **$24.00** budget, worst case **$23.33**). Fact checking adds about **$0.05** to find claims plus about **$0.083 per fact**, and **every fact is checked** (HSE-03: "No avoidance").
+**Result:** **$4.02** measured for a real 44-minute programme, without music (no vendor yet) and before fact checking; the worst case for 45 minutes, with every stage at its cap and music included, is **$5.89**. Programmes run to 3 hours: the budget and the per-stage caps scale with length (a 3-hour programme gets 4x: **$24.00** budget, worst case **$23.54**). Fact checking adds about **$0.05** to find claims plus about **$0.083 per fact**, and **every fact is checked** (HSE-03: "No avoidance").
 The hard budget guard (`RELEASE_ME_BUDGET_USD_PER_45_MIN`, default 6.00 for a 45-minute programme, scaled up for longer ones) makes overspend impossible by design for every stage except fact verification, which is never limited (see §3).
 
 ## 1. Why v0.1's design cost ~$34
@@ -43,12 +43,12 @@ Worst case for 45 minutes, every cap reached:
 | Vision LANDMARK_DETECTION | 300 frames | $1.50 / 1,000 | $0.45 |
 | Vision WEB_DETECTION | 60 frames + 40 pictures | $3.50 / 1,000 | $0.35 |
 | Vision OBJECT_LOCALIZATION (pictures and posters) | 240 frames | $2.25 / 1,000 | $0.54 |
-| Vision TEXT_DETECTION | 300 frames + 24 doubtful logos | $1.50 / 1,000 | $0.49 |
+| Vision TEXT_DETECTION | 300 frames + 60 logos and badges read | $1.50 / 1,000 | $0.54 |
 | Google Speech-to-Text v1 standard, no data logging | 2,700 s | $0.024 / min, billed per second | $1.08 |
 | Music identification ⚠ (no vendor yet) | 270 requests | $5.80 / 1,000 (unverified) | $1.57 |
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
 | S3 Standard (deleted after job) | 3 GB × 1 day | $0.023 / GB-month | < $0.01 |
-| **Total without fact checking** | | | **$5.83** |
+| **Total without fact checking** | | | **$5.89** |
 | Gemini 4 Hydrogen: finding the claims | 12,000 input + 4,000 output tokens (estimate) | $1.50 / $7.50 per MTok | $0.05 |
 | **Per fact checked** | 20,000 input + 1,500 output tokens (estimate), 3 searches | as above; $14 / 1,000 searches | **$0.083** |
 
@@ -68,7 +68,7 @@ report shows it separately ("fact checks $X, outside the budget") and adds a not
 that all facts were checked. A programme with no speech and no on-screen text skips
 extraction. The token volumes are planning estimates until measured on real programmes, and the search price
 still needs confirming for Vertex AI. **Pricing implication:** at £1 per minute a 45-minute
-programme earns £45.00 against a worst-case scan of $5.83 before fact checks (the two are in
+programme earns £45.00 against a worst-case scan of $5.89 before fact checks (the two are in
 different currencies; convert at the live rate).
 
 The caps are covered by `tests/test_pricing.py`.
@@ -78,7 +78,7 @@ The caps are covered by `tests/test_pricing.py`.
 The budget and the per-stage caps above are for 45 minutes. A longer programme gets both
 multiplied by `length / 45 min` (`pricing.scale_factor`): 90 minutes doubles them, 3 hours
 gives 4x (2,400 logo frames, 1,200 OCR frames, a $24.00 budget). Cost is linear: a worst-case
-3-hour scan is $23.33. A programme shorter than 45 minutes keeps the full amounts, since it
+3-hour scan is $23.54. A programme shorter than 45 minutes keeps the full amounts, since it
 cannot use them. Whenever a stage still checks fewer shots than the programme has (because a
 cap or the budget bound), the report says so in a notice, for example "Of 1,138 distinct
 shots, the number examined was: logos 600, locations 300 …".

@@ -33,7 +33,7 @@ MAX_SHOTS = 250  # a 3-hour show can have thousands of findings; a PDF of them w
 SHOT_WIDTH_PX = 480
 JPEG_QUALITY = 70
 CATEGORY_RGB: dict[Category, tuple[int, int, int]] = {
-    Category.LOGOS: (222, 172, 79), Category.PEOPLE: (90, 149, 217),
+    Category.LOGOS: (222, 172, 79), Category.UNIDENTIFIED: (217, 123, 181), Category.PEOPLE: (90, 149, 217),
     Category.CHILDREN: (231, 133, 138), Category.ARTWORK: (168, 136, 223),
     Category.AUDIO: (80, 185, 169), Category.OTHER: (164, 170, 180),
 }

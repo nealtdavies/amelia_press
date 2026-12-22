@@ -39,7 +39,10 @@ Set `RELEASE_ME_PROVIDER_SET=local` and `RELEASE_ME_FACE_MODEL_DIR` to a folder 
 CC-BY-4.0, the same project's `face_image_quality_assessment_ediffiqa` folder; SHA-256
 `9426c899cc0f01665240cb7d9e7f98e18e24e456c178326c771a43da289bfc6a`), and `fairface_age_vit.onnx`: the file
 `onnx/model.onnx` from [onnx-community/fairface_age_image_detection-ONNX](https://huggingface.co/onnx-community/fairface_age_image_detection-ONNX),
-renamed. Its SHA-256 is `7f28fc7e890b4c21bf48f65d9985cefaea3430c28df1391e4f91293c0d89555a`. Install with
+renamed. Its SHA-256 is `7f28fc7e890b4c21bf48f65d9985cefaea3430c28df1391e4f91293c0d89555a`. The `google` set also needs
+`owlv2_base_patch16_ensemble_int8.onnx` (badge finding, Apache-2.0): the file `onnx/model_quantized.onnx` from
+[onnx-community/owlv2-base-patch16-ensemble-ONNX](https://huggingface.co/onnx-community/owlv2-base-patch16-ensemble-ONNX),
+renamed. Its SHA-256 is `88efc8080e992f8a600c069f2cf5a33b5012dff048c1fe1991e94cdb4e3127c5`. Install with
 `pip install -e ".[local]"`.
 
 ## Tests

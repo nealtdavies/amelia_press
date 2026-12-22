@@ -85,6 +85,10 @@ def brand_prominence(
 
     flags = [flag("BRD-01", Severity.INFO,
                   "Check editorial justification for this reference (also Ofcom 9.5).")]
+    if item.attributes.get("brand_kind") == "unidentified":
+        flags.append(flag("HSE-08", Severity.WARN, "Nothing could put a name to this. Identify it, then cover it or "
+                          "clear it."))
+        return attributes, flags  # seen in samples only, so how prominent it is cannot be judged
     if "grouped" in item.attributes:
         return attributes, flags  # several different marks in one finding: their totals mean nothing together
     artwork = item.finding_type is FindingType.ARTWORK

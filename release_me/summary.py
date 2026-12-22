@@ -94,7 +94,7 @@ def key_points(report: Report) -> list[KeyPoint]:
         "an age check.")
 
     logos = [f for f in report.findings if f.finding_type is FindingType.LOGO and f.clearance not in _SETTLED]
-    unclear = [f for f in logos if "grouped" in f.attributes]
+    unclear = [f for f in logos if category_of(f) is Category.UNIDENTIFIED]
     named = [f for f in logos if f not in unclear]
     marks = [f for f in named if _has(f, "HSE-07")]
     add(Severity.WARN, marks, f"{_plural(len(marks), 'trade mark image')} to cover or clear: "
@@ -110,7 +110,8 @@ def key_points(report: Report) -> list[KeyPoint]:
     other = "other well-known brand" if prominent else "well-known brand"
     add(Severity.WARN, others, f"{_plural(len(others), other)} to cover or clear: {_names(others)}.")
     count = sum(_count(f) for f in unclear)
-    add(Severity.INFO, unclear, f"{_plural(count, 'logo')} could not be read clearly: check by eye.")
+    add(Severity.WARN, unclear, f"{_plural(count, 'badge or logo', 'badges or logos')} the scan could not "
+        "name: identify by eye.")
 
     art = [f for f in report.findings if f.finding_type is FindingType.ARTWORK and f.clearance not in _SETTLED]
     small = [f for f in art if "grouped" in f.attributes]

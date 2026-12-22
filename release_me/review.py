@@ -6,7 +6,7 @@ unresolved. Every change is appended to an audit trail that is never edited.
 
 Rules (see docs/REVIEW.md):
 
-* Every finding falls in exactly one of six categories (``category_of``).
+* Every finding falls in exactly one of seven categories (``category_of``).
 * A finding is *cleared* if the reviewer marked it cleared, or the scan itself
   rated it likely cleared / not required. Anything else is *unresolved*.
 * A category can be signed off only when nothing in it is unresolved. An empty
@@ -38,9 +38,10 @@ NOTE_MAX_CHARS = 2000
 
 
 class Category(str, Enum):
-    """The six sections a reviewer signs off. Order is the order shown."""
+    """The seven sections a reviewer signs off. Order is the order shown."""
 
     LOGOS = "logos"
+    UNIDENTIFIED = "unidentified"
     PEOPLE = "people"
     CHILDREN = "children"
     ARTWORK = "artwork"
@@ -50,6 +51,7 @@ class Category(str, Enum):
 
 CATEGORY_LABELS: dict[Category, str] = {
     Category.LOGOS: "Brands",
+    Category.UNIDENTIFIED: "Unidentified logos",
     Category.PEOPLE: "People",
     Category.CHILDREN: "Children",
     Category.ARTWORK: "Artwork",
@@ -72,6 +74,9 @@ def category_of(finding: Finding) -> Category:
         if any(flag.rule_id in _CHILD_RULES for flag in finding.flags):
             return Category.CHILDREN
         return Category.PEOPLE
+    if kind is FindingType.LOGO and (finding.attributes.get("brand_kind") == "unidentified"
+                                     or "grouped" in finding.attributes):
+        return Category.UNIDENTIFIED
     return {
         FindingType.LOGO: Category.LOGOS,
         FindingType.ARTWORK: Category.ARTWORK,
@@ -188,7 +193,7 @@ class ReviewOverview(BaseModel):
     action_required: int
     needs_review: int
     cleared: int
-    complete: bool  # all six categories signed against this report
+    complete: bool  # every category signed against this report
 
 
 class ReviewState(BaseModel):

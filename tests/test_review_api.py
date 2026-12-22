@@ -103,7 +103,7 @@ def test_signing_everything_through_the_api_completes_the_review(job) -> None:
     assert final["overview"]["action_required"] == final["overview"]["needs_review"] == 0
     signed = {c["category"]: c["signoff"]["initials"] for c in final["overview"]["categories"]}
     assert signed == {c.value: "AR" for c in Category}
-    assert [e["action"] for e in final["audit"]].count("signoff") == 6
+    assert [e["action"] for e in final["audit"]].count("signoff") == len(Category)
 
 
 def test_error_statuses(job) -> None:

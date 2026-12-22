@@ -6,12 +6,13 @@ report, what is recorded, and what the PDF contains. Code: `release_me/review.py
 
 ## Categories
 
-Every finding is placed in exactly one of six categories by the server (`category_of`). The
+Every finding is placed in exactly one of seven categories by the server (`category_of`). The
 page never recomputes this.
 
 | Category | Contains |
 |---|---|
-| Logos | logo findings |
+| Brands | logos, business names and trade marks that have a name |
+| Unidentified logos | badges and logos nothing could name (`HSE-08`) |
 | People | person findings, except possible children |
 | Children | a person with a possible-minor flag (`HSE-01` or `CHD-01`: under 18, or age not determined) |
 | Artwork | art, photographs, archive |
@@ -59,7 +60,7 @@ confirmation: *"I have reviewed all N findings in X, and I am happy with it."*
   too: the reviewer confirms there is nothing in it.
 * A signed category is locked. To change a decision, **re-open** it with a written reason; the
   re-opening is audited.
-* The review is **complete** when all six categories are signed.
+* The review is **complete** when every category is signed.
 * Each sign-off records the SHA-256 of the exact `report.json` it covers. If the analysis is
   ever re-run the digest changes and the sign-offs show as stale and must be redone.
 * Findings the scan rated cleared are not individually clicked. The sign-off is the reviewer's
@@ -92,8 +93,8 @@ storage). Until then, treat it as retained data when giving customers retention 
 
 `GET /api/jobs/{id}/report.pdf` (A4). Available at any time.
 
-* **DRAFT** on every page until all six categories are signed against this analysis, then **FINAL**.
-* Contents: cover (programme, analysis digest, notices), summary by category, the six sign-off
+* **DRAFT** on every page until every category is signed against this analysis, then **FINAL**.
+* Contents: cover (programme, analysis digest, notices), summary by category, the sign-off
   boxes (name, initials, time, counts), outstanding items, every finding by category with its rule
   flags and the reviewer's decision and note, rules cited with their clauses, the audit trail, and a
   statement of the report's limits.

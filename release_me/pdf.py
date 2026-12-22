@@ -2,7 +2,7 @@
 
 Built from the same report and review state as the web page, so the two cannot
 disagree. A PDF made before every category is signed is marked DRAFT on every
-page; once all six are signed against this exact analysis it is marked FINAL.
+page; once all are signed against this exact analysis it is marked FINAL.
 
 WeasyPrint (https://doc.courtbouillon.org/weasyprint/) turns the HTML into the PDF.
 It needs the Pango system library; ``PdfUnavailable`` is raised if that is missing so
