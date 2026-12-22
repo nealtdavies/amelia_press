@@ -60,9 +60,15 @@
           </div>
         </div>
 
-        {% if report.notices %}
-        <div class="notices" role="note">{% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}</div>
-        {% endif %}
+        <div class="keyrow">
+          <section class="panel keypoints" aria-label="Key points"><h2>Key points</h2><ul id="keypoints"></ul></section>
+          <section class="panel coverage" aria-label="Scan coverage">
+            {% if gaps %}<h2>Not covered by this scan</h2>
+            <ul>{% for notice in gaps %}<li>{{ notice }}</li>{% endfor %}</ul>{% endif %}
+            {% if scan_notes %}<details><summary>How this scan was done ({{ scan_notes|length }})</summary>
+            <ul>{% for notice in scan_notes %}<li>{{ notice }}</li>{% endfor %}</ul></details>{% endif %}
+          </section>
+        </div>
 
         <div class="metrics" aria-label="Review status">
           <button type="button" class="metric selected" data-status="all"><span class="metric-label">Total findings</span><span class="metric-main"><span class="metric-icon">{{ icon("scan") }}</span><span class="metric-num">0</span></span></button>

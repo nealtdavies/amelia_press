@@ -14,6 +14,7 @@ from .redaction import build_redaction_list
 from .review import CATEGORY_LABELS, ReviewState, static_state
 from .rules import RULES
 from .series import SeriesReport
+from .summary import key_points, split_notices, visits
 
 _env = Environment(
     loader=PackageLoader("release_me", "templates"),
@@ -82,14 +83,17 @@ def render_html(
         "rules": {r["rule_id"]: r for r in rules_cited},
         "categories": [{"id": c.value, "label": label} for c, label in CATEGORY_LABELS.items()],
         "icons": ICONS,
+        "key_points": [p.model_dump(mode="json") for p in key_points(report)],
+        "visits": {f.finding_id: [[a.start_s, a.end_s] for a in visits(f)] for f in report.findings},
         "urls": urls,
     }
+    gaps, scan_notes = split_notices(report.notices)
     width, height = report.media.width, report.media.height
     return _env.get_template("report.html").render(
         report=report, page=page, urls=urls, review_enabled=review_enabled,
         css=_asset("report.css"), js=_asset("report.js"),
         redaction_rows=len(build_redaction_list(report).rows),
-        rules_cited=rules_cited,
+        rules_cited=rules_cited, gaps=gaps, scan_notes=scan_notes,
         duration_text=_length_text(report.media.duration_s),
         timecode_total=_hms(report.media.duration_s),
         aspect=f"{width} / {height}" if width and height else "16 / 9",

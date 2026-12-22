@@ -14,6 +14,9 @@
   const BUCKET_CLASS = { action_required: "action", needs_review: "review", cleared: "clear" };
   const SCAN_TEXT = { uncleared: "Uncleared", needs_review: "Needs review",
                       likely_cleared: "Likely cleared", not_required: "Not required" };
+  const SCAN_REASON = { uncleared: "No release on file", needs_review: "Check by eye",
+                        likely_cleared: "Matches a release", not_required: "No clearance needed" };
+  const TIMES_SHOWN = 8;
   const BOX_WINDOW_S = 1.0; // a detection is drawn while playback is within this of its sample time
   const PAGE_SIZE = 40;
   const IDENTITY_KEY = "release-me-reviewer";
@@ -21,7 +24,7 @@
 
   let review = data.review;
   const reviewEnabled = data.review_enabled;
-  const state = { cat: "all", status: "all", q: "", selected: null, showBoxes: true, limit: PAGE_SIZE, t: 0, visibleIds: new Set() };
+  const state = { cat: "all", status: "all", q: "", selected: null, showBoxes: true, limit: PAGE_SIZE, t: 0, visibleIds: new Set(), point: null };
   const duration = report.media.duration_s || 0;
   const findings = report.findings;
   const byId = new Map(findings.map(f => [f.finding_id, f]));
@@ -78,6 +81,16 @@
   const bucketOf = (f) => review.buckets[f.finding_id];
   const catOf = (f) => review.categories[f.finding_id];
   const startOf = (f) => (f.appearances.length ? f.appearances[0].start_s : 0);
+  const screenTime = (f) => f.appearances.reduce((sum, a) => sum + a.end_s - a.start_s, 0);
+  const visitsOf = (f) => data.visits[f.finding_id] || [];
+  // A face has no confidence of its own: only a match to a release does.
+  const showsConfidence = (f) => f.finding_type !== "person" || Boolean(f.release_match);
+  const seconds = (s) => (s >= 90 ? `${Math.round(s / 60)} min` : s < 1 ? "under a second" : `${Math.round(s)} s`);
+  function seenText(f) {
+    const n = visitsOf(f).length;
+    if (!n) return "No timecode";
+    return `On screen ${seconds(screenTime(f))} · ${n === 1 ? "once" : `${n} separate times`} · first at ${tc(startOf(f))}`;
+  }
   const catLabel = (id) => CATS.find(c => c.id === id).label;
   const overviewRow = (id) => review.overview.categories.find(c => c.category === id);
   const isSigned = (id) => Boolean(overviewRow(id).signoff);
@@ -185,15 +198,33 @@
   // ---------------------------------------------------------------- filtering
   function visible() {
     const q = state.q.toLowerCase();
-    return findings.filter(f =>
+    const only = state.point === null ? null : new Set(data.key_points[state.point].finding_ids);
+    return findings.filter(f => (!only || only.has(f.finding_id)) &&
       (state.cat === "all" || catOf(f) === state.cat)
       && (state.status === "all" || bucketOf(f) === state.status)
       && (!q || `${f.label} ${f.finding_type} ${JSON.stringify(f.attributes)}`.toLowerCase().includes(q)));
   }
-  const byQueue = (a, b) => BUCKET_RANK[bucketOf(a)] - BUCKET_RANK[bucketOf(b)] || startOf(a) - startOf(b);
+  const SEVERITY_RANK = { high: 0, warn: 1, info: 2 };
+  const severityOf = (f) => { const flag = topFlag(f); return flag ? SEVERITY_RANK[flag.severity] : 1; };
+  const byQueue = (a, b) => BUCKET_RANK[bucketOf(a)] - BUCKET_RANK[bucketOf(b)] || severityOf(a) - severityOf(b)
+    || screenTime(b) - screenTime(a);
   const byStart = (a, b) => startOf(a) - startOf(b);
 
   // ---------------------------------------------------------------- render: header, tiles, tabs
+  function renderKeyPoints() {
+    const list = $("#keypoints");
+    list.replaceChildren();
+    if (!data.key_points.length) list.append(h("li", { class: "mini" }, "Nothing in this programme needs attention from the scan."));
+    data.key_points.forEach((p, i) => list.append(h("li", {}, h("button", {
+      type: "button", class: `keypoint ${p.severity}`, "aria-pressed": String(state.point === i),
+      on: { click: () => {
+        state.point = state.point === i ? null : i;
+        state.cat = "all"; state.status = "all"; state.limit = PAGE_SIZE;
+        renderAll();
+      } },
+    }, h("span", { class: "kdot" }), h("span", {}, p.text)))));
+  }
+
   function renderPills() {
     const pill = $("#review-pill");
     if (!reviewEnabled) { pill.hidden = true; return; }
@@ -229,7 +260,7 @@
       const active = state.cat === id;
       tabs.append(h("button", {
         class: `cat${active ? " active" : ""}`, role: "tab", "aria-selected": String(active),
-        on: { click: () => { state.cat = id; state.limit = PAGE_SIZE; renderAll(); } },
+        on: { click: () => { state.cat = id; state.point = null; state.limit = PAGE_SIZE; renderAll(); } },
       }, icon(ic), label, count !== null ? h("span", { class: "catcount" }, count) : null,
       signed ? h("span", { class: "signed", title: "Signed off" }, icon("circle-check")) : null));
     };
@@ -310,7 +341,7 @@
     const f = state.selected ? byId.get(state.selected) : null;
     $("#sel-title").textContent = f ? f.label : "Nothing selected";
     $("#sel-meta").textContent = f
-      ? `${catLabel(catOf(f))} · ${f.appearances.map(a => `${tc(a.start_s)} – ${tc(a.end_s)}`).join(", ") || "no timecode"}`
+      ? `${catLabel(catOf(f))} · ${seenText(f)}`
       : "Select a marker or a finding to review";
     if (still && f && frameUrl(f)) {
       still.src = frameUrl(f);
@@ -338,7 +369,7 @@
       h("span", { class: "ftext" },
         h("div", { class: "ftitle" }, f.label),
         h("div", { class: "fmeta" }, catLabel(catOf(f)), "·",
-          flag && rules[flag.rule_id] ? rules[flag.rule_id].title : `${Math.round(f.confidence * 100)}% confidence`,
+          flag && rules[flag.rule_id] ? rules[flag.rule_id].title : SCAN_REASON[f.clearance],
           h("span", { class: "ftime" }, tc(startOf(f)))),
         h("div", { class: `fstatus ${BUCKET_CLASS[b]}` }, h("span", { class: "sdot" }), status))));
     }
@@ -387,25 +418,25 @@
     }
     const [title, copy] = actionCopy(f);
     box.append(h("div", { class: "resolution-label" }, "RECOMMENDED ACTION"), h("h3", {}, title),
-      h("p", {}, copy, ` Scan rating: ${SCAN_TEXT[f.clearance]}, ${Math.round(f.confidence * 100)}% confidence.`));
+      h("p", {}, copy, ` Scan rating: ${SCAN_TEXT[f.clearance]}${
+        showsConfidence(f) ? `, ${Math.round(f.confidence * 100)}% confidence` : ""}.`));
     if (reviewEnabled) box.append(decisionControls(f), mergeControls(f));
 
     const d = h("div", {});
     if (frameUrl(f)) d.append(h("img", { src: frameUrl(f), alt: `Frame for ${f.label}`, loading: "lazy" }));
-    if (f.flags.length) {
-      const order = { high: 0, warn: 1, info: 2 };
-      d.append(h("h4", {}, "Compliance flags"), h("ul", { class: "flaglist" }, [...f.flags]
-        .sort((a, b) => order[a.severity] - order[b.severity]).map(x => h("li", {},
-          h("span", { class: `badge ${x.severity}` }, x.rule_id), x.message,
-          rules[x.rule_id] ? h("span", { class: "clause" }, `${rules[x.rule_id].title} · ${rules[x.rule_id].source}`) : null))));
-    }
-    d.append(h("h4", {}, "Appearances"),
-      h("div", {}, f.appearances.map(a => `${tc(a.start_s)} – ${tc(a.end_s)}`).join(", ") || "—"));
-    const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
-    if (attrs.length) {
-      const dl = h("dl", { class: "kv" });
-      attrs.forEach(([k, v]) => dl.append(h("dt", {}, k.replaceAll("_", " ")), h("dd", {}, v)));
-      d.append(h("h4", {}, "Attributes"), dl);
+    const flagItem = x => h("li", {}, h("span", { class: `badge ${x.severity}` }, x.rule_id), x.message,
+      rules[x.rule_id] ? h("span", { class: "clause" }, `${rules[x.rule_id].title} · ${rules[x.rule_id].source}`) : null);
+    const flags = [...f.flags].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+    const main = flags.filter(x => x.severity !== "info");
+    if (main.length) d.append(h("h4", {}, "Why it is flagged"), h("ul", { class: "flaglist" }, main.map(flagItem)));
+    const chip = ([from, to]) => h("button", { type: "button", class: "timechip", on: { click: () => seek(from) } },
+      Math.floor(to) > Math.floor(from) ? `${tc(from)} – ${tc(to)}` : tc(from));
+    const seen = visitsOf(f);
+    d.append(h("h4", {}, "When it is seen"), h("p", {}, seenText(f)),
+      h("div", { class: "times" }, seen.slice(0, TIMES_SHOWN).map(chip)));
+    if (seen.length > TIMES_SHOWN) {
+      d.append(h("details", {}, h("summary", {}, `${seen.length - TIMES_SHOWN} more times`),
+        h("div", { class: "times" }, seen.slice(TIMES_SHOWN).map(chip))));
     }
     if (f.release_match) {
       d.append(h("h4", {}, "Release match"),
@@ -416,6 +447,14 @@
     if (f.alternative_matches.length) {
       d.append(h("h4", {}, "Alternative matches"), h("ul", {}, f.alternative_matches.map(m =>
         h("li", {}, `${m.full_name} (${m.release_id}) — ${Math.round(m.confidence * 100)}%`))));
+    }
+    const notes = flags.filter(x => x.severity === "info");
+    const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
+    if (notes.length || attrs.length) {
+      const dl = h("dl", { class: "kv" });
+      attrs.forEach(([k, v]) => dl.append(h("dt", {}, k.replaceAll("_", " ")), h("dd", {}, v)));
+      d.append(h("details", {}, h("summary", {}, "Technical details"),
+        notes.length ? h("ul", { class: "flaglist" }, notes.map(flagItem)) : null, dl));
     }
     $("#detail").replaceChildren(d);
   }
@@ -608,13 +647,13 @@
 
   // ---------------------------------------------------------------- wiring and first render
   function renderAll() {
-    renderPills(); renderMetrics(); renderTabs(); renderTimeline(); renderList();
+    renderPills(); renderKeyPoints(); renderMetrics(); renderTabs(); renderTimeline(); renderList();
     renderSelectedNote(); renderDetail(); renderSignoff(); renderAudit();
   }
 
   document.querySelectorAll(".metric").forEach(m => m.addEventListener("click", () => {
     state.status = state.status === m.dataset.status ? "all" : m.dataset.status;
-    state.limit = PAGE_SIZE; renderAll();
+    state.point = null; state.limit = PAGE_SIZE; renderAll();
   }));
   $("#search").addEventListener("input", (e) => { state.q = e.target.value; state.limit = PAGE_SIZE; renderTimeline(); renderList(); });
   $("#more").addEventListener("click", () => { state.limit += PAGE_SIZE; renderList(); });

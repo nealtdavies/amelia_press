@@ -23,6 +23,10 @@
   .status { display: inline-block; padding: 3pt 8pt; border-radius: 4pt; font-weight: 700; font-size: 9pt; margin: 6pt 0; }
   .status.final { background: #e7f6ee; color: #18785d; }
   .status.draft { background: #fff3dc; color: #a66613; }
+  .keypoints { list-style: none; margin: 0; padding: 0; }
+  .keypoints li { border-left: 3pt solid #8a93a0; padding: 2pt 8pt; margin: 3pt 0; }
+  .keypoints li.high { border-color: #b4232c; }
+  .keypoints li.warn { border-color: #a66613; }
   .notice { background: #fff3dc; color: #7a4a0a; border-left: 3pt solid #a66613; padding: 4pt 8pt; margin: 4pt 0; font-size: 8.5pt; }
   table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; }
   th, td { text-align: left; vertical-align: top; padding: 4pt 5pt; border-bottom: .5pt solid #d5dbe5; }
@@ -69,7 +73,11 @@
   <tr><th>Analysis digest (SHA-256)</th><td class="digest">{{ overview.report_sha256 }}</td></tr>
 </table>
 
-{% for notice in report.notices %}<div class="notice">{{ notice }}</div>{% endfor %}
+<h2>Key points</h2>
+{% if key_points %}<ul class="keypoints">{% for p in key_points %}<li class="{{ p.severity.value }}">{{ p.text }}</li>{% endfor %}</ul>
+{% else %}<p>The scan found nothing that needs attention.</p>{% endif %}
+{% if gaps %}<h3>Not covered by this scan</h3>
+{% for notice in gaps %}<div class="notice">{{ notice }}</div>{% endfor %}{% endif %}
 {% if shots_omitted %}<div class="notice">Screenshots are printed for {{ shots_shown }} of the {{ shots_eligible }} findings that have a picture. Children and high-severity findings come first; the rest are in the interactive report.</div>{% endif %}
 
 <h2>Summary</h2>
@@ -119,6 +127,8 @@
       <td><b>{{ f.label }}</b>{% if f.match %}<div class="small muted">Release: {{ f.match }}</div>{% endif %}
         {% if f.shot %}<div class="shot"><img src="{{ f.shot }}" alt="Frame for {{ f.id }}"><div class="cap">{{ f.shot_caption }}</div></div>{% endif %}
         {% for fl in f.flags %}<div class="flag {{ fl.severity }}"><b>{{ fl.rule_id }}</b> {{ fl.message }}</div>{% endfor %}
+        {% for e in f.evidence %}<div class="small">{{ e }}</div>{% endfor %}
+        {% if f.noted %}<div class="small muted">Also noted: {{ f.noted }}</div>{% endif %}
         {% if f.decision %}<div class="decision"><b>{{ "Cleared" if f.decision.decision.value == "cleared" else "Marked action required" }}</b> by {{ f.decision.reviewer }} ({{ f.decision.initials }}), {{ stamp(f.decision.decided_at) }}{% if f.decision.note %}<br>“{{ f.decision.note }}”{% endif %}</div>{% endif %}</td>
       <td class="mono">{{ f.times }}</td>
       <td>{{ f.scan }}</td>
@@ -145,6 +155,7 @@
 {% else %}<p class="muted">No reviewer actions have been recorded.</p>{% endif %}
 
 <h2>Limits of this report</h2>
+{% if scan_notes %}<ul class="small">{% for notice in scan_notes %}<li>{{ notice }}</li>{% endfor %}</ul>{% endif %}
 <p class="small">This report comes from AI-assisted screening followed by human review. The scan does not establish any legal requirement, and a flag is not a finding of breach. Reviewer identities are typed names and initials, not authenticated accounts. A sign-off covers only the analysis whose digest is shown on the first page.</p>
 
 </body>

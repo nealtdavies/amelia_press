@@ -17,10 +17,11 @@ from typing import Any
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 
-from .models import Finding, Report
+from .models import Finding, FindingType, Report, Severity
 from .review import CATEGORY_LABELS, Bucket, ReviewState
 from .rules import RULES
 from .shots import ShotSet, build_shots
+from .summary import key_points, screen_seconds, split_notices, visits
 
 _env = Environment(
     loader=PackageLoader("release_me", "templates"),
@@ -32,8 +33,9 @@ _BUCKET_TEXT = {Bucket.ACTION_REQUIRED: "Action required", Bucket.NEEDS_REVIEW: 
 _SCAN_TEXT = {"uncleared": "Uncleared", "needs_review": "Needs review",
               "likely_cleared": "Likely cleared", "not_required": "Not required"}
 _SEVERITY_ORDER = {"high": 0, "warn": 1, "info": 2}
-MAX_TIMECODES = 8  # a logo seen hundreds of times must not print hundreds of ranges
+MAX_TIMECODES = 6  # a logo seen hundreds of times must not print hundreds of ranges
 EXAMPLES_PER_SIGNOFF = 3
+MAX_EVIDENCE = 8  # for a row that gathers several things, what each one is
 
 
 class PdfUnavailable(RuntimeError):
@@ -50,7 +52,8 @@ def _stamp(moment: datetime) -> str:
 
 
 def _times(finding: Finding) -> str:
-    spans = [f"{_hms(a.start_s)}–{_hms(a.end_s)}" for a in finding.appearances]
+    spans = [f"{_hms(a.start_s)}–{_hms(a.end_s)}" if int(a.end_s) > int(a.start_s) else _hms(a.start_s)
+             for a in visits(finding)]
     if not spans:
         return "—"
     extra = len(spans) - MAX_TIMECODES
@@ -65,12 +68,17 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
         "id": finding.finding_id,
         "label": finding.label,
         "times": _times(finding),
-        "scan": f"{_SCAN_TEXT[finding.clearance.value]}, {round(finding.confidence * 100)}%",
+        # A face has no confidence of its own: only a match to a release does.
+        "scan": _SCAN_TEXT[finding.clearance.value] + (
+            f", {round(finding.confidence * 100)}%"
+            if finding.finding_type is not FindingType.PERSON or finding.release_match else ""),
         "status": _BUCKET_TEXT[state.buckets[finding.finding_id]],
         "bucket": state.buckets[finding.finding_id].value,
         "decision": decision,
         "flags": [{"rule_id": f.rule_id, "severity": f.severity.value, "message": f.message}
-                  for f in flags],
+                  for f in flags if f.severity is not Severity.INFO],
+        "noted": ", ".join(f.rule_id for f in flags if f.severity is Severity.INFO),
+        "evidence": [e.detail for e in finding.evidence[:MAX_EVIDENCE]] if "grouped" in finding.attributes else [],
         "match": (f"{finding.release_match.full_name} ({finding.release_match.release_id})"
                   if finding.release_match else None),
         "shot": shots.images.get(finding.finding_id),
@@ -94,12 +102,15 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
     sections = []
     for row in overview.categories:
         members = [f for f in report.findings if state.categories[f.finding_id] is row.category]
-        members.sort(key=lambda f: (f.appearances[0].start_s if f.appearances else 0.0))
+        members.sort(key=lambda f: (min((_SEVERITY_ORDER[x.severity.value] for x in f.flags), default=1),
+                                    -screen_seconds(f)))
         sections.append({"overview": row,
                          "findings": [_finding_row(f, state, shots) for f in members]})
     outstanding = [(CATEGORY_LABELS[state.categories[f.finding_id]], f)
                    for f in report.findings if state.buckets[f.finding_id] is not Bucket.CLEARED]
+    gaps, scan_notes = split_notices(report.notices)
     return _env.get_template("report_pdf.html").render(
+        key_points=key_points(report), gaps=gaps, scan_notes=scan_notes,
         report=report, overview=overview, sections=sections,
         final=overview.complete,
         outstanding=[{"category": c, "id": f.finding_id, "label": f.label,

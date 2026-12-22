@@ -4,8 +4,11 @@ from datetime import UTC, datetime
 
 from release_me.models import (Box, ClearanceStatus, Finding, FindingType, MediaInfo, Report, RuleFlag, Severity,
                                TimeRange)
+from release_me.pdf import render_pdf_html
 from release_me.redaction import build_redaction_list
-from release_me.summary import key_points, split_notices
+from release_me.report import render_html
+from release_me.review import static_state
+from release_me.summary import key_points, split_notices, visits
 
 
 def _flag(rule: str, severity: Severity) -> RuleFlag:
@@ -63,3 +66,24 @@ def test_two_faces_in_one_group_get_a_blur_row_each() -> None:
     rows = build_redaction_list(_report(grouped, alone)).rows
     assert sorted(r.box.w for r in rows if r.finding_id == "P1") == [0.1, 0.1]
     assert [round(r.box.w, 2) for r in rows if r.finding_id == "P2"] == [0.9]
+
+
+def test_short_gaps_are_joined_for_reading_but_long_ones_are_not() -> None:
+    finding = _finding("P1", FindingType.PERSON, "One").model_copy(update={"appearances": [
+        TimeRange(start_s=s, end_s=e) for s, e in ((0, 2), (4, 5), (30, 31))]})
+    assert [(v.start_s, v.end_s) for v in visits(finding)] == [(0, 5), (30, 31)]
+    assert len(build_redaction_list(_report(finding)).rows) == 3  # the blur list keeps them apart
+
+
+def test_the_page_and_the_pdf_lead_with_key_points_and_fold_method_notes_away() -> None:
+    report = _report(_finding("P1", FindingType.PERSON, "One", ClearanceStatus.UNCLEARED,
+                              [_flag("HSE-04", Severity.WARN)]),
+                     _finding("L1", FindingType.LOGO, "Unclear logos to check (2)", grouped="2"))
+    report.notices = ["Music was NOT identified: no service.", "Flags are not treated as branding."]
+    page = render_html(report)
+    assert page.index("Not covered by this scan") < page.index("Music was NOT identified")
+    assert page.index("How this scan was done (1)") < page.index("Flags are not treated as branding.")
+    pdf = render_pdf_html(report, static_state(report), datetime(2026, 1, 1, tzinfo=UTC))
+    assert pdf.index("Key points") < pdf.index("1 person on screen has no signed release") < pdf.index("Summary")
+    assert pdf.index("Limits of this report") < pdf.index("Flags are not treated as branding.")
+    assert "Uncleared, 0%" not in pdf  # a face has no confidence of its own

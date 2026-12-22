@@ -8,20 +8,33 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from .models import ClearanceStatus, Finding, FindingType, Report, Severity
+from .models import ClearanceStatus, Finding, FindingType, Report, Severity, TimeRange
 from .review import Category, category_of
 
 MAX_NAMES = 5
+VISIT_GAP_S = 5.0
 _SETTLED = (ClearanceStatus.LIKELY_CLEARED, ClearanceStatus.NOT_REQUIRED)
 # A notice containing one of these says something was NOT covered, so it is never folded away.
 _GAP_WORDS = ("not checked", "were not analysed", "were not checked", "not identified", "not configured", "could not",
-              "mock", "placeholder")
+              "mock", "placeholder", "upload quality")
 
 
 class KeyPoint(BaseModel):
     severity: Severity
     text: str
     finding_ids: list[str] = []
+
+
+def visits(finding: Finding, gap_s: float = VISIT_GAP_S) -> list[TimeRange]:
+    """Appearances for people to read: ones with only a short gap between them are shown as one.
+    The blur list keeps every separate range."""
+    joined: list[TimeRange] = []
+    for a in sorted(finding.appearances, key=lambda a: a.start_s):
+        if joined and a.start_s - joined[-1].end_s <= gap_s:
+            joined[-1] = TimeRange(start_s=joined[-1].start_s, end_s=max(joined[-1].end_s, a.end_s))
+        else:
+            joined.append(TimeRange(start_s=a.start_s, end_s=a.end_s))
+    return joined
 
 
 def _plural(n: int, one: str, many: str | None = None) -> str:
@@ -69,8 +82,9 @@ def key_points(report: Report) -> list[KeyPoint]:
             add(Severity.HIGH, [f], f"{_plural(n, 'young-looking face')} seen only for a moment. Check for children.")
         else:
             add(Severity.INFO, [f], f"{_plural(n, 'other face')} seen only for a moment.")
+    other = "other " if children else ""
     unreleased = [f for f in adults if f.clearance is ClearanceStatus.UNCLEARED]
-    add(Severity.HIGH, unreleased, f"{_plural(len(unreleased), 'other person', 'other people')} on screen "
+    add(Severity.HIGH, unreleased, f"{_plural(len(unreleased), other + 'person', other + 'people')} on screen "
         f"{'has' if len(unreleased) == 1 else 'have'} no signed release on file.")
     partial = [f for f in adults if f.clearance is ClearanceStatus.NEEDS_REVIEW]
     add(Severity.WARN, partial, f"{_plural(len(partial), 'person', 'people')} may match a release: confirm.")

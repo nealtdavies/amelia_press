@@ -9,7 +9,8 @@ of anyone not confirmed adult blacked out first (see [GOOGLE.md](GOOGLE.md)).
 Each detected face is a *sighting*: the frame, a fingerprint, and whether it is **clear** (at least 4% of the
 frame wide, detector score at least 0.9).
 
-1. Clear sightings are grouped by average-link merging. **Two faces in one frame are never the same person**,
+1. Clear sightings are grouped by average-link merging (cosine 0.42 or more; averages of groups look more
+   alike than single faces do, so this is stricter than the model's 0.363). **Two faces in one frame are never the same person**,
    so groups that were ever seen together are never merged.
 2. A group with at least 3 clear sightings is a person. Weaker sightings join a person only if they match at
    the published SFace threshold (cosine 0.363), are not in a frame where that person already appears, and
@@ -38,11 +39,45 @@ SFace and YuNet published figures (opencv_zoo READMEs): YuNet 0.834 / 0.824 / 0.
 WIDER Face); SFace 0.9940 accuracy (the README does not name the data set). Both are for cleaner images than
 a compressed broadcast.
 
+## Age (`release_me/age.py`)
+
+The FairFace age model runs on our own servers and gives a probability for each age range. Several clear faces of
+each person are averaged, and the result is one of three:
+
+| Result | When | What happens |
+|---|---|---|
+| Clearly young | Under-20 probability 0.50 or more | Treated as a child (HSE-01), listed under Children |
+| Adult | Under-20 at most 0.16, **and** 30-or-over at least 0.50, **and** 3 or more clear faces | No age flag |
+| Age check | Everything else | One flag (HSE-04): confirm they are 18 or over |
+
+This is the "Challenge 25" idea: the scan never calls someone in their late teens or twenties an adult. The
+model's published accuracy is 0.589 across its age ranges, with 0.42 recall for ages 10 to 19, so it cannot
+settle anyone's age; it only decides who a person must check. An age-check face is blacked out before frames go to
+Google and in the PDF, like a child's.
+
+## Faces seen for a moment
+
+People with fewer than 3 clear views and 5 seconds or less on screen, and with no name or release match, are gathered
+into at most two rows: "Possible children seen briefly" and "Faces seen briefly". Every time and position is kept, so
+each can be stepped through and is still on the blur list.
+
+## Four test programmes
+
+| | Single people reported | Gathered |
+|---|---|---|
+| Escape to the Country | 7 | 9 faces |
+| The Rap Game UK | 9 | 2 faces |
+| Wife Swap Australia | 9 (3 possible children) | 20 faces, 3 possible children |
+| Supernanny | 12 (4 possible children) | 17 faces, 8 possible children |
+
+Only the first was checked by someone who knows the show. The others were judged from pictures of the faces.
+The 0.42 rule was added because Wife Swap joined a young boy to an adult woman at 0.363.
+
 ## Known limits
 
 * A face the detector never finds (turned away, looking down, very small) is not grouped and not blacked out.
   The report says so. Seen on the test episode in some three-person shots.
-* The 4% width, the 3 and 5 sighting counts and the 0.363 threshold come from one programme and the models'
+* The 4% width and the sighting counts come from four programmes, judged by eye, and the models'
   documentation. They need checking on more programmes, ideally with release headshots.
 * Without release headshots nobody is *identified*; people are only grouped.
 * **Some known people stay among the brief appearances.** On the test episode, 4 of the 9 brief appearances
@@ -54,7 +89,6 @@ a compressed broadcast.
   an unreleased person, an unplaced face only costs the reviewer a look, so the rule stays strict. Better
   fixes to try: a higher-quality master (these faces were 27 to 65 px on a 0.7 Mbps 720p copy), denser
   sampling around faces so they can be tracked.
-* Age is not estimated yet, so every person is treated as not confirmed adult.
 * Speed: 53 s to find and group 1,562 frames on four CPU cores; the grouping itself takes under a second.
 * Run on a few hundred real faces, brief appearances are the place to look for a split person or a
   merged pair. A reviewer can now **merge** two findings that are one person (see REVIEW.md). Splitting
