@@ -48,13 +48,21 @@ def unique_frames(
 
     The coverage floor is a clearance safeguard: a similar-looking frame (same
     set, new contributor or prop) is never suppressed for long.
+
+    Each frame returned carries ``until_s``: the time of the first later frame that looked different.
     """
     kept: list[tuple[int, Frame]] = []
+    held = False  # is the last kept picture still on screen?
     for frame in frames:
         h = dhash(frame.path)
+        if held:
+            last_hash, last = kept[-1]
+            kept[-1] = (last_hash, last.model_copy(update={"until_s": frame.timestamp_s}))
+            held = hamming(h, last_hash) <= max_distance
         stale = not kept or frame.timestamp_s - kept[-1][1].timestamp_s >= coverage_interval_s
         if stale or all(hamming(h, k) > max_distance for k, _ in kept):
             kept.append((h, frame))
+            held = True
     return [f for _, f in kept]
 
 

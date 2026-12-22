@@ -5,16 +5,20 @@ from __future__ import annotations
 import logging
 import math
 import shutil
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
 from . import media
 from .compliance import (
     ProgrammeContext,
+    age_check_flag,
     assess_minor,
     brand_prominence,
     flag,
     incidental_reason,
+    is_brief_background,
+    is_own_brand,
     is_possible_minor,
     sensitive_place_flag,
 )
@@ -113,14 +117,21 @@ def _person_finding(
         clearance = ClearanceStatus.NOT_REQUIRED
         incidental_flag = flag("HSE-02", Severity.INFO, reason)
     else:
-        label = f"Unidentified person {idx}" + (" (possible minor)" if minor else "")
+        background = (person.age_band is AgeBand.AGE_CHECK and person.clear_sightings < MIN_CLEAR_SIGHTINGS
+                      and is_brief_background(person, thresholds))
+        label = (f"Background face {idx}" if background
+                 else f"Unidentified person {idx}" + (" (possible minor)" if minor else ""))
         confidence = 0.0
-        clearance = ClearanceStatus.UNCLEARED
+        clearance = ClearanceStatus.NEEDS_REVIEW if background else ClearanceStatus.UNCLEARED
         evidence.append(Evidence(kind="release_status", detail="No matching release found"))
 
     flags = [incidental_flag] if incidental_flag is not None else []
     if minor:
         clearance, flags = assess_minor(person, release, clearance, ctx)
+    if (age_flag := age_check_flag(person, release)) is not None:
+        flags.append(age_flag)
+        if clearance is ClearanceStatus.LIKELY_CLEARED:
+            clearance = ClearanceStatus.NEEDS_REVIEW
     has_consent = release is not None and release.signed and (not minor or bool(release.consent_by))
     if (place_flag := sensitive_place_flag(ctx, has_consent)) is not None:
         flags.append(place_flag)
@@ -139,6 +150,61 @@ def _person_finding(
         flags=flags,
         boxes=person.boxes,
     )
+
+
+def _seen_briefly(person: PersonCandidate, finding: Finding, thresholds: Thresholds) -> bool:
+    """Too few clear views to say who this is, and on screen only for a moment."""
+    return (0 < person.sightings and person.clear_sightings < MIN_CLEAR_SIGHTINGS
+            and finding.release_match is None and finding.clearance is not ClearanceStatus.NOT_REQUIRED
+            and not (person.on_screen_name or person.spoken_name or person.public_figure_name)
+            and sum(a.end_s - a.start_s for a in person.appearances) <= thresholds.incidental_max_screen_s)
+
+
+def _people_findings(people: list[PersonCandidate], releases: list[ReleaseRecord], ctx: ProgrammeContext,
+                     thresholds: Thresholds) -> list[Finding]:
+    """One finding per person, except that faces glimpsed for a moment are gathered into (at most) two:
+    those who look like children, and everyone else. Every time and position is kept, so each one can
+    still be stepped through, and is still on the blur list."""
+    glimpsed: dict[bool, list[PersonCandidate]] = {True: [], False: []}
+    for person in people:
+        finding = _person_finding(0, person, releases, ctx, thresholds)
+        if _seen_briefly(person, finding, thresholds):
+            glimpsed[any(f.rule_id == "HSE-01" for f in finding.flags)].append(person)
+    glimpsed = {child: group if len(group) > 1 else [] for child, group in glimpsed.items()}  # one is not a group
+    gathered = {p.track_id for group in glimpsed.values() for p in group}
+    main = [p for p in people if p.track_id not in gathered]
+    findings = [_person_finding(i, p, releases, ctx, thresholds) for i, p in enumerate(main, start=1)]
+    for child in (True, False):
+        if glimpsed[child]:
+            members = [_person_finding(0, p, releases, ctx, thresholds) for p in glimpsed[child]]
+            findings.append(_glimpsed_finding(len(findings) + 1, glimpsed[child], members, child, thresholds))
+    return findings
+
+
+def _glimpsed_finding(idx: int, people: list[PersonCandidate], members: list[Finding], child: bool,
+                      thresholds: Thresholds) -> Finding:
+    n = len(people)
+    large = sum((p.max_frame_share or 1.0) >= thresholds.incidental_max_frame_share for p in people)
+    flags = list({f.rule_id: f for m in members for f in m.flags}.values())  # every rule any of them raised
+    if child:
+        label, clearance = f"Possible children seen briefly ({n})", ClearanceStatus.UNCLEARED
+        lead = flag("HSE-01", Severity.HIGH, f"{n} faces look young, each seen for a moment. "
+                    "Treated as children until someone has checked.")
+    else:
+        label, clearance = f"Faces seen briefly ({n})", ClearanceStatus.NEEDS_REVIEW
+        lead = flag("HSE-04", Severity.WARN, f"{n} faces, each seen for a moment"
+                    + (f", {large} of them large in the picture" if large else "")
+                    + ". Many will be a contributor turning away. Check that none is a stranger who needs a "
+                      "release, or under 18.")
+    biggest = max(people, key=lambda p: p.max_frame_share or 0.0)
+    attributes = {"grouped": str(n), "age_band": AgeBand.UNKNOWN.value if child else AgeBand.AGE_CHECK.value}
+    if biggest.thumbnail_frame is not None:
+        attributes["thumbnail_frame"] = str(biggest.thumbnail_frame)
+    return Finding(
+        finding_id=f"P{idx:03d}", finding_type=FindingType.PERSON, label=label, confidence=0.0, clearance=clearance,
+        appearances=sorted((a for p in people for a in p.appearances), key=lambda a: a.start_s),
+        attributes=attributes, flags=[lead, *(f for f in flags if f.rule_id != lead.rule_id)],
+        boxes=sorted((b for p in people for b in p.boxes), key=lambda b: b.t_s))
 
 
 def _item_clearance(item: DetectedItem, releases: list[ReleaseRecord]) -> tuple[ClearanceStatus, list[Evidence]]:
@@ -163,6 +229,7 @@ def build_findings(
     frames: list[Frame],
     transcript: list[TranscriptSegment] | None = None,
     thresholds: Thresholds = Thresholds(),
+    own_brands: Sequence[str] = (),
 ) -> list[Finding]:
     transcript = transcript or []
     reportable = [i for i in items if i.finding_type is not FindingType.IDENTIFIER]
@@ -172,8 +239,7 @@ def build_findings(
         archive=[i for i in items if i.finding_type is FindingType.ARTWORK
                  and i.attributes.get("material") == "archive"],
     )
-    findings = [_person_finding(i + 1, p, releases, ctx, thresholds)
-                for i, p in enumerate(people)]
+    findings = _people_findings(people, releases, ctx, thresholds)
     prefix = {FindingType.LOGO: "L", FindingType.ARTWORK: "A",
               FindingType.LOCATION: "G", FindingType.MUSIC: "M"}
     counters: dict[FindingType, int] = {}
@@ -185,6 +251,10 @@ def build_findings(
         if item.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
             measures, flags = brand_prominence(item, transcript, thresholds)
             attributes.update(measures)
+            if item.finding_type is FindingType.LOGO and is_own_brand(item.label, own_brands):
+                clearance, flags = ClearanceStatus.NOT_REQUIRED, []
+                attributes["own_brand"] = "yes"
+                extra = [Evidence(kind="rule", detail="Listed at upload as the channel's or producer's own brand")]
         elif item.finding_type is FindingType.MUSIC:
             flags = [flag("BRD-01", Severity.INFO,
                           "Check editorial justification for this musical reference (also Ofcom 9.5)."),
@@ -245,10 +315,15 @@ def _fact_findings(
     claims = providers.facts.extract_claims(transcript, on_screen)
     plan.fact_claims = len(claims)
     domains = search_domains()
+    verify_all = getattr(providers.facts, "verify_all", None)  # several at a time, where supported
+    checked = (verify_all(claims, domains, plan.searches_per_claim) if verify_all
+               else [providers.facts.verify(c, domains, plan.searches_per_claim) for c in claims])
+    usage = getattr(providers.facts, "usage", None)
+    if usage is not None:
+        plan.measured_facts = (usage.input_tokens, usage.output_tokens, usage.searches)
     findings: list[Finding] = []
-    for n, claim in enumerate(claims, start=1):
-        result = assess_claim(claim, providers.facts.verify(claim, domains,
-                                                            plan.searches_per_claim))
+    for n, (claim, sources) in enumerate(zip(claims, checked, strict=True), start=1):
+        result = assess_claim(claim, sources or [])
         findings.append(Finding(
             finding_id=f"F{n:03d}",
             finding_type=FindingType.FACT,
@@ -278,30 +353,35 @@ def _artwork_frames(items: list[DetectedItem], keyframes: list[Frame]) -> list[F
     (a title card is how a match on the programme's own graphics is recognised)."""
     chosen: dict[int, Frame] = {}
     for item in items:
-        if item.finding_type is FindingType.ARTWORK and keyframes:
+        # Only whole-frame matches can be a title card; a picture on a wall (``seen_in_frames``) cannot.
+        if item.finding_type is FindingType.ARTWORK and keyframes and "seen_in_frames" not in item.attributes:
             for appearance in item.appearances:
                 frame = min(keyframes, key=lambda f: abs(f.timestamp_s - appearance.start_s))
                 chosen[frame.index] = frame
     return sorted(chosen.values(), key=lambda f: f.timestamp_s)
 
 
-def _coverage_notices(plan: CallPlan, shots: int, faces: int, info: MediaInfo) -> list[str]:
+def _coverage_notices(plan: CallPlan, shots: int, faces: int, info: MediaInfo, *,
+                      pictures: bool = True, public_figures: bool = True, music: bool = True) -> list[str]:
     """Say so whenever a paid stage looked at fewer items than the programme has, whether the cap
-    or the budget caused it. Coverage that is silently partial would read as an all-clear."""
+    or the budget caused it. Coverage that is silently partial would read as an all-clear. Stages that
+    are not connected at all are left out: another notice already says they were not done."""
     notices = []
-    for label, checked, total, unit in (
-        ("Logo detection", plan.logo_frames, shots, "distinct shots"),
-        ("Location detection", plan.landmark_frames, shots, "distinct shots"),
-        ("Web matching of artwork and archive", plan.web_frames, shots, "distinct shots"),
-        ("On-screen text reading", plan.text_frames, shots, "distinct shots"),
-        ("Public-figure lookup", plan.celebrity_faces, faces, "faces"),
-        ("Music identification", plan.music_requests,
-         math.ceil(info.duration_s / MUSIC_WINDOW_S) if info.has_audio else 0, "ten-second windows"),
-    ):
-        if checked < total:
-            spread = "spread evenly through the programme" if unit != "faces" else "the first in order"
-            notices.append(f"{label} covered {checked} of {total} {unit} ({spread}); "
-                           "the rest were not analysed.")
+    partial = [(label, checked) for label, checked, used in (
+        ("logos", plan.logo_frames, True), ("locations", plan.landmark_frames, True),
+        ("published images", plan.web_frames, True), ("pictures and posters", plan.object_frames, pictures),
+        ("on-screen text", plan.text_frames, True)) if used and checked < shots]
+    if partial:
+        notices.append(f"Of {shots} distinct shots, the number examined was: "
+                       + ", ".join(f"{label} {checked}" for label, checked in partial)
+                       + " (spread evenly through the programme). The rest were not analysed for these.")
+    windows = math.ceil(info.duration_s / MUSIC_WINDOW_S) if info.has_audio else 0
+    if public_figures and plan.celebrity_faces < faces:
+        notices.append(f"Public-figure lookup covered {plan.celebrity_faces} of {faces} faces (longest on screen "
+                       "first); the rest were not analysed.")
+    if music and plan.music_requests < windows:
+        notices.append(f"Music identification covered {plan.music_requests} of {windows} ten-second windows (spread "
+                       "evenly through the programme); the rest were not analysed.")
     return notices
 
 
@@ -320,6 +400,7 @@ def run_pipeline(
     thresholds: Thresholds = Thresholds(),
     series: str | None = None,
     transmission_date: date | None = None,
+    own_brands: Sequence[str] = (),
 ) -> Report:
     log.info("job %s: probing", job_id)
     info = media.probe(video)
@@ -342,14 +423,18 @@ def run_pipeline(
         duration_s=info.duration_s, unique_frames=len(keyframes), face_clusters=len(lookup),
         source_gb=source_gb, budget_usd=budget_usd, caps=caps,
         has_audio=info.has_audio, public_figures=allow_public_figures,
+        fact_checking=providers.facts is not None, music=bool(providers.audio),
+        pictures=any(vp.price_key == "vision_object" for vp in providers.visual),
     )
     allowance = {"vision_logo": plan.logo_frames, "vision_landmark": plan.landmark_frames,
-                 "vision_web": plan.web_frames, "vision_text": plan.text_frames}
+                 "vision_web": plan.web_frames, "vision_object": plan.object_frames,
+                 "vision_text": plan.text_frames}
 
     # Paid stages, each limited to the planner's allowance.
     providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
     items: list[DetectedItem] = []
     provider_notices: list[str] = []
+    extra_units: dict[str, int] = {}
     mask_dir = work_dir / "masked"
     masked_frames: set[int] = set()
     try:
@@ -364,10 +449,18 @@ def run_pipeline(
                 # CHD-08: nothing that might show a child's face leaves our servers.
                 masked = mask_frames(sample, people, mask_dir)
                 sample, masked_frames = masked.frames, masked_frames | masked.masked_indices
+            if hasattr(vp, "title"):
+                vp.title = title
+            if hasattr(vp, "max_lookups"):
+                vp.max_lookups = plan.picture_lookups
             items.extend(vp.analyse(sample))
+            for key, used in getattr(vp, "extra_units", {}).items():
+                extra_units[key] = extra_units.get(key, 0) + used
             provider_notices.extend(getattr(vp, "notices", []))
     finally:
         shutil.rmtree(mask_dir, ignore_errors=True)  # masked copies exist only for the job
+    plan.picture_lookups = extra_units.get("vision_web", 0)
+    plan.logo_readings = extra_units.get("vision_text", 0)
     if masked_frames:
         provider_notices.append(
             f"Faces of people not confirmed as adult were blacked out in {len(masked_frames)} frame(s) before "
@@ -386,8 +479,12 @@ def run_pipeline(
     items, own_notices = remove_own_graphics(items, own_graphics_windows(title, ocr_items), title)
     items, location_notices = corroborate_locations(items, transcript, ocr_items)
     provider_notices.extend([*own_notices, *location_notices])
-    findings = build_findings(people, items, releases, frames, transcript, thresholds)
-    findings += _fact_findings(providers, transcript, items, frames, plan)
+    findings = build_findings(people, items, releases, frames, transcript, thresholds, own_brands)
+    if providers.facts is not None and hasattr(providers.facts, "title"):
+        providers.facts.title = title  # context for resolving "here" and "the show"
+    findings += _fact_findings(providers, transcript, ocr_items, frames, plan)
+    fact_notices = getattr(providers.facts, "notices", [])
+    provider_notices.extend(fact_notices)
     matched = {f.release_match.release_id for f in findings if f.release_match}
     cost = plan.cost(budget_usd)
     notices = [REVIEW_NOTICE, *provider_notices]
@@ -401,11 +498,13 @@ def run_pipeline(
     if allow_public_figures and skipped:
         notices.append(f"Public-figure lookup skipped for {skipped} face(s) not confirmed as adult "
                        "(CHD-08: possible minors are never sent to third parties).")
-    notices.extend(_coverage_notices(plan, len(keyframes), len(lookup), info))
+    notices.extend(_coverage_notices(
+        plan, len(keyframes), len(lookup), info, music=bool(providers.audio), public_figures=allow_public_figures,
+        pictures=any(vp.price_key == "vision_object" for vp in providers.visual)))
     if cost.trimmed:
         dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
         notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")
-    if plan.fact_claims:
+    if plan.fact_claims and not any("could not be checked (" in n for n in fact_notices):
         notices.append(f"All {plan.fact_claims} fact(s) found were checked (HSE-03). Fact checks "
                        f"are not limited by the budget cap: ${cost.outside_budget_usd:.2f}.")
     return Report(

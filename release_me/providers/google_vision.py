@@ -19,7 +19,8 @@ Every frame passed in has already had the faces of anyone not confirmed adult bl
 
 Appearances. A detection in one analysed frame is taken to last until the next analysed frame,
 at most ``COVERAGE_INTERVAL_S`` (10 s) later, because near-identical frames were removed
-before analysis. That can over-state how long something was held (it errs towards flagging
+before analysis, or until the picture is known to have changed (``Frame.until_s``) if that is sooner.
+That can over-state how long something was held (it errs towards flagging
 undue prominence), never under-state it; the last frame of a run is a single moment.
 """
 
@@ -28,13 +29,15 @@ from __future__ import annotations
 import base64
 import io
 import re
+from collections import deque
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from ..keyframes import COVERAGE_INTERVAL_S
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame, TimeRange
@@ -71,6 +74,9 @@ def appearance_ranges(positions: list[int], frames: list[Frame]) -> list[TimeRan
         last = frames[ordered[j]].timestamp_s
         following = ordered[j] + 1
         end = min(frames[following].timestamp_s, last + COVERAGE_INTERVAL_S) if following < len(frames) else last
+        until = frames[ordered[j]].until_s
+        if until is not None:  # the picture is known to have changed by then
+            end = min(end, max(until, last))
         ranges.append(TimeRange(start_s=start, end_s=max(end, last)))
         i = j + 1
     return ranges
@@ -119,21 +125,29 @@ class _VisionProvider:
     def __init__(self, client: GoogleApiClient) -> None:
         self._client = client
         self.notices: list[str] = []
+        self.extra_units: dict[str, int] = {}  # paid follow-up calls made while parsing, by price key
 
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         raise NotImplementedError
 
     def analyse(self, frames: list[Frame]) -> list[DetectedItem]:
-        self.notices = []
+        self.notices, self.extra_units = [], {}
         hits: list[Hit] = []
         failed: list[tuple[float, str]] = []  # (time in the programme, what Google said)
-        for batch in _batches(frames):
-            try:
-                replies = self._call([data for _, _, data, _ in batch])
-                if len(replies) != len(batch):
-                    raise GoogleApiError(f"Google answered {len(replies)} of {len(batch)} images")
-            except GoogleApiError as exc:
-                failed += [(frame.timestamp_s, str(exc)) for _, frame, _, _ in batch]
+        sent: deque[list[tuple[int, Frame, bytes, tuple[int, int]]]] = deque()
+
+        def payloads() -> Iterator[dict[str, Any]]:
+            for batch in _batches(frames):
+                sent.append(batch)
+                yield self._payload([data for _, _, data, _ in batch])
+
+        for answer in self._client.post_many(VISION_URL, payloads()):
+            batch = sent.popleft()
+            replies = [] if isinstance(answer, GoogleApiError) else answer.get("responses", [])
+            if len(replies) != len(batch):
+                problem = (str(answer) if isinstance(answer, GoogleApiError)
+                           else f"Google answered {len(replies)} of {len(batch)} images")
+                failed += [(frame.timestamp_s, problem) for _, frame, _, _ in batch]
                 continue
             for (position, frame, _data, size), reply in zip(batch, replies, strict=True):
                 if "error" in reply:
@@ -152,10 +166,12 @@ class _VisionProvider:
                                 "those frames were NOT checked.")
         return self.parse(hits, frames)
 
-    def _call(self, images: list[bytes]) -> list[dict[str, Any]]:
-        payload = {"requests": [{"image": {"content": base64.b64encode(data).decode("ascii")},
-                                 "features": [{"type": self.feature}]} for data in images]}
-        return self._client.post_json(VISION_URL, payload).get("responses", [])
+    def _payload(self, images: list[bytes], feature: str | None = None) -> dict[str, Any]:
+        return {"requests": [{"image": {"content": base64.b64encode(data).decode("ascii")},
+                              "features": [{"type": feature or self.feature}]} for data in images]}
+
+    def _call(self, images: list[bytes], feature: str | None = None) -> list[dict[str, Any]]:
+        return self._client.post_json(VISION_URL, self._payload(images, feature)).get("responses", [])
 
     def _retry_reencoded(self, frame: Frame) -> dict[str, Any] | None:
         try:
@@ -180,6 +196,92 @@ def _clock_list(times: list[float], limit: int = 6) -> str:
 
 
 _FLAG = re.compile(r"\b(flag|union jack)\b", re.I)
+# On four test programmes every logo scored 0.80 or more was named correctly, and below that about half
+# were wrong (a jar of Vegemite was "Marmite", 0.73; a blur was "HNI Corporation", 0.77).
+LOGO_SURE_SCORE = 0.80
+MIN_NAME_CHARS = 4
+_COMMON_NAME_WORDS = frozenset({"radio", "company", "corporation", "group", "international", "national", "center",
+                                "centre", "club", "store", "television", "news", "party"})
+NAME_LIKENESS = 0.85
+SAME_SPOT_IOU = 0.5
+CROP_MARGIN = 0.25
+MIN_CROP_PX = 200
+
+
+@dataclass
+class _Logo:
+    label: str
+    mid: str
+    positions: list[int] = field(default_factory=list)
+    boxes: list[Box] = field(default_factory=list)
+    score: float = 0.0
+    best: tuple[str, Box] | None = None  # frame path and box of the highest score
+    also: list[str] = field(default_factory=list)
+    lettering: str = ""
+    name_confirmed: bool = False
+
+
+def _iou(a: Box, b: Box) -> float:
+    w = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+    h = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+    if w <= 0 or h <= 0:
+        return 0.0
+    return w * h / (a.w * a.h + b.w * b.h - w * h)
+
+
+def merge_same_spot(logos: list[_Logo]) -> list[_Logo]:
+    """One sign given two names ("BBC" and "BBC Radio 1") is one logo, under the name seen more often."""
+    kept: list[_Logo] = []
+    for logo in sorted(logos, key=lambda e: (-len(e.boxes), -e.score)):
+        home = None
+        for other in kept:
+            by_time: dict[float, list[Box]] = {}
+            for box in other.boxes:
+                by_time.setdefault(box.t_s, []).append(box)
+            shared = sum(any(_iou(b, o) >= SAME_SPOT_IOU for o in by_time.get(b.t_s, [])) for b in logo.boxes)
+            if logo.boxes and shared * 2 >= len(logo.boxes):
+                home = other
+                break
+        if home is None:
+            kept.append(logo)
+            continue
+        times = {b.t_s for b in home.boxes}
+        home.positions += logo.positions
+        home.boxes += [b for b in logo.boxes if b.t_s not in times]
+        home.also.append(logo.label)
+        if logo.score > home.score:
+            home.score, home.best = logo.score, logo.best
+    return kept
+
+
+def name_is_written(name: str, lettering: str) -> bool:
+    """Is a distinctive word of ``name`` among the words read on the logo (allowing a misread letter)?
+
+    A number in the name must be read exactly: "BBC Radio 2" is not confirmed by a "BBC Radio 1Xtra" sign.
+    """
+    words = re.findall(r"[a-z0-9]+", lettering.casefold())
+    tokens = re.findall(r"[a-z0-9]+", name.casefold())
+    if any(t.isdigit() and t not in words for t in tokens):
+        return False
+    return any(SequenceMatcher(None, token, word).ratio() >= NAME_LIKENESS
+               for token in tokens if len(token) >= MIN_NAME_CHARS and token not in _COMMON_NAME_WORDS
+               for word in words)
+
+
+def crop_jpeg(path: str, box: Box) -> bytes:
+    """The box with a margin, enlarged if it is small, as a JPEG."""
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+    width, height = image.size
+    mx, my = box.w * CROP_MARGIN, box.h * CROP_MARGIN
+    crop = image.crop((round(max(0.0, box.x - mx) * width), round(max(0.0, box.y - my) * height),
+                       round(min(1.0, box.x + box.w + mx) * width), round(min(1.0, box.y + box.h + my) * height)))
+    scale = MIN_CROP_PX / max(1, min(crop.size))
+    if scale > 1:
+        crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    crop.save(buffer, "JPEG", quality=92)
+    return buffer.getvalue()
 
 
 class GoogleLogoProvider(_VisionProvider):
@@ -189,7 +291,7 @@ class GoogleLogoProvider(_VisionProvider):
     stage = "Logo detection"
 
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
-        found: dict[str, dict[str, Any]] = {}
+        found: dict[str, _Logo] = {}
         flags: set[str] = set()
         for hit in hits:
             for ann in hit.reply.get("logoAnnotations", []):
@@ -199,28 +301,74 @@ class GoogleLogoProvider(_VisionProvider):
                 if _FLAG.search(label):  # bunting and flags are not corporate branding
                     flags.add(label)
                     continue
-                entry = found.setdefault(label.casefold(), {"label": label, "positions": [], "boxes": [],
-                                                            "score": 0.0, "mid": ann.get("mid", "")})
-                entry["positions"].append(hit.position)
-                entry["score"] = max(entry["score"], float(ann.get("score", 0.0)))
+                logo = found.setdefault(label.casefold(), _Logo(label, str(ann.get("mid", ""))))
+                score = float(ann.get("score", 0.0))
                 box = box_from_poly(ann.get("boundingPoly", {}), hit.size, hit.frame.timestamp_s)
+                logo.positions.append(hit.position)
                 if box:
-                    entry["boxes"].append(box)
+                    logo.boxes.append(box)
+                    if score > logo.score:
+                        logo.best = (hit.frame.path, box)
+                logo.score = max(logo.score, score)
         if flags:
             self.notices.append(f"{self.stage}: flags were found but are not treated as branding: "
                                 f"{', '.join(sorted(flags))}.")
-        items = []
-        for e in found.values():
-            share = max((b.w * b.h for b in e["boxes"]), default=None)
-            items.append(DetectedItem(
-                label=e["label"], finding_type=FindingType.LOGO, confidence=min(1.0, e["score"]),
-                appearances=appearance_ranges(e["positions"], frames), boxes=e["boxes"],
-                max_frame_share=round(share, 4) if share is not None else None,
-                attributes={"mid": e["mid"]} if e["mid"] else {},
-                evidence=[Evidence(kind="logo_model", detail=(
-                    f"Google Cloud Vision logo detection: best score {e['score']:.2f} "
-                    f"in {len(set(e['positions']))} analysed frame(s)"))]))
+        logos = merge_same_spot(list(found.values()))
+        doubtful = [e for e in logos if e.score < LOGO_SURE_SCORE]
+        self._read_names(doubtful)
+        items = [self._item(e, frames) for e in logos if e.score >= LOGO_SURE_SCORE or e.name_confirmed]
+        unclear = [e for e in doubtful if not e.name_confirmed]
+        if unclear:
+            items.append(self._unclear_item(unclear, frames))
         return items
+
+    def _read_names(self, logos: list[_Logo]) -> None:
+        """Read the lettering on each doubtful logo, so a guess can be confirmed by its own name."""
+        for start in range(0, len(logos), MAX_IMAGES_PER_REQUEST):
+            batch, crops = [], []
+            for logo in logos[start:start + MAX_IMAGES_PER_REQUEST]:
+                if logo.best is not None:
+                    batch.append(logo)
+                    crops.append(crop_jpeg(*logo.best))
+            if not batch:
+                continue
+            try:
+                replies = self._call(crops, "TEXT_DETECTION")
+            except GoogleApiError:
+                continue  # the logo simply stays unclear
+            self.extra_units["vision_text"] = self.extra_units.get("vision_text", 0) + len(batch)
+            for logo, reply in zip(batch, replies, strict=False):
+                logo.lettering = " ".join(str((reply.get("fullTextAnnotation") or {}).get("text", "")).split())[:60]
+                logo.name_confirmed = name_is_written(logo.label, logo.lettering)
+
+    @staticmethod
+    def _item(e: _Logo, frames: list[Frame]) -> DetectedItem:
+        share = max((b.w * b.h for b in e.boxes), default=None)
+        attributes = {k: v for k, v in (("mid", e.mid), ("also_matched_as", ", ".join(e.also)),
+                                        ("lettering", e.lettering)) if v}
+        return DetectedItem(
+            label=e.label, finding_type=FindingType.LOGO, confidence=min(1.0, e.score),
+            appearances=appearance_ranges(e.positions, frames), boxes=e.boxes,
+            max_frame_share=round(share, 4) if share is not None else None, attributes=attributes,
+            evidence=[Evidence(kind="logo_model", detail=(
+                f"Google Cloud Vision logo detection: best score {e.score:.2f} "
+                f"in {len(set(e.positions))} analysed frame(s)"
+                + (f"; the lettering on it reads \"{e.lettering}\"" if e.name_confirmed else "")))])
+
+    @staticmethod
+    def _unclear_item(logos: list[_Logo], frames: list[Frame]) -> DetectedItem:
+        """One finding for all the logos whose name could not be relied on."""
+        logos = sorted(logos, key=lambda e: min(e.positions))
+        n = len(logos)
+        return DetectedItem(
+            label=f"Unclear logo{'s' if n > 1 else ''} to check ({n})", finding_type=FindingType.LOGO,
+            confidence=min(1.0, max(e.score for e in logos)),
+            appearances=appearance_ranges([p for e in logos for p in e.positions], frames),
+            boxes=[b for e in logos for b in e.boxes], attributes={"grouped": str(n)},
+            evidence=[Evidence(kind="logo_model", detail=(
+                f"{_clock(frames[min(e.positions)].timestamp_s)}: might be {e.label} ({e.score:.0%})"
+                + (f"; the lettering reads \"{e.lettering}\"" if e.lettering else "; no readable lettering")))
+                for e in logos])
 
 
 class GoogleLandmarkProvider(_VisionProvider):
@@ -269,6 +417,27 @@ _ARCHIVE_HOSTS = re.compile(
     r"|bfi\.org\.uk|europeana\.eu)", re.I)
 
 
+BLANK_CONTRAST = 12.0  # standard deviation of brightness; a fade to black is about 0
+
+
+def is_blank(path: str) -> bool:
+    """A black, white or plain frame. It "matches" thousands of images online and shows nothing."""
+    with Image.open(path) as image:
+        return ImageStat.Stat(image.convert("L")).stddev[0] < BLANK_CONTRAST
+
+
+def copies_online(web: dict[str, Any]) -> list[tuple[str, str]]:
+    """(address, page title) of the pages Google says hold this very image, or a crop of it."""
+    return [(p["url"], re.sub(r"<[^>]+>", "", str(p.get("pageTitle", ""))))
+            for p in web.get("pagesWithMatchingImages", [])
+            if p.get("url") and (p.get("fullMatchingImages") or p.get("partialMatchingImages"))]
+
+
+def names_programme(title: str, text: str) -> bool:
+    words = re.findall(r"[a-z0-9]+", title.casefold())
+    return bool(words) and " ".join(words) in " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+
+
 def _origin(hosts: list[str]) -> str:
     joined = " ".join(hosts)
     if _STOCK_HOSTS.search(joined):
@@ -281,9 +450,12 @@ def _origin(hosts: list[str]) -> str:
 class GoogleWebProvider(_VisionProvider):
     """Whole-frame web matching: finds a shot that is itself an image published online.
 
-    It cannot find a photograph or painting that appears inside a larger shot; that needs the
-    picture located and cropped first, which is not built yet (docs/GOOGLE.md).
+    Only a true copy counts (``fullMatchingImages``). Google also lists pages that merely have a similar
+    subject, with no matching image: on four test programmes all of those were false ("bed sheet",
+    "studio couch"). Pictures inside a larger shot are found by ``google_pictures.py``.
     """
+
+    title = ""  # set by the pipeline, to recognise publicity for the programme itself
 
     name = "google-vision-web"
     price_key = "vision_web"
@@ -292,12 +464,17 @@ class GoogleWebProvider(_VisionProvider):
 
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         found: dict[str, dict[str, Any]] = {}
+        own = 0
         for hit in hits:
             web = hit.reply.get("webDetection") or {}
             full = [m["url"] for m in web.get("fullMatchingImages", []) if m.get("url")]
-            pages = [p["url"] for p in web.get("pagesWithMatchingImages", []) if p.get("url")]
-            if not full and not pages:
+            copies = copies_online(web)
+            if not full or is_blank(hit.frame.path):
                 continue
+            if copies and names_programme(self.title, " ".join(title for _, title in copies)):
+                own += 1  # publicity for this programme, not third-party material
+                continue
+            pages = [u for u, _ in copies]
             entities = [(float(e.get("score", 0.0)), e["description"]) for e in web.get("webEntities", [])
                         if e.get("description")]
             guesses = [g["label"] for g in web.get("bestGuessLabels", []) if g.get("label")]
@@ -309,6 +486,8 @@ class GoogleWebProvider(_VisionProvider):
             entry["pages"] += len(pages)
             entry["images"] += len(full)
             entry["score"] = max([entry["score"], *(s for s, _ in entities)])
+        if own:
+            self.notices.append(f"{own} shot(s) are already online as publicity for this programme; not reported.")
         items = []
         for e in found.values():
             urls = list(dict.fromkeys(e["urls"]))

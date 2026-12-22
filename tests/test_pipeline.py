@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from release_me.models import ClearanceStatus, FindingType, TranscriptSegment
 from release_me.pipeline import MOCK_NOTICE, _fact_findings, run_pipeline
 from release_me.pricing import plan_calls
@@ -186,7 +188,7 @@ def test_no_speech_or_on_screen_text_skips_extraction() -> None:
     plan = _fact_plan()
     assert _fact_findings(get_provider_set("mock"), [], [], [], plan) == []
     lines = {line.key: line for line in plan.cost(6.0).lines}
-    assert lines["claude_input"].usd == lines["web_search"].usd == 0
+    assert lines["gemini_input"].usd == lines["web_search"].usd == 0
 
 
 def test_programme_without_facts_pays_for_extraction_only() -> None:
@@ -194,13 +196,13 @@ def test_programme_without_facts_pays_for_extraction_only() -> None:
     transcript = [TranscriptSegment(start_s=0, end_s=5, text="Welcome back to the show.")]
     assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan) == []
     lines = {line.key: line for line in plan.cost(6.0).lines}
-    assert lines["web_search"].quantity == 0 and lines["claude_input"].quantity > 0
+    assert lines["web_search"].quantity == 0 and lines["gemini_input"].quantity > 0
 
 
 def test_report_states_all_facts_checked(sample_video, sample_releases, tmp_path) -> None:
     report = _run(sample_video, sample_releases, tmp_path)
     assert any(n.startswith("All 3 fact(s) found were checked (HSE-03)") for n in report.notices)
-    assert report.cost.outside_budget_usd == 0.255
+    assert report.cost.outside_budget_usd == pytest.approx(3 * 0.08325, abs=1e-4)
 
 
 # ---- coverage notices and length scaling
@@ -221,12 +223,11 @@ def test_a_stage_that_checks_fewer_shots_than_exist_says_so(
     )
     shots = report.frames_unique
     assert shots >= 2
-    assert f"Logo detection covered 1 of {shots} distinct shots (spread evenly through the programme); " \
-           "the rest were not analysed." in report.notices
+    assert f"Of {shots} distinct shots, the number examined was: logos 1 (spread evenly through the programme). " \
+           "The rest were not analysed for these." in report.notices  # untouched stages stay quiet
     music = [n for n in report.notices if n.startswith("Music identification covered")]
     assert music == ["Music identification covered 0 of 1 ten-second windows (spread evenly through the "
                      "programme); the rest were not analysed."]
-    assert not [n for n in report.notices if n.startswith("Location detection")]  # untouched stages stay quiet
 
 
 def test_a_three_hour_programme_gets_four_times_the_budget(
@@ -253,3 +254,36 @@ def test_people_are_labelled_by_how_reliably_they_were_seen() -> None:
     assert (a["face_sightings"], a["identity_reliability"]) == ("300 (280 clear)", "solid")
     assert b["face_sightings"] == "2 (0 clear)" and b["identity_reliability"].startswith("brief appearance")
     assert "identity_reliability" not in c  # a provider that does not count sightings says nothing
+
+
+def test_faces_glimpsed_for_a_moment_are_gathered_and_children_kept_apart() -> None:
+    from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
+    from release_me.pipeline import build_findings
+
+    def glimpse(track: str, t: float, band: AgeBand, name: str | None = None) -> PersonCandidate:
+        return PersonCandidate(track_id=track, appearances=[TimeRange(start_s=t, end_s=t + 1)], sightings=1,
+                               clear_sightings=0, age_band=band, max_frame_share=0.02, on_screen_name=name,
+                               boxes=[Box(t_s=t, x=0.1, y=0.1, w=0.1, h=0.2)])
+
+    child = AgeBand.UNDER_16
+    people = [glimpse("a", 1, AgeBand.AGE_CHECK), glimpse("b", 5, AgeBand.AGE_CHECK), glimpse("c", 9, child),
+              glimpse("d", 12, child), glimpse("e", 15, AgeBand.AGE_CHECK, name="Jo Bloggs")]
+    findings = build_findings(people, [], [], [Frame(index=0, timestamp_s=0.0, path="f.jpg")])
+    labels = [f.label for f in findings]
+    assert labels[1:] == ["Possible children seen briefly (2)", "Faces seen briefly (2)"]  # the named one stays alone
+    kids, others = findings[1:]
+    assert kids.clearance is ClearanceStatus.UNCLEARED and {"HSE-01", "CHD-01", "CHD-03"} <= _flags(kids)
+    assert not any(r.startswith("CHD") or r == "HSE-01" for r in _flags(others))
+    assert len(kids.boxes) == len(kids.appearances) == 2  # every sighting is still there for the blur list
+
+
+def test_the_channels_own_logo_is_not_flagged_but_others_are() -> None:
+    from release_me.compliance import is_own_brand
+    from release_me.models import DetectedItem, Frame, TimeRange
+    from release_me.pipeline import build_findings
+    items = [DetectedItem(label=n, finding_type=FindingType.LOGO, confidence=0.9,
+                          appearances=[TimeRange(start_s=0, end_s=60)]) for n in ("BBC Radio 1", "Lanvin")]
+    bbc, lanvin = build_findings([], items, [], [Frame(index=0, timestamp_s=0.0, path="f.jpg")], own_brands=["BBC"])
+    assert bbc.clearance is ClearanceStatus.NOT_REQUIRED and not bbc.flags
+    assert lanvin.clearance is ClearanceStatus.NEEDS_REVIEW and lanvin.flags
+    assert not is_own_brand("BBCA Bank", ["BBC"]) and not is_own_brand("Nike", [""])

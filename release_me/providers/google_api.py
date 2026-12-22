@@ -16,16 +16,24 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 from typing import Any
 
 API_KEY_ENV = "RELEASE_ME_GOOGLE_API_KEY"
 KEY_HEADER = "X-Goog-Api-Key"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 ERROR_TEXT_LIMIT = 300
+RATE_LIMITED = 429
+RATE_LIMIT_ATTEMPTS = 8
+MAX_WAIT_S = 20.0
+PARALLEL_CALLS = 6  # calls in flight at once; a rate-limit reply is retried with backoff
 
 # (url, headers, body, timeout_s) -> (http status, response body)
 Transport = Callable[[str, dict[str, str], bytes, float], tuple[int, bytes]]
@@ -67,13 +75,36 @@ class GoogleApiClient:
         self._sleep = sleep
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None, **kwargs: Any) -> GoogleApiClient:
-        key = (os.environ if env is None else env).get(API_KEY_ENV, "")
+    def from_env(cls, env: Mapping[str, str] | None = None, env_name: str = API_KEY_ENV,
+                 **kwargs: Any) -> GoogleApiClient:
+        key = (os.environ if env is None else env).get(env_name, "")
         if not key.strip():
             raise GoogleApiError(
-                f"{API_KEY_ENV} is not set. Create a restricted API key in the Google Cloud project "
+                f"{env_name} is not set. Create a restricted API key in the Google Cloud project "
                 "and provide it through the environment (see docs/GOOGLE.md).")
         return cls(key, **kwargs)
+
+    def post_many(self, url: str, payloads: Iterable[dict[str, Any]], workers: int | None = None
+                  ) -> Iterator[dict[str, Any] | GoogleApiError]:
+        """The reply (or the error) for each payload, in order, with a few calls in flight at once.
+
+        ``payloads`` is read only as calls are made, so a long programme is never all in memory.
+        """
+        def call(payload: dict[str, Any]) -> dict[str, Any] | GoogleApiError:
+            try:
+                return self.post_json(url, payload)
+            except GoogleApiError as exc:
+                return exc
+
+        workers = workers or PARALLEL_CALLS
+        source = iter(payloads)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            waiting = deque(pool.submit(call, p) for p in islice(source, workers * 2))
+            while waiting:
+                done = waiting.popleft().result()
+                for payload in islice(source, 1):
+                    waiting.append(pool.submit(call, payload))
+                yield done
 
     def __repr__(self) -> str:  # never reveal the key, even in a debugger or a log line
         return "GoogleApiClient(api_key=<hidden>)"
@@ -82,15 +113,19 @@ class GoogleApiClient:
         """POST ``payload``; retry rate limits and server errors with backoff; raise on anything else."""
         body = json.dumps(payload).encode()
         headers = {"Content-Type": "application/json", KEY_HEADER: self._api_key}
-        for attempt in range(1, self._max_attempts + 1):
+        for attempt in range(1, max(self._max_attempts, RATE_LIMIT_ATTEMPTS) + 1):
             status, reply = self._transport(url, headers, body, self._timeout_s)
             if status == 200:
                 try:
                     return json.loads(reply)
                 except ValueError:
                     raise GoogleApiError("Google returned a reply that is not JSON") from None
-            if status in RETRY_STATUSES and attempt < self._max_attempts:
-                self._sleep(2.0 ** attempt)
+            # A rate limit clears by itself within a minute (quotas are per minute), so it is worth more
+            # patience than a server error: a frame given up on is a frame not checked.
+            attempts = max(self._max_attempts, RATE_LIMIT_ATTEMPTS) if status == RATE_LIMITED else self._max_attempts
+            if status in RETRY_STATUSES and attempt < attempts:
+                spread = 1 + random.random() / 4 if status == RATE_LIMITED and attempt > 2 else 1  # not all at once
+                self._sleep(min(MAX_WAIT_S, 2.0 ** attempt) * spread)
                 continue
             raise GoogleApiError(f"Google returned HTTP {status} ({_google_message(reply)})")
         raise AssertionError("unreachable")  # pragma: no cover

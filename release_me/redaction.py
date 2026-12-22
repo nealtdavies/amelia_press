@@ -8,9 +8,9 @@ Rows are derived from a finished :class:`Report`:
 * logos and artwork carrying a prominence flag at WARN or above (BBC s15:
   15.4.1, 15.4.9, 15.4.31; Ofcom 9.5).
 
-One row per appearance. The position is the union of every box sampled
-inside that appearance, as fractions of frame width and height, so it applies
-at any resolution. A row with no sampled position says so; the editor then
+One row per appearance (for grouped faces, one per separate place on screen).
+The position is the union of every box sampled inside that appearance, as fractions
+of frame width and height, so it applies at any resolution. A row with no sampled position says so; the editor then
 checks the whole frame. The list is a starting point for review, never an
 instruction: compliance decides what is actually obscured.
 
@@ -81,7 +81,7 @@ def timecode(seconds: float, fps: float | None) -> str | None:
 
 def _needs_obscuring(finding: Finding) -> bool:
     if finding.finding_type is FindingType.PERSON:
-        possible_minor = any(fl.rule_id.startswith("CHD-") for fl in finding.flags)
+        possible_minor = any(fl.rule_id.startswith("CHD-") or fl.rule_id == "HSE-04" for fl in finding.flags)
         return possible_minor or finding.clearance not in (ClearanceStatus.LIKELY_CLEARED,
                                                            ClearanceStatus.NOT_REQUIRED)
     if finding.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
@@ -102,6 +102,24 @@ def _union(boxes: list[Box], span: TimeRange) -> Box | None:
                w=round(min(x1, 1.0) - x0, 4), h=round(min(y1, 1.0) - y0, 4))
 
 
+def _positions(finding: Finding, span: TimeRange) -> list[Box | None]:
+    """One position per appearance; for a finding that gathers several faces, one per separate place on
+    screen, so that two people at opposite sides do not become one box across the whole picture."""
+    if "grouped" not in finding.attributes:
+        return [_union(finding.boxes, span)]
+    places: list[list[Box]] = []
+    for box in finding.boxes:
+        if not span.start_s - BOX_TOLERANCE_S <= box.t_s <= span.end_s + BOX_TOLERANCE_S:
+            continue
+        touching = [p for p in places if any(_touch(box, other) for other in p)]
+        places = [p for p in places if p not in touching] + [[box, *(b for p in touching for b in p)]]
+    return [_union(place, span) for place in places] or [None]
+
+
+def _touch(a: Box, b: Box) -> bool:
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+
+
 def build_redaction_list(report: Report) -> RedactionList:
     fps = report.media.fps
     rows: list[RedactionRow] = []
@@ -109,7 +127,7 @@ def build_redaction_list(report: Report) -> RedactionList:
         if not _needs_obscuring(finding):
             continue
         rules = sorted({fl.rule_id for fl in finding.flags})
-        for span in finding.appearances:
+        for span, box in ((s, b) for s in finding.appearances for b in _positions(finding, s)):
             rows.append(RedactionRow(
                 finding_id=finding.finding_id,
                 finding_type=finding.finding_type,
@@ -120,7 +138,7 @@ def build_redaction_list(report: Report) -> RedactionList:
                 end_s=span.end_s,
                 start_tc=timecode(span.start_s, fps),
                 end_tc=timecode(span.end_s, fps),
-                box=_union(finding.boxes, span),
+                box=box,
             ))
     rows.sort(key=lambda r: (r.start_s, r.finding_id))
     return RedactionList(job_id=report.job_id, title=report.title, fps=fps,

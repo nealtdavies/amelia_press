@@ -76,21 +76,72 @@ def test_the_last_frame_is_a_single_moment() -> None:
 
 # ---- parsing real replies
 
-def test_logo_reply() -> None:
-    frames = _frames(2)
-    [item] = GoogleLogoProvider(None).parse([_hit(0, frames, _reply("vision_logo"))], frames)
+def _reader(text: str = "Google", calls: list | None = None) -> GoogleApiClient:
+    """A Google that reads ``text`` on any logo it is asked about."""
+    def transport(url, headers, body, timeout):
+        requests = json.loads(body)["requests"]
+        assert all(r["features"] == [{"type": "TEXT_DETECTION"}] for r in requests)
+        if calls is not None:
+            calls.append(len(requests))
+        reply = {"fullTextAnnotation": {"text": text}} if text else {}
+        return 200, json.dumps({"responses": [reply for _ in requests]}).encode()
+    return GoogleApiClient("k", transport=transport, sleep=lambda s: None)
+
+
+def _logo(name: str, score: float, x: int = 10) -> dict:
+    return {"description": name, "score": score, "boundingPoly": {"vertices": [
+        {"x": x, "y": 10}, {"x": x + 100, "y": 10}, {"x": x + 100, "y": 60}, {"x": x, "y": 60}]}}
+
+
+def test_logo_reply(tmp_path: Path) -> None:
+    frames = _frames(2, directory=tmp_path)
+    provider = GoogleLogoProvider(_reader())  # scored 0.76, so its lettering is read to confirm it
+    [item] = provider.parse([_hit(0, frames, _reply("vision_logo"))], frames)
+    assert provider.extra_units == {"vision_text": 1}
     assert (item.label, item.finding_type) == ("Google", FindingType.LOGO)
     assert item.confidence == pytest.approx(0.7605, abs=1e-3)
-    assert item.attributes == {"mid": "/m/045c7b"}
+    assert item.attributes == {"mid": "/m/045c7b", "lettering": "Google"}
     assert item.max_frame_share == round((407 / 640) * (243 / 427), 4)
     assert len(item.boxes) == 1 and "best score 0.76" in item.evidence[0].detail
 
 
-def test_the_same_logo_in_two_frames_is_one_item_with_two_boxes() -> None:
-    frames = _frames(3)
+def test_the_same_logo_in_two_frames_is_one_item_with_two_boxes(tmp_path: Path) -> None:
+    frames = _frames(3, directory=tmp_path)
     reply = _reply("vision_logo")
-    [item] = GoogleLogoProvider(None).parse([_hit(0, frames, reply), _hit(1, frames, reply)], frames)
+    [item] = GoogleLogoProvider(_reader()).parse([_hit(0, frames, reply), _hit(1, frames, reply)], frames)
     assert len(item.boxes) == 2 and [(a.start_s, a.end_s) for a in item.appearances] == [(0.0, 4.0)]
+
+
+def test_logos_that_cannot_be_confirmed_become_one_finding_that_says_what_is_written(tmp_path: Path) -> None:
+    frames, calls = _frames(3, directory=tmp_path), []
+    provider = GoogleLogoProvider(_reader("GEMITE", calls))
+    items = provider.parse([_hit(0, frames, {"logoAnnotations": [_logo("Marmite", 0.73)]}),
+                            _hit(1, frames, {"logoAnnotations": [_logo("Samsung", 0.93), _logo("Haro", 0.6, 300)]})],
+                           frames)
+    assert [i.label for i in items] == ["Samsung", "Unclear logos to check (2)"]
+    assert calls == [2]  # a sure logo is not read again
+    assert items[1].attributes["grouped"] == "2" and len(items[1].boxes) == 2
+    assert items[1].evidence[0].detail == '0:00: might be Marmite (73%); the lettering reads "GEMITE"'
+
+
+def test_two_names_for_the_same_sign_are_one_logo() -> None:
+    frames = _frames(3)
+    hits = [_hit(i, frames, {"logoAnnotations": [_logo("BBC Radio 1", 0.97)]
+                             + ([_logo("BBC", 0.9)] if i == 0 else [])}) for i in range(2)]
+    [item] = GoogleLogoProvider(None).parse(hits, frames)
+    assert item.label == "BBC Radio 1" and item.attributes["also_matched_as"] == "BBC" and len(item.boxes) == 2
+
+
+@pytest.mark.parametrize(("name", "lettering", "expected"), [
+    ("Metal Mulisha", "METAL", True), ("Marmite", "GEMITE", False), ("BBC Radio 2", "C ADIO", False),
+    ("BBC Radio 2", "BBC RADIO 1Xtra", False), ("HNI Corporation", "", False), ("Samsung", "SAMSUNC tv", True)])
+def test_a_logo_name_is_confirmed_only_by_its_own_distinctive_word(name, lettering, expected) -> None:
+    assert google_vision.name_is_written(name, lettering) is expected
+
+
+def test_an_appearance_ends_when_the_picture_is_known_to_have_changed() -> None:
+    frames = [Frame(index=0, timestamp_s=0, path="", until_s=2), Frame(index=5, timestamp_s=10, path="")]
+    assert [(r.start_s, r.end_s) for r in appearance_ranges([0], frames)] == [(0.0, 2.0)]
 
 
 def test_landmark_reply_keeps_the_coordinates() -> None:
@@ -100,19 +151,53 @@ def test_landmark_reply_keeps_the_coordinates() -> None:
     assert item.attributes["lat"] == "48.85837" and item.attributes["lng"] == "2.29448"
 
 
-def test_web_reply_becomes_an_online_match_with_sources() -> None:
-    frames = _frames(1)
-    [item] = GoogleWebProvider(None).parse([_hit(0, frames, _reply("vision_web"))], frames)
-    assert item.finding_type is FindingType.ARTWORK and item.label == "google logo on a building"
-    assert item.confidence == pytest.approx(0.9442)  # the best entity score Google returned
-    assert item.attributes == {"web_matches": "10", "likely_origin": "unknown", "material": "online_match"}
-    sources = [e for e in item.evidence if e.source_url]
-    assert len(sources) == 5 and sources[0].source_url.startswith("https://")
-    assert sources[0].detail.startswith("Matching image on ")
+def _picture(directory: Path) -> list[Frame]:
+    """One frame with something in it (half black, half white), unlike a fade to black."""
+    path = directory / "p.png"
+    image = Image.new("RGB", (64, 48))
+    image.paste((255, 255, 255), (0, 0, 32, 48))
+    image.save(path)
+    return [Frame(index=0, timestamp_s=0.0, path=str(path))]
 
 
-def test_a_match_on_a_stock_library_is_marked_archive() -> None:
-    frames = _frames(1)
+def test_a_recorded_reply_with_only_similar_subjects_is_not_a_match(tmp_path: Path) -> None:
+    web = _reply("vision_web")["webDetection"]
+    copies = google_vision.copies_online(web)
+    frames = _picture(tmp_path)
+    items = GoogleWebProvider(None).parse([_hit(0, frames, {"webDetection": web})], frames)
+    assert bool(items) == bool(web.get("fullMatchingImages"))
+    for page, _ in copies:
+        assert any(p["url"] == page and (p.get("fullMatchingImages") or p.get("partialMatchingImages"))
+                   for p in web["pagesWithMatchingImages"])
+    only_pages = {"webDetection": {"pagesWithMatchingImages": [{"url": "https://example.com/bed-sheets"}]}}
+    assert GoogleWebProvider(None).parse([_hit(0, frames, only_pages)], frames) == []
+
+
+def _copy(title: str = "Old photographs") -> dict:
+    image = {"url": "https://example.com/1.jpg"}
+    return {"webDetection": {"fullMatchingImages": [image], "bestGuessLabels": [{"label": "harbour"}],
+                             "pagesWithMatchingImages": [{"url": "https://example.com/a", "pageTitle": title,
+                                                          "fullMatchingImages": [image]}]}}
+
+
+def test_a_true_copy_online_is_reported_with_its_page(tmp_path: Path) -> None:
+    frames = _picture(tmp_path)
+    [item] = GoogleWebProvider(None).parse([_hit(0, frames, _copy())], frames)
+    assert item.finding_type is FindingType.ARTWORK and item.label == "harbour"
+    assert "https://example.com/a" in [e.source_url for e in item.evidence]
+
+
+def test_a_black_frame_and_the_programmes_own_publicity_are_not_artwork(tmp_path: Path) -> None:
+    black, frames = _frames(1, directory=tmp_path), _picture(tmp_path)
+    provider = GoogleWebProvider(None)
+    provider.title = "Escape to the Country"
+    assert provider.parse([_hit(0, black, _copy())], black) == []
+    assert provider.parse([_hit(0, frames, _copy("Watch <b>Escape to the Country</b> online"))], frames) == []
+    assert "publicity for this programme" in provider.notices[-1]
+
+
+def test_a_match_on_a_stock_library_is_marked_archive(tmp_path: Path) -> None:
+    frames = _picture(tmp_path)
     reply = {"webDetection": {"fullMatchingImages": [{"url": "https://www.gettyimages.co.uk/detail/1.jpg"}],
                               "webEntities": [{"description": "Crowd", "score": 0.8}]}}
     [item] = GoogleWebProvider(None).parse([_hit(0, frames, reply)], frames)

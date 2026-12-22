@@ -1,6 +1,7 @@
 """Shared Google REST client: header auth, retries, and never leaking the key."""
 
 import json
+import time
 import urllib.error
 
 import pytest
@@ -95,3 +96,32 @@ def test_a_network_failure_becomes_a_google_error_without_the_key(monkeypatch: p
     with pytest.raises(GoogleApiError) as caught:
         urllib_transport(URL, {KEY_HEADER: KEY}, b"{}", 5.0)
     assert str(caught.value) == "network error calling Google (URLError)"
+
+
+def test_many_calls_at_once_keep_their_order_and_their_errors() -> None:
+    def transport(url, headers, body, timeout):
+        n = json.loads(body)["n"]
+        time.sleep(0.02 if n % 3 == 0 else 0)  # some finish late
+        return (400, b'{"error": {"status": "INVALID_ARGUMENT", "message": "bad"}}') if n == 7 else (200, body)
+
+    asked: list[int] = []
+
+    def payloads():
+        for n in range(40):
+            asked.append(n)
+            yield {"n": n}
+
+    answers = GoogleApiClient("k", transport=transport).post_many("https://x", payloads(), workers=4)
+    first = next(answers)
+    assert first == {"n": 0} and len(asked) < 40  # payloads are read as needed, not all held in memory
+    rest = list(answers)
+    assert isinstance(rest[6], GoogleApiError)
+    assert [r["n"] for r in rest if not isinstance(r, GoogleApiError)] == [n for n in range(1, 40) if n != 7]
+
+
+def test_a_rate_limit_is_waited_out_far_longer_than_a_server_error() -> None:
+    sleeps: list[float] = []
+    assert _client(Script(*[(429, b"{}")] * 7, (200, b"{}")), sleeps).post_json(URL, {}) == {}
+    assert len(sleeps) == 7 and 60 < sum(sleeps) < 150  # Google's quotas are per minute
+    with pytest.raises(GoogleApiError, match="503"):
+        _client(Script(*[(503, b"{}")] * 4)).post_json(URL, {})

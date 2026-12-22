@@ -52,3 +52,11 @@ def hq_video(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture()
 def sample_releases() -> Path:
     return ROOT / "examples" / "releases_sample.csv"
+
+
+@pytest.fixture(autouse=True)
+def google_calls_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One Google call at a time, so scripted replies are used in the order they are written."""
+    from release_me.providers import google_api
+
+    monkeypatch.setattr(google_api, "PARALLEL_CALLS", 1)

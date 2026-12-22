@@ -41,6 +41,9 @@ class AgeBand(str, Enum):
     AGE_16_17 = "age_16_17"
     ADULT = "adult"
     UNKNOWN = "unknown"  # treated as a possible minor (fail-safe)
+    # Estimated, and neither clearly young nor clearly adult: looks in the teens or twenties, or was
+    # seen too briefly to say. Gets one age-check flag (HSE-04) and is hidden like a possible minor.
+    AGE_CHECK = "age_check"
 
 
 class IdentificationLevel(str, Enum):
@@ -123,6 +126,8 @@ class Frame(BaseModel):
     index: int
     timestamp_s: float
     path: str
+    # When the picture next changed, if known (keyframes.unique_frames). Says how long a still shot was held.
+    until_s: float | None = None
 
 
 # ---------------------------------------------------------------- releases
@@ -290,3 +295,4 @@ class Job(BaseModel):
     error: str | None = None
     series: str | None = None
     transmission_date: date | None = None
+    own_brands: list[str] = Field(default_factory=list)  # the channel's and producer's: not flagged as branding

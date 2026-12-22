@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .models import (
     AgeBand,
     ClearanceStatus,
@@ -79,6 +81,8 @@ def brand_prominence(
 
     flags = [flag("BRD-01", Severity.INFO,
                   "Check editorial justification for this reference (also Ofcom 9.5).")]
+    if "grouped" in item.attributes:
+        return attributes, flags  # several different marks in one finding: their totals mean nothing together
     if item.finding_type is FindingType.ARTWORK:
         flags.append(flag("BRD-09", Severity.INFO, "Artistic works count as products."))
     if item.max_frame_share is not None and item.max_frame_share >= th.closeup_frame_share:
@@ -100,6 +104,16 @@ def brand_prominence(
                               "Mentioned while on screen at " + ", ".join(_tc(m.start_s) for m in both)
                               + " (verbal + visual: greater risk)."))
     return attributes, flags
+
+
+def is_own_brand(label: str, own_brands: Sequence[str]) -> bool:
+    """Is this the channel's or production company's own brand? "BBC" covers "BBC Radio 1", not "BBCA"."""
+    words = re.findall(r"[a-z0-9]+", label.casefold())
+    for brand in own_brands:
+        own = re.findall(r"[a-z0-9]+", brand.casefold())
+        if own and words[:len(own)] == own:
+            return True
+    return False
 
 
 # ------------------------------------------------------------------ children
@@ -131,15 +145,11 @@ def incidental_reason(person: PersonCandidate, ctx: ProgrammeContext, th: Thresh
     screen time, and no sensitive place in the programme (Ofcom 8.8 then asks for
     consent from those in sensitive situations).
     """
-    if is_possible_minor(person, None):
+    if person.age_band is not AgeBand.ADULT or is_possible_minor(person, None):
         return None
-    if person.on_screen_name or person.spoken_name or person.public_figure_name:
-        return None
-    if person.max_frame_share is None or person.max_frame_share >= th.incidental_max_frame_share:
+    if person.max_frame_share is None or not is_brief_background(person, th) or ctx.sensitive_places():
         return None
     screen_s = sum(a.end_s - a.start_s for a in person.appearances)
-    if screen_s > th.incidental_max_screen_s or ctx.sensitive_places():
-        return None
     return (f"Unnamed adult, face at most {person.max_frame_share:.0%} of frame, "
             f"{screen_s:.0f} s on screen: incidental, consent not normally required.")
 
@@ -188,6 +198,8 @@ def minor_reason(person: PersonCandidate, release: ReleaseRecord | None) -> str 
             return (f"appears clearly young although the release states age {release.age}: "
                     "verify age before relying on it")
         return "appears clearly young"
+    if person.age_band is AgeBand.AGE_CHECK:
+        return None  # not clearly young: age_check_flag() asks for confirmation instead (HSE-04)
     in_doubt = person.age_band is AgeBand.UNKNOWN or (
         person.estimated_age_low is not None and person.estimated_age_low < CHILD_AGE_LIMIT)
     if in_doubt and not _release_states_adult(release):
@@ -197,6 +209,26 @@ def minor_reason(person: PersonCandidate, release: ReleaseRecord | None) -> str 
 
 def is_possible_minor(person: PersonCandidate, release: ReleaseRecord | None) -> bool:
     return minor_reason(person, release) is not None
+
+
+def is_brief_background(person: PersonCandidate, th: Thresholds) -> bool:
+    """A small, unnamed face on screen for a moment: the measurable half of "incidental"."""
+    if person.on_screen_name or person.spoken_name or person.public_figure_name:
+        return False
+    screen_s = sum(a.end_s - a.start_s for a in person.appearances)
+    return (person.max_frame_share is not None and person.max_frame_share < th.incidental_max_frame_share
+            and screen_s <= th.incidental_max_screen_s)
+
+
+def age_check_flag(person: PersonCandidate, release: ReleaseRecord | None) -> RuleFlag | None:
+    """HSE-04: one request to confirm age, unless the release already states an adult one."""
+    if person.age_band is not AgeBand.AGE_CHECK or _release_states_adult(release):
+        return None
+    if person.clear_sightings < MIN_CLEAR_SIGHTINGS:
+        why = "Seen too briefly to judge age"
+    else:
+        why = f"Could be anywhere from a teenager to {person.estimated_age_high}"
+    return flag("HSE-04", Severity.WARN, f"{why}. Confirm they are 18 or over; if not, treat as a child.")
 
 
 def _identification_breach(person: PersonCandidate, level: IdentificationLevel) -> str | None:

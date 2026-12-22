@@ -4,8 +4,8 @@ Compliance rule CHD-08: the face of anyone who might be under 18 is never sent t
 party. Logo, text, landmark and web-match services do not need faces, so every frame bound
 for one first has the faces of people who are **not confirmed adult** filled solid black.
 "Not confirmed adult" is the same test the pipeline already uses to hold back public-figure
-lookups: an age band other than adult, or any other sign of a possible minor. Until a real
-age estimator exists, that means every detected face is covered.
+lookups: an age band other than adult, or any other sign of a possible minor. When the age model
+(``age.py``) is not installed, no one is confirmed adult and every detected face is covered.
 
 Only faces our own detector found can be covered. A face it missed is sent unchanged; the
 report says so (docs/GOOGLE.md). The masked copies exist only for the duration of the job.
@@ -69,7 +69,7 @@ def mask_frames(frames: list[Frame], people: list[PersonCandidate], out_dir: Pat
             draw.rectangle(mask_rect(box, *image.size), fill=(0, 0, 0))
         target = out_dir / f"masked_{frame.index:06d}.jpg"
         image.save(target, "JPEG", quality=MASK_JPEG_QUALITY)
-        out.append(Frame(index=frame.index, timestamp_s=frame.timestamp_s, path=str(target)))
+        out.append(frame.model_copy(update={"path": str(target)}))
         faces += len(boxes)
         covered.add(frame.index)
     return MaskedFrames(out, faces, frozenset(covered))

@@ -209,6 +209,11 @@ _RULES = (
          "verification from authorised sources where possible. If the programme is full of "
          "facts, it needs to cover all. No avoidance",
          RuleStatus.IMPLEMENTED, parallels=("OFC-2.2",)),
+    Rule("HSE-04", "Age check for people who may look older than they are",
+         "Release Me house policy, applying HSE-01 (2026-12-22)",
+         "Someone who is neither clearly young nor clearly adult is not listed as a child, but their "
+         "age is confirmed by the production, and their face is covered wherever a child's would be",
+         RuleStatus.IMPLEMENTED, parallels=("HSE-01",)),
 )
 
 # HSE-01: every under-18 gets the strictest handling, so the BBC's 16-17

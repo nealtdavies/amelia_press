@@ -27,13 +27,14 @@ def build_music_provider(vendor: str) -> AudioProvider:
 
 def build_local_set(face_model_dir: Path | None, music_vendor: str = "mock") -> ProviderSet:
     """Self-hosted faces (OpenCV YuNet + SFace); music per ``music_vendor``; the rest mocked."""
+    from ..age import OnnxAgeBackend
     from .local_faces import LocalFaceProvider, OpenCVFaceBackend
 
     if face_model_dir is None:
         raise ValueError("Provider set 'local' requires RELEASE_ME_FACE_MODEL_DIR")
     return ProviderSet(
         name="local",
-        faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir)),
+        faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir), age=OnnxAgeBackend(face_model_dir)),
         visual=[MockLogoProvider(), MockArtworkProvider(), MockLocationProvider(),
                 MockTextProvider()],
         audio=[build_music_provider(music_vendor)],
@@ -49,10 +50,13 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     import os
 
     from .google_api import GoogleApiClient
+    from .google_facts import GoogleFactCheckProvider
+    from .google_pictures import GooglePictureProvider
     from .google_speech import DEFAULT_LANGUAGE, LANGUAGE_ENV, GoogleSpeechProvider
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
                                 GoogleWebProvider)
-    from .local_faces import LocalFaceProvider, OpenCVFaceBackend
+    from ..age import OnnxAgeBackend
+    from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
 
     if face_model_dir is None:
         raise ValueError("Provider set 'google' requires RELEASE_ME_FACE_MODEL_DIR "
@@ -60,12 +64,13 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     client = GoogleApiClient.from_env()
     return ProviderSet(
         name="google",
-        faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir)),
-        visual=[GoogleLogoProvider(client), GoogleWebProvider(client), GoogleLandmarkProvider(client),
+        faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir), age=OnnxAgeBackend(face_model_dir)),
+        visual=[GoogleLogoProvider(client), GoogleWebProvider(client),
+                GooglePictureProvider(client, FaceSpotter(face_model_dir)), GoogleLandmarkProvider(client),
                 GoogleTextProvider(client)],
         audio=[] if music_vendor == "mock" else [build_music_provider(music_vendor)],
         speech=GoogleSpeechProvider(client, language=os.environ.get(LANGUAGE_ENV, DEFAULT_LANGUAGE)),
-        facts=None,
+        facts=GoogleFactCheckProvider.from_env(),  # None until a Vertex AI key is configured
     )
 
 

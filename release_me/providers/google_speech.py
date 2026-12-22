@@ -100,23 +100,23 @@ class GoogleSpeechProvider:
             rate = wav.getframerate()
             samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
         segments: list[TranscriptSegment] = []
-        failed = silent = 0
+        failed = 0
         first_problem = ""
         chunks = split_chunks(samples, rate)
-        for start, end in chunks:
-            piece = samples[start:end]
-            if float(np.sqrt(np.mean(piece.astype(np.float64) ** 2))) < SILENCE_RMS:
-                silent += 1
-                continue
-            payload = {"config": {"languageCode": self._language, "encoding": "LINEAR16",
-                                  "sampleRateHertz": rate, "audioChannelCount": 1,
-                                  "enableWordTimeOffsets": True, "enableAutomaticPunctuation": True},
-                       "audio": {"content": base64.b64encode(piece.tobytes()).decode("ascii")}}
-            try:
-                reply = self._client.post_json(SPEECH_URL, payload)
-            except GoogleApiError as exc:
+        spoken = [(start, end) for start, end in chunks
+                  if float(np.sqrt(np.mean(samples[start:end].astype(np.float64) ** 2))) >= SILENCE_RMS]
+
+        def payload(start: int, end: int) -> dict[str, Any]:
+            return {"config": {"languageCode": self._language, "encoding": "LINEAR16",
+                               "sampleRateHertz": rate, "audioChannelCount": 1,
+                               "enableWordTimeOffsets": True, "enableAutomaticPunctuation": True},
+                    "audio": {"content": base64.b64encode(samples[start:end].tobytes()).decode("ascii")}}
+
+        replies = self._client.post_many(SPEECH_URL, (payload(start, end) for start, end in spoken))
+        for (start, end), reply in zip(spoken, replies, strict=True):
+            if isinstance(reply, GoogleApiError):
                 failed += 1
-                first_problem = first_problem or str(exc)
+                first_problem = first_problem or str(reply)
                 continue
             segments += parse_results(reply, start / rate, end / rate)
         if failed:

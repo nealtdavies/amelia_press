@@ -11,7 +11,7 @@ Sources:
   Google Cloud Speech-to-Text pricing: https://cloud.google.com/speech-to-text/pricing
       (v1 API, Standard models, "without data logging": $0.024 per minute after the first
       60 free minutes a month; billed per second. Data logging is opt-in and never used.)
-  Claude API pricing (tokens, web search): https://platform.claude.com/docs/en/about-claude/pricing
+  Gemini pricing (tokens, search grounding): https://aistudio.google.com/docs/pricing
 """
 
 from __future__ import annotations
@@ -44,6 +44,8 @@ PRICES: dict[str, UnitPrice] = {
                   "cloud.google.com/vision/pricing", "2026-12-19"),
         UnitPrice("vision_web", "Google Vision WEB_DETECTION", 0.0035, "image",
                   "cloud.google.com/vision/pricing", "2026-12-19"),
+        UnitPrice("vision_object", "Google Vision OBJECT_LOCALIZATION", 0.00225, "image",
+                  "cloud.google.com/vision/pricing", "2026-12-22"),
         UnitPrice("vision_text", "Google Vision TEXT_DETECTION (OCR)", 0.0015, "image",
                   "cloud.google.com/vision/pricing", "2026-12-19"),
         UnitPrice("transcribe", "Google Cloud Speech-to-Text v1 standard, no data logging",
@@ -54,12 +56,14 @@ PRICES: dict[str, UnitPrice] = {
                   "AWS price list (AmazonEC2)", "2026-12-01"),
         UnitPrice("storage", "AWS S3 Standard", 0.023, "GB-month",
                   "AWS price list (AmazonS3)", "2026-12"),
-        UnitPrice("claude_input", "Claude Sonnet 5.5 input tokens (incl. search results)",
-                  2.0 / 1_000_000, "token", "platform.claude.com pricing", "2026-12-19"),
-        UnitPrice("claude_output", "Claude Sonnet 5.5 output tokens", 10.0 / 1_000_000, "token",
-                  "platform.claude.com pricing", "2026-12-19"),
-        UnitPrice("web_search", "Claude API web search", 10.0 / 1000, "search",
-                  "platform.claude.com pricing", "2026-12-19"),
+        UnitPrice("gemini_input", "Gemini 4 Hydrogen input tokens (incl. search results)",
+                  1.5 / 1_000_000, "token", "aistudio.google.com/docs/pricing", "2026-12-22"),
+        UnitPrice("gemini_output", "Gemini 4 Hydrogen output tokens (incl. thinking)", 7.5 / 1_000_000, "token",
+                  "aistudio.google.com/docs/pricing", "2026-12-22"),
+        # The published price of Google Search grounding after the free monthly allowance. The price of the
+        # no-retention "enterprise" search used by default was not confirmed, so this line says unverified.
+        UnitPrice("web_search", "Google web search grounding", 14.0 / 1000, "search",
+                  "aistudio.google.com/docs/pricing", "2026-12-22", verified=False),
     )
 }
 
@@ -83,7 +87,8 @@ class StageCaps:
 
     logo_frames: int = 600
     landmark_frames: int = 300
-    web_frames: int = 100
+    web_frames: int = 60  # only exact copies count, so this stage finds little; pictures matter more
+    object_frames: int = 240
     text_frames: int = 300
     celebrity_faces: int = 100
     music_requests: int = 300
@@ -91,6 +96,10 @@ class StageCaps:
     # and verification is outside the budget guard (CostSummary.outside_budget_usd).
     # Prices are verified; the token volumes are planning estimates to be replaced
     # with measured usage from real runs.
+    # Follow-up calls on what the stages above found, set aside in the plan: pictures looked up online,
+    # and doubtful logos whose lettering is read.
+    picture_lookups: int = 40
+    logo_readings: int = 24
     searches_per_claim: int = 3  # one per independent source sought
     extract_prompt_tokens: int = 3_000
     extract_tokens_per_minute: int = 200  # ~150 spoken words a minute
@@ -107,8 +116,8 @@ class StageCaps:
         """The per-stage ceilings multiplied for a longer programme. Token estimates and the
         compute rate are per unit of work already, so they are left alone."""
         grow = {name: math.ceil(getattr(self, name) * factor) for name in
-                ("logo_frames", "landmark_frames", "web_frames", "text_frames",
-                 "celebrity_faces", "music_requests")}
+                ("logo_frames", "landmark_frames", "web_frames", "object_frames", "text_frames",
+                 "picture_lookups", "logo_readings", "celebrity_faces", "music_requests")}
         return replace(self, **grow)
 
 
@@ -143,50 +152,64 @@ class CallPlan:
     logo_frames: int
     landmark_frames: int
     web_frames: int
+    object_frames: int
     text_frames: int
+    picture_lookups: int  # planned, then replaced by the number made
+    logo_readings: int
     celebrity_faces: int
     music_requests: int
     fact_claims: int  # 0 at planning; set to the number of claims found and checked
     searches_per_claim: int
-    claude_input_tokens_fixed: int  # claim extraction
-    claude_output_tokens_fixed: int
+    gemini_input_tokens_fixed: int  # claim extraction
+    gemini_output_tokens_fixed: int
     claim_input_tokens: int
     claim_output_tokens: int
     transcribe_seconds: float
     compute_hours: float
     storage_gb_months: float
     trimmed: dict[str, int]
+    # (input tokens, output tokens, searches) reported by the vendor for the whole fact stage.
+    # Set after the stage has run; until then, and for vendors that report nothing, estimates are used.
+    measured_facts: tuple[int, int, int] | None = None
 
     def cost(self, budget_usd: float) -> CostSummary:
+        tokens_in = self.gemini_input_tokens_fixed + self.fact_claims * self.claim_input_tokens
+        tokens_out = self.gemini_output_tokens_fixed + self.fact_claims * self.claim_output_tokens
+        searches = self.fact_claims * self.searches_per_claim
+        outside = self.fact_claims * self.claim_usd()
+        if self.measured_facts is not None:
+            tokens_in, tokens_out, searches = self.measured_facts
+            outside = (tokens_in * PRICES["gemini_input"].usd_per_unit
+                       + tokens_out * PRICES["gemini_output"].usd_per_unit
+                       + searches * PRICES["web_search"].usd_per_unit) if self.fact_claims else 0.0
         lines = [
             line("rekognition_image", self.celebrity_faces),
             line("vision_logo", self.logo_frames),
             line("vision_landmark", self.landmark_frames),
-            line("vision_web", self.web_frames),
-            line("vision_text", self.text_frames),
+            line("vision_web", self.web_frames + self.picture_lookups),
+            line("vision_object", self.object_frames),
+            line("vision_text", self.text_frames + self.logo_readings),
             line("transcribe", self.transcribe_seconds),
             line("acrcloud", self.music_requests),
-            line("claude_input", self.claude_input_tokens_fixed
-                 + self.fact_claims * self.claim_input_tokens),
-            line("claude_output", self.claude_output_tokens_fixed
-                 + self.fact_claims * self.claim_output_tokens),
-            line("web_search", self.fact_claims * self.searches_per_claim),
+            line("gemini_input", tokens_in),
+            line("gemini_output", tokens_out),
+            line("web_search", searches),
             line("compute", self.compute_hours),
             line("storage", self.storage_gb_months),
         ]
         return CostSummary(budget_usd=budget_usd, total_usd=round(sum(line.usd for line in lines), 4),
                            lines=lines, trimmed=dict(self.trimmed),
-                           outside_budget_usd=round(self.fact_claims * self.claim_usd(), 4))
+                           outside_budget_usd=round(outside, 4))
 
     def skip_extraction(self) -> None:
         """No transcript and no on-screen text: nothing to extract claims from."""
-        self.claude_input_tokens_fixed = self.claude_output_tokens_fixed = 0
+        self.gemini_input_tokens_fixed = self.gemini_output_tokens_fixed = 0
         self.fact_claims = 0
 
     def claim_usd(self) -> float:
         """Cost of verifying one claim."""
-        return (self.claim_input_tokens * PRICES["claude_input"].usd_per_unit
-                + self.claim_output_tokens * PRICES["claude_output"].usd_per_unit
+        return (self.claim_input_tokens * PRICES["gemini_input"].usd_per_unit
+                + self.claim_output_tokens * PRICES["gemini_output"].usd_per_unit
                 + self.searches_per_claim * PRICES["web_search"].usd_per_unit)
 
 
@@ -194,9 +217,10 @@ class CallPlan:
 # because it feeds child-identification checks (CHD-05/06) and on-screen facts.
 # Fact checking is never trimmed (HSE-03): claim extraction is a fixed cost, and
 # verification is paid outside the budget for every claim found.
-_TRIM_ORDER = ("web_frames", "landmark_frames", "logo_frames", "celebrity_faces",
+_TRIM_ORDER = ("web_frames", "object_frames", "landmark_frames", "logo_frames", "celebrity_faces",
                "text_frames", "music_requests")
-_PRICE_OF = {"web_frames": "vision_web", "landmark_frames": "vision_landmark",
+_PRICE_OF = {"web_frames": "vision_web", "object_frames": "vision_object",
+             "landmark_frames": "vision_landmark",
              "logo_frames": "vision_logo", "celebrity_faces": "rekognition_image",
              "text_frames": "vision_text", "music_requests": "acrcloud"}
 
@@ -212,21 +236,26 @@ def plan_calls(
     has_audio: bool = True,
     public_figures: bool = True,
     fact_checking: bool = True,
+    music: bool = True,
+    pictures: bool = True,
 ) -> CallPlan:
     """Allocate paid calls within the caps, then trim until the job fits the budget."""
     plan = CallPlan(
         logo_frames=min(unique_frames, caps.logo_frames),
         landmark_frames=min(unique_frames, caps.landmark_frames),
         web_frames=min(unique_frames, caps.web_frames),
+        object_frames=min(unique_frames, caps.object_frames) if pictures else 0,
+        picture_lookups=min(unique_frames, caps.picture_lookups) if pictures else 0,
+        logo_readings=min(unique_frames, caps.logo_readings) if pictures else 0,
         text_frames=min(unique_frames, caps.text_frames),
         celebrity_faces=min(face_clusters, caps.celebrity_faces) if public_figures else 0,
         music_requests=min(math.ceil(duration_s / MUSIC_WINDOW_S), caps.music_requests)
-        if has_audio else 0,
+        if has_audio and music else 0,
         fact_claims=0,
         searches_per_claim=caps.searches_per_claim,
-        claude_input_tokens_fixed=(caps.extract_prompt_tokens + math.ceil(
+        gemini_input_tokens_fixed=(caps.extract_prompt_tokens + math.ceil(
             duration_s / 60 * caps.extract_tokens_per_minute)) if fact_checking else 0,
-        claude_output_tokens_fixed=caps.extract_output_tokens if fact_checking else 0,
+        gemini_output_tokens_fixed=caps.extract_output_tokens if fact_checking else 0,
         claim_input_tokens=caps.claim_input_tokens,
         claim_output_tokens=caps.claim_output_tokens,
         transcribe_seconds=duration_s if has_audio else 0.0,

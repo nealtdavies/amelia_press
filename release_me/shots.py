@@ -5,8 +5,8 @@ detection boxes we use the frame where its largest box was seen and draw every b
 finding has in that frame, in the category's colour. A finding with no boxes (a spoken fact,
 say) falls back to its thumbnail frame with nothing drawn. Music has no picture.
 
-Children. Every detected face of a finding in the Children category (anyone who looks under
-18, or whose age could not be worked out) is blacked out in every picture, whichever finding
+Children. Every detected face of a finding in the Children category, and of anyone whose age
+still has to be confirmed (HSE-04), is blacked out in every picture, whichever finding
 the picture belongs to, so a child cannot appear in the background of a logo's screenshot. A
 Children finding with no box to black out gets no picture at all. Only detected faces can be
 covered: a face the detector missed is not.
@@ -106,13 +106,19 @@ def render_shot(path: Path, boxes: tuple[Box, ...], rgb: tuple[int, int, int],
     return out.getvalue()
 
 
+def hide_face(finding: Finding, state: ReviewState) -> bool:
+    """A child, or someone whose age still has to be confirmed (HSE-04)."""
+    return (state.categories[finding.finding_id] is Category.CHILDREN
+            or any(f.rule_id == "HSE-04" for f in finding.flags))
+
+
 def _children_boxes(report: Report, state: ReviewState) -> dict[int, list[Box]]:
-    """Every face box of every Children finding, keyed by the frame it was seen in."""
+    """Every face box that must be hidden, keyed by the frame it was seen in."""
     by_frame: dict[int, list[Box]] = {}
     if not report.frame_times:
         return by_frame
     for finding in report.findings:
-        if state.categories[finding.finding_id] is Category.CHILDREN:
+        if hide_face(finding, state):
             for box in finding.boxes:
                 by_frame.setdefault(_nearest(report.frame_times, box.t_s), []).append(box)
     return by_frame
@@ -143,7 +149,7 @@ def build_shots(report: Report, state: ReviewState, frames_dir: Path | None,
         shot = pick_shot(finding, report.frame_times)
         if shot is None or not frame_path(frames_dir, shot.frame_index).is_file():
             continue
-        if state.categories[finding.finding_id] is Category.CHILDREN and not shot.boxes:
+        if hide_face(finding, state) and not shot.boxes:
             continue  # nothing to black out, so nothing is printed
         candidates.append((finding, shot))
     candidates.sort(key=lambda pair: _priority(pair[0], state))

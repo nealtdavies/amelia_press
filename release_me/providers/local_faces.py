@@ -23,8 +23,9 @@ from typing import Protocol
 
 import numpy as np
 
+from ..age import AgeBackend, AgeEstimate, crop_face, judge, pick_spread
 from ..face_grouping import MIN_CLEAR_WIDTH, Sighting, group_sightings
-from ..models import Box, Frame, PersonCandidate, ReleaseRecord, TimeRange
+from ..models import AgeBand, Box, Frame, PersonCandidate, ReleaseRecord, TimeRange
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,35 @@ class OpenCVFaceBackend:
         return self._recogniser.feature(aligned).flatten()
 
 
+class FaceSpotter:
+    """Is there a face in this small picture? Used to keep photographs of people on our own servers.
+
+    Set to err towards "yes": a lower score is accepted than for identifying anyone, and small pictures
+    are enlarged first, because a face missed here would be sent out.
+    """
+
+    MIN_SCORE = 0.5
+    MIN_SIDE_PX = 480
+
+    def __init__(self, model_dir: Path) -> None:
+        import cv2
+
+        self._cv2 = cv2
+        self._detector = cv2.FaceDetectorYN.create(
+            model=str(model_dir / YUNET_MODEL), config="", input_size=(320, 320),
+            score_threshold=self.MIN_SCORE, nms_threshold=0.3, top_k=50)
+
+    def __call__(self, image: np.ndarray) -> bool:
+        scale = max(1.0, self.MIN_SIDE_PX / max(image.shape[:2]))
+        larger = self._cv2.resize(image, None, fx=scale, fy=scale, interpolation=self._cv2.INTER_LINEAR)
+        for picture in (image, larger):
+            self._detector.setInputSize((picture.shape[1], picture.shape[0]))
+            _, faces = self._detector.detect(picture)
+            if faces is not None and len(faces):
+                return True
+        return False
+
+
 def _box(face: np.ndarray, image: np.ndarray, t_s: float) -> Box:
     """Normalise a YuNet row's pixel box ``[x, y, w, h, ...]`` to frame fractions,
     clipped to the frame (YuNet can return boxes that overhang the edge)."""
@@ -133,8 +163,10 @@ def _ranges(ts: list[float]) -> list[TimeRange]:
 class LocalFaceProvider:
     name = "local-faces"
 
-    def __init__(self, backend: FaceBackend, celebrity: CelebrityClient | None = None) -> None:
+    def __init__(self, backend: FaceBackend, celebrity: CelebrityClient | None = None,
+                 age: AgeBackend | None = None) -> None:
         self._backend = backend
+        self._age = age  # None: no age is estimated and everyone stays a possible minor (fail-safe)
         self._celebrity = celebrity
         self._frames: dict[int, Frame] = {}
         self._best: dict[str, tuple[int, np.ndarray]] = {}
@@ -183,6 +215,7 @@ class LocalFaceProvider:
             trusted = [m for m in members if sightings[m].clear] or members
             centroid = _unit(np.sum([sightings[m].vec for m in trusted], axis=0))
             boxes = [seen[m].box for m in members]
+            age = self._estimate_age([seen[m] for m in trusted], group.clear_members)
             people.append(PersonCandidate(
                 track_id=track,
                 appearances=_ranges([seen[m].t_s for m in members]),
@@ -191,12 +224,26 @@ class LocalFaceProvider:
                 max_frame_share=round(max(b.w * b.h for b in boxes), 4),
                 sightings=len(members),
                 clear_sightings=group.clear_members,
+                age_band=age.band if age else AgeBand.UNKNOWN,
+                estimated_age_low=age.low if age else None,
+                estimated_age_high=age.high if age else None,
                 reference_similarity={
                     rid: round(cosine_to_score(float(np.dot(centroid, emb))), 4)
                     for rid, emb in refs.items()
                 },
             ))
         return people
+
+    def _estimate_age(self, faces: list[_Seen], clear: int) -> AgeEstimate | None:
+        """Age from up to twelve faces spread over the programme, on our own servers (CHD-08)."""
+        if self._age is None:
+            return None
+        crops = []
+        for k in pick_spread(list(range(len(faces)))):
+            image = self._backend.load(self._frames[faces[k].frame_index].path)
+            if image is not None:
+                crops.append(crop_face(image, faces[k].face))
+        return judge(self._age.group_probabilities(crops), clear)
 
     def lookup_public_figures(self, people: list[PersonCandidate], limit: int) -> int:
         """Call the paid celebrity API for up to ``limit`` people; returns calls made."""

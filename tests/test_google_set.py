@@ -12,6 +12,7 @@ from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
 from release_me.pipeline import MOCK_NOTICE, run_pipeline
 from release_me.providers import AVAILABLE, ProviderSet, build_google_set, get_provider_set
 from release_me.providers.google_api import GoogleApiClient, GoogleApiError
+from release_me.providers.google_pictures import GooglePictureProvider
 from release_me.providers.google_speech import GoogleSpeechProvider
 from release_me.providers.google_vision import (GoogleLandmarkProvider, GoogleLogoProvider,
                                                 GoogleTextProvider, GoogleWebProvider)
@@ -44,7 +45,7 @@ def test_the_set_is_real_end_to_end_with_nothing_mocked(monkeypatch: pytest.Monk
     monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
     providers = build_google_set(ROOT / "models")
     assert providers.name == "google"
-    assert [type(v) for v in providers.visual] == [GoogleLogoProvider, GoogleWebProvider,
+    assert [type(v) for v in providers.visual] == [GoogleLogoProvider, GoogleWebProvider, GooglePictureProvider,
                                                    GoogleLandmarkProvider, GoogleTextProvider]
     assert isinstance(providers.speech, GoogleSpeechProvider)
     assert providers.audio == [] and providers.facts is None  # no invented music or fact checks
@@ -144,7 +145,7 @@ class SceneGoogle(FakeGoogle):
         if feature == "TEXT_DETECTION":
             reply = json.loads((FIXTURES / "vision_text_batch.json").read_text())["responses"][0]  # the title
         elif feature == "WEB_DETECTION":
-            reply = {"webDetection": {"pagesWithMatchingImages": [{"url": "https://example.com/promo"}],
+            reply = {"webDetection": {"fullMatchingImages": [{"url": "https://example.com/promo.jpg"}],
                                       "bestGuessLabels": [{"label": "sunflower"}],
                                       "webEntities": [{"description": "sunflower", "score": 0.9}]}}
         elif feature == "LANDMARK_DETECTION":

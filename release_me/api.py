@@ -67,6 +67,8 @@ UPLOAD_PAGE = """<!DOCTYPE html>
 <form id="f">
  <label for="title">Programme title</label><input id="title" name="title" required>
  <label for="series">Series (optional, enables series-wide brand totals)</label><input id="series" name="series">
+ <label for="own_brands">Channel and production company (optional, separated by commas; their own logos
+ will not be flagged)</label><input id="own_brands" name="own_brands" maxlength="200">
  <label for="transmission_date">Transmission date (optional)</label>
  <input id="transmission_date" name="transmission_date" type="date">
  <label for="video">Video file</label><input id="video" name="video" type="file" required>
@@ -160,7 +162,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 scene_threshold=settings.scene_threshold,
                 allow_public_figures=settings.allow_public_figure_recognition,
                 budget_usd=settings.budget_usd_per_45_min,
-                series=job.series, transmission_date=job.transmission_date,
+                series=job.series, transmission_date=job.transmission_date, own_brands=job.own_brands,
             )
             if job.quality is not None and job.quality.status is QualityStatus.LOW:
                 report.notices.append(f"Upload quality: {job.quality.message}")
@@ -192,6 +194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         releases: UploadFile | None = File(None),
         series: str | None = Form(None, max_length=200),
         transmission_date: str | None = Form(None),
+        own_brands: str | None = Form(None, max_length=200),
     ) -> Job:
         try:
             tx_date = date.fromisoformat(transmission_date) if transmission_date else None
@@ -231,6 +234,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             quality=assess_quality(info, source.stat().st_size, settings.min_bitrate_mbps,
                                    settings.recommended_bitrate_mbps),
             currency=settings.currency, series=series, transmission_date=tx_date,
+            own_brands=[b.strip() for b in (own_brands or "").split(",") if b.strip()],
         )
         return store.save(job)
 

@@ -3,7 +3,8 @@
 Every detected face becomes a *sighting* (the frame it is in, its embedding, and whether it is
 clear enough to trust). Sightings are grouped into people in three steps:
 
-1. Clear sightings only are grouped, by average-link agglomerative merging with one hard rule: two
+1. Clear sightings only are grouped, merging the two most alike groups while their average faces are at
+   least ``MERGE_THRESHOLD`` alike, with one hard rule: two
    sightings in the same frame are different people, so groups that were ever seen together in a
    frame are never merged.
 2. Groups with at least ``min_clear`` clear sightings become people. Every other sighting (weak
@@ -35,6 +36,12 @@ MIN_CLEAR_SIGHTINGS = 3
 # of two or three faces is too unreliable to decide who a blurred face is. On the test programme the
 # only wrong match came from attaching a weak face to a person with three clear sightings.
 MIN_CLEAR_TO_ATTACH = 5
+# Two groups of clear faces are one person only if their average faces are at least this alike. It is
+# stricter than the published single-pair threshold (0.363) because averages of many faces look more
+# alike than the faces themselves. At 0.363 a young boy was merged into an adult woman in one test
+# programme (37 faces, average pair similarity 0.21) and a woman into a man in another. Both separate at
+# 0.40, and the main people in all four test programmes stay whole up to 0.44.
+MERGE_THRESHOLD = 0.42
 # The merge step compares every pair of micro-groups, so it needs memory in proportion to their square.
 # Above this many, the seeding is loosened a little (never below MIN_SEED_THRESHOLD), and if that is
 # not enough the groups are returned unmerged rather than risk running out of memory.
@@ -99,7 +106,7 @@ def _seed(vecs: np.ndarray, frames: list[int], seed_threshold: float) -> list[li
 
 def _merge(vecs: np.ndarray, frames: list[int], threshold: float, seed_threshold: float,
            max_micro: int = MAX_MICRO_GROUPS) -> list[list[int]]:
-    """Average-link merging of ``vecs`` (indices returned), honouring the same-frame rule."""
+    """Merge ``vecs`` by the likeness of group averages (indices returned), honouring the same-frame rule."""
     if len(vecs) == 0:
         return []
     micro = _seed(vecs, frames, seed_threshold)
@@ -159,8 +166,8 @@ def group_sightings(
 
     anchors: list[list[int]] = []
     pool = [i for i, s in enumerate(sightings) if not s.clear]
-    for members in (_merge(vecs[clear], [frames[i] for i in clear], threshold, seed_threshold, max_micro)
-                    if clear else []):
+    for members in (_merge(vecs[clear], [frames[i] for i in clear], max(threshold, MERGE_THRESHOLD),
+                           seed_threshold, max_micro) if clear else []):
         original = [clear[j] for j in members]
         if len(original) >= min_clear:
             anchors.append(original)
