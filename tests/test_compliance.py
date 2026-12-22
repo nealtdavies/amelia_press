@@ -72,14 +72,14 @@ def test_mentions_match_whole_phrase_only() -> None:
     assert [m.start_s for m in find_mentions("Acme", t)] == [0]
 
 
-def test_quiet_background_logo_only_gets_principle_flag() -> None:
-    _, flags = brand_prominence(_logo([_tr(0, 1)], share=0.02), [], TH)
-    assert _ids(flags) == {"BRD-01"}
+def test_quiet_background_logo_is_covered_or_cleared_but_not_called_prominent() -> None:
+    _, flags = brand_prominence(_logo([_tr(0, 1)], share=0.02), [], TH, shots=1)
+    assert _ids(flags) == {"BRD-01", "HSE-06"}  # well known, so covered or cleared, but not prominent
 
 
 def test_closeup_linger_recurrence() -> None:
     item = _logo([_tr(0, 6), _tr(10, 11), _tr(20, 21)], share=0.25)
-    attrs, flags = brand_prominence(item, [], TH)
+    attrs, flags = brand_prominence(item, [], TH, shots=3)
     assert {"BRD-02", "BRD-03", "BRD-06"} <= _ids(flags)
     assert attrs["longest_s"] == "6.0" and attrs["appearances"] == "3"
 
@@ -87,7 +87,7 @@ def test_closeup_linger_recurrence() -> None:
 def test_spoken_and_combined_reference() -> None:
     transcript = [TranscriptSegment(start_s=30, end_s=31, text="Acme is great"),
                   TranscriptSegment(start_s=100, end_s=101, text="back to Acme")]
-    _, flags = brand_prominence(_logo([_tr(29, 32)]), transcript, TH)
+    _, flags = brand_prominence(_logo([_tr(29, 32)]), transcript, TH, shots=1)
     ids = _ids(flags)
     assert "BRD-04" in ids and "BRD-05" in ids
     combined = next(f for f in flags if f.rule_id == "BRD-05")

@@ -9,7 +9,8 @@ import pytest
 from PIL import Image
 
 from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
-from release_me.pipeline import MOCK_NOTICE, run_pipeline
+from release_me.pipeline import MOCK_NOTICE, WORDLESS_BRANDS_NOTICE, run_pipeline
+from release_me.summary import split_notices
 from release_me.providers import AVAILABLE, ProviderSet, build_google_set, get_provider_set
 from release_me.providers.google_api import GoogleApiClient, GoogleApiError
 from release_me.providers.google_pictures import GooglePictureProvider
@@ -127,6 +128,7 @@ def test_the_report_is_honest_about_what_was_not_checked(sample_video: Path, tmp
     report = _run(sample_video, tmp_path, FakeGoogle())
     assert MOCK_NOTICE not in report.notices  # real services, so no "demo data" banner
     assert "Music was NOT identified: no music recognition service is connected." in report.notices
+    assert WORDLESS_BRANDS_NOTICE in split_notices(report.notices)[0]  # shown as a gap, never folded away
     assert any(n.startswith("Facts stated in the programme were NOT checked") for n in report.notices)
 
 

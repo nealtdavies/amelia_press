@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from . import media
+from .camera_shots import count_shots, shot_starts
 from .compliance import (
     ProgrammeContext,
     age_check_flag,
@@ -50,6 +51,12 @@ from .own_graphics import own_graphics_windows, remove_own_graphics
 from .pricing import MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
 from .rules import Thresholds
+from .signs import repeated_names
+from .trademarks import TRADEMARK_LABEL, merge_marks
+
+WORDLESS_BRANDS_NOTICE = (
+    "Brand badges and prints without a readable name, common on clothing, are NOT identified unless the logo "
+    "service knows them. Check by eye what people are wearing.")
 
 log = logging.getLogger(__name__)
 
@@ -242,6 +249,7 @@ def build_findings(
                  and i.attributes.get("material") == "archive"],
     )
     findings = _people_findings(people, releases, ctx, thresholds)
+    starts = shot_starts(frames)
     prefix = {FindingType.LOGO: "L", FindingType.ARTWORK: "A",
               FindingType.LOCATION: "G", FindingType.MUSIC: "M"}
     counters: dict[FindingType, int] = {}
@@ -251,9 +259,10 @@ def build_findings(
         attributes = dict(item.attributes)
         flags: list[RuleFlag] = []
         if item.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
-            measures, flags = brand_prominence(item, transcript, thresholds)
+            measures, flags = brand_prominence(item, transcript, thresholds, count_shots(item, starts))
             attributes.update(measures)
-            if item.finding_type is FindingType.LOGO and is_own_brand(item.label, own_brands):
+            if item.finding_type is FindingType.LOGO and is_own_brand(
+                    item.label.removeprefix(TRADEMARK_LABEL), own_brands):
                 clearance, flags = ClearanceStatus.NOT_REQUIRED, []
                 attributes["own_brand"] = "yes"
                 extra = [Evidence(kind="rule", detail="Listed at upload as the channel's or producer's own brand")]
@@ -474,6 +483,8 @@ def run_pipeline(
         provider_notices.extend(getattr(ap, "notices", []))  # e.g. "music was NOT checked"
     transcript = providers.speech.transcribe(audio, info.duration_s)
     provider_notices.extend(getattr(providers.speech, "notices", []))
+    if any(vp.price_key == "vision_logo" and getattr(vp, "sends_images", False) for vp in providers.visual):
+        provider_notices.append(WORDLESS_BRANDS_NOTICE)
     if not providers.audio:
         provider_notices.append("Music was NOT identified: no music recognition service is connected.")
     if providers.facts is None:
@@ -483,6 +494,11 @@ def run_pipeline(
     items, own_notices = remove_own_graphics(items, own_graphics_windows(title, ocr_items), title)
     items, location_notices = corroborate_locations(items, transcript, ocr_items)
     provider_notices.extend([*own_notices, *location_notices])
+    items = merge_marks(items)
+    logos = [i for i in items if i.finding_type is FindingType.LOGO]
+    items += repeated_names(ocr_items, shot_starts(frames), thresholds.recurrence_shots, title=title,
+                            own_brands=own_brands,
+                            known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))])
     findings = build_findings(people, items, releases, frames, transcript, thresholds, own_brands)
     if providers.facts is not None and hasattr(providers.facts, "title"):
         providers.facts.title = title  # context for resolving "here" and "the show"

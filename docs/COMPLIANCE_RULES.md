@@ -39,7 +39,7 @@ Only the clauses the tool uses are quoted here. The BBC retains copyright in the
 | BRD-03 | Lingering | 15.4.1 (as above); 15.4.9: "When real products are used as set dressing, lingering shots should be avoided" | *Warn* when one continuous appearance lasts **≥ 5 s** | Implemented |
 | BRD-04 | Aural references | 15.4.1: "use aural references sparingly unless it is editorially justified to do so" | *Warn* with the timecode of each spoken mention (whole-phrase match in the transcript) | Implemented |
 | BRD-05 | Verbal + visual combined | 15.4.1: "References to products may be verbal or visual but a combination of the two is likely to create a greater risk of undue prominence than one or the other." | **High** when a spoken mention falls within 1 s of an on-screen appearance of the same brand | Implemented |
-| BRD-06 | Recurring visibility | 15.4.9: "content makers should try to avoid their visibility in other shots" | *Warn* when visible in **≥ 3 separate shots** in one programme | Implemented |
+| BRD-06 | Recurring visibility | 15.4.9: "content makers should try to avoid their visibility in other shots" | *Warn* when a brand or business name is in **≥ 2 different camera shots** (HSE-05), or a picture in ≥ 3 | Implemented |
 | BRD-07 | Cumulative effect | 15.4.2: "Content producers should consider the cumulative effect of repeated references when planning to feature a brand … over a limited period to ensure it does not become unduly prominent." | Series report: per-brand totals across episodes. *Warn* when present in **≥ 3 episodes** | Implemented |
 | BRD-08 | Same-day referral | 15.3.1: "When planning to feature a brand … in a number of pieces of editorial content (excluding daily news output), broadcast or published in a limited period, such as a single day, referral must be made" | Series report: **high** when a brand appears in **≥ 2 programmes with the same transmission date**; suggests referral to the output controller and Editorial Policy | Implemented |
 | BRD-09 | Artistic works are products | 15.4.1: "A product can include … artistic works, such as films, books or musical tracks." | Artwork and archive findings are treated as products, with BRD-01 prompts and prominence measures. Music cues get BRD-01 and BRD-09 prompts | Implemented |
@@ -55,6 +55,9 @@ Only the clauses the tool uses are quoted here. The BBC retains copyright in the
 |---|---|---|---|---|
 | HSE-02 | Incidental adults | Product owner, 2026-12-19: "'incidental. consent not normally required' is fine" | An unidentified adult is marked **not required** ("Incidental person N") only if **all** of these hold: not a possible child (HSE-01); not named on screen, in speech or recognised; face **measured** at under 5 % of the frame; **5 s or less** on screen in total; and **no sensitive place** in the programme (OFC-8.8 then applies). Missing data counts against. Incidental people are left off the blur list. Parallel: OFC-8.8-INC | Implemented |
 | HSE-01 | Who is treated as a child | Product owner, 2026-12-19: "Children should be anything clearly young. And under age of 18" | A person is treated as a child if **any** of these holds: (1) the release says under 18; (2) the face **looks clearly young**, meaning the whole estimated age range is under 18 or the band is under 16 / 16–17. This **overrides a release that says adult**, and the flag asks for the age to be verified; (3) the age is **in doubt**: unknown, or the estimate reaches below 18, and no matched release states an adult age. **Every under-18 gets the strictest handling**: the BBC's 16–17 band is still shown, but it is not treated more leniently (see CHD-01, CHD-03) | Implemented |
+| HSE-05 | A business name in more than one shot | Product owner, 2026-12-22: "If it's one shot of a shop front, that's fine. If it's 2 or 3 different shots with same shop name, it's an Undue Prominence concern and would need to be flagged for checking" | Names read on signs, vans and clothing are listed, with a BRD-06 *warn*, only when seen in **≥ 2 camera shots**. See [BRANDS.md](BRANDS.md) | Implemented |
+| HSE-06 | Well-known brands are covered or cleared | Product owner, 2026-12-22: "Logos are brands too so yes but we would as a rule cover a big multinational logo" | *Warn* on every logo the logo service can name, **even in one shot**, unless it is the channel's or producer's own. It goes on the blur list | Implemented |
+| HSE-07 | Trade mark imagery | Product owner, 2026-12-22: "And pics associated ... Or Disney it could be Mickey Mouse etc or other characters. Again that would be more a 'trademark' flag" | *Warn* when Google's web answer for a picture names a known character or brand | Implemented; proven on one drawn silhouette only |
 
 House policy is deliberately stricter than BBC s9, which allows editorial
 judgement for 16- and 17-year-olds (9.4.4). Until an age-estimation model is
@@ -151,7 +154,8 @@ human. They are not compliance limits. Tune them with the customer's compliance 
 |---|---|---|
 | Close-up frame share | 10 % | BRD-02 |
 | Lingering | 5 s continuous | BRD-03 |
-| Recurrence | 3 shots | BRD-06 |
+| Recurrence, brand or business name | 2 camera shots | BRD-06, HSE-05 |
+| Recurrence, picture | 3 camera shots | BRD-06 |
 | Verbal/visual overlap window | 1 s | BRD-05 |
 | Series spread | 3 episodes | BRD-07 |
 | Same-day programmes | 2 | BRD-08 |

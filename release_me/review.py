@@ -49,7 +49,7 @@ class Category(str, Enum):
 
 
 CATEGORY_LABELS: dict[Category, str] = {
-    Category.LOGOS: "Logos",
+    Category.LOGOS: "Brands",
     Category.PEOPLE: "People",
     Category.CHILDREN: "Children",
     Category.ARTWORK: "Artwork",

@@ -68,6 +68,9 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/pricing.py` | Verified unit prices, call planner, budget guard |
 | `release_me/rules.py` | Compliance rule registry with verbatim guideline clauses and triage thresholds |
 | `release_me/compliance.py` | Brand prominence measures, spoken mentions, child/minor assessment |
+| `release_me/camera_shots.py` | Which camera shot something is in, from the sampled frames |
+| `release_me/signs.py` | Business names read in two or more camera shots (HSE-05) |
+| `release_me/trademarks.py` | Characters and brand images named in web answers (HSE-07) |
 | `release_me/redaction.py` | Blur list: what to obscure, SMPTE timecode, on-screen position, injection-safe CSV |
 | `release_me/factcheck.py` | Approved-source registry, organisation-level independence, HSE-03 verification status |
 | `release_me/series.py` | Series-wide brand totals (cumulative effect, same-day referral) |

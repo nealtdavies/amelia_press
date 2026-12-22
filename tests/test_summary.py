@@ -30,9 +30,12 @@ def _report(*findings: Finding) -> Report:
 
 def test_key_points_put_children_first_and_count_what_a_group_gathers() -> None:
     points = key_points(_report(
-        _finding("L1", FindingType.LOGO, "Samsung", flags=[_flag("BRD-01", Severity.INFO)]),
+        _finding("L1", FindingType.LOGO, "Samsung", flags=[_flag("HSE-06", Severity.WARN)]),
         _finding("L2", FindingType.LOGO, "Lanvin", flags=[_flag("BRD-03", Severity.WARN)]),
         _finding("L3", FindingType.LOGO, "BBC", ClearanceStatus.NOT_REQUIRED, own_brand="yes"),
+        _finding("L5", FindingType.LOGO, "Vinnies", flags=[_flag("BRD-06", Severity.WARN)], brand_kind="sign"),
+        _finding("L6", FindingType.LOGO, "Trade mark: Mickey Mouse (Disney)", flags=[_flag("HSE-07", Severity.WARN)],
+                 brand_kind="trademark"),
         _finding("L4", FindingType.LOGO, "Unclear logos to check (3)", grouped="3"),
         _finding("P1", FindingType.PERSON, "Person 1", ClearanceStatus.UNCLEARED),
         _finding("P2", FindingType.PERSON, "Person 2", ClearanceStatus.UNCLEARED, [_flag("HSE-01", Severity.HIGH)]),
@@ -43,7 +46,10 @@ def test_key_points_put_children_first_and_count_what_a_group_gathers() -> None:
     text = " | ".join(p.text for p in points)
     assert "1 other person on screen has no signed release" in text
     assert "9 other glimpses of faces too brief or unclear to identify" in text
-    assert "1 brand may be too prominent: Lanvin." in text and "1 other brand seen: Samsung." in text
+    assert "1 well-known brand may be too prominent: Lanvin." in text
+    assert "1 other well-known brand to cover or clear: Samsung." in text
+    assert "1 trade mark image to cover or clear: Mickey Mouse (Disney)." in text
+    assert "1 name on screen in more than one shot, possible undue prominence: Vinnies." in text
     assert "3 logos could not be read clearly" in text and "12 small pictures in the background" in text
     assert "BBC" not in text  # the channel's own brand is settled
     assert [p.severity for p in points] == sorted((p.severity for p in points),

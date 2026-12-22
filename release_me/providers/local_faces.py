@@ -29,6 +29,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from ..age import AgeBackend, AgeEstimate, crop_face, judge, pick_spread
+from ..camera_shots import SAME_SHOT_GAP_S
 from ..face_grouping import MAX_MERGE_THRESHOLD, Sighting, group_sightings, link_runs, most_alike_pair, overlap
 from ..models import AgeBand, Box, Frame, PersonCandidate, ReleaseRecord, TimeRange
 
@@ -46,8 +47,6 @@ MIN_POSSIBLE_FACE_SCORE = 0.5  # might be a face: never reported, but covered be
 MIN_CLARITY = 0.35  # clear enough to say who it is; the model's README puts good portraits above 0.5
 REDUCED_WIDTH_PX = 640  # second search, for close-ups
 SAME_FACE_OVERLAP = 0.3  # the detector's own setting for two boxes on one face
-# Frames are taken at every cut and otherwise every 2 seconds, so a gap this long means no cut was seen.
-SAME_SHOT_GAP_S = 1.95
 
 
 LOOK_ALIKE_NOTICE = (

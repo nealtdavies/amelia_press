@@ -41,6 +41,7 @@ from PIL import Image, ImageStat
 
 from ..keyframes import COVERAGE_INTERVAL_S
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame, TimeRange
+from ..trademarks import TRADEMARK_LABEL, trademark_in
 from .google_api import GoogleApiClient, GoogleApiError
 
 VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
@@ -464,6 +465,17 @@ def _origin(hosts: list[str]) -> str:
     return "unknown"
 
 
+def trademark_item(name: str, positions: list[int], score: float, frames: list[Frame],
+                   boxes: list[Box] | None = None) -> DetectedItem:
+    """A finding for brand imagery that was recognised without a logo or a name on it (HSE-07)."""
+    return DetectedItem(
+        label=f"{TRADEMARK_LABEL}{name}", finding_type=FindingType.LOGO, confidence=min(1.0, score),
+        appearances=appearance_ranges(positions, frames), boxes=boxes or [],
+        attributes={"brand_kind": "trademark"},
+        evidence=[Evidence(kind="web_source", detail=(
+            f"Google's web answer for this picture names {name} (score {score:.2f}). Check it by eye."))])
+
+
 class GoogleWebProvider(_VisionProvider):
     """Whole-frame web matching: finds a shot that is itself an image published online.
 
@@ -481,11 +493,14 @@ class GoogleWebProvider(_VisionProvider):
 
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         found: dict[str, dict[str, Any]] = {}
+        marks: dict[str, list[tuple[int, float]]] = {}
         own = 0
         for hit in hits:
             web = hit.reply.get("webDetection") or {}
             full = [m["url"] for m in web.get("fullMatchingImages", []) if m.get("url")]
             copies = copies_online(web)
+            if (mark := trademark_in(web)) and not names_programme(self.title, mark[0]):
+                marks.setdefault(mark[0], []).append((hit.position, mark[1]))
             if not full or is_blank(hit.frame.path):
                 continue
             if copies and names_programme(self.title, " ".join(title for _, title in copies)):
@@ -505,7 +520,8 @@ class GoogleWebProvider(_VisionProvider):
             entry["score"] = max([entry["score"], *(s for s, _ in entities)])
         if own:
             self.notices.append(f"{own} shot(s) are already online as publicity for this programme; not reported.")
-        items = []
+        items = [trademark_item(name, [p for p, _ in seen], max(s for _, s in seen), frames)
+                 for name, seen in marks.items()]
         for e in found.values():
             urls = list(dict.fromkeys(e["urls"]))
             hosts = [h for h in (urlsplit(u).hostname for u, _ in urls) if h]
@@ -575,6 +591,8 @@ class GoogleTextProvider(_VisionProvider):
                 entry = found.setdefault(" ".join(text.casefold().split()),
                                          {"text": text, "positions": [], "centre": centre})
                 entry["positions"].append(hit.position)
+                if centre is not None:  # a caption is low in the picture every time it is seen
+                    entry["centre"] = min(centre, entry["centre"] if entry["centre"] is not None else centre)
         return [DetectedItem(
             label=e["text"], finding_type=FindingType.IDENTIFIER, confidence=OCR_CONFIDENCE_NOT_REPORTED,
             appearances=appearance_ranges(e["positions"], frames),

@@ -50,9 +50,8 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 
 * Searching each frame again in four overlapping zoomed quarters, at 4 times the cost.
 * Cropping out lettering that no logo accounts for and showing it to the logo service by itself (about 30 a programme).
-  It did not know Danette, Machine Head or Skin Juice even then. So **a brand Google has no logo for is not reported**,
-  though its name may have been read. Picking brand names out of the lettering is a language task; the planned
-  route is the Gemini call that already looks for facts, once its key exists.
+  It did not know Danette, Machine Head or Skin Juice even then. So a brand Google has no logo for is reported
+  only if its name is read in two or more camera shots ([BRANDS.md](BRANDS.md)).
 
 ## Privacy
 

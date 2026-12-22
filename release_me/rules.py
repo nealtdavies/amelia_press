@@ -68,7 +68,7 @@ _RULES = (
          RuleStatus.IMPLEMENTED),
     Rule("BRD-06", "Recurring visibility across shots", f"{S15} 15.4.9",
          "content makers should try to avoid their visibility in other shots",
-         RuleStatus.IMPLEMENTED),
+         RuleStatus.IMPLEMENTED, parallels=("HSE-05",)),
     Rule("BRD-07", "Cumulative effect across a series", f"{S15} 15.4.2",
          "Content producers should consider the cumulative effect of repeated references when "
          "planning to feature a brand, product, organisation, service or trade mark in output "
@@ -214,6 +214,20 @@ _RULES = (
          "Someone who is neither clearly young nor clearly adult is not listed as a child, but their "
          "age is confirmed by the production, and their face is covered wherever a child's would be",
          RuleStatus.IMPLEMENTED, parallels=("HSE-01",)),
+    Rule("HSE-05", "A business name in more than one shot",
+         "Release Me house policy (product owner, 2026-12-22)",
+         "If it's one shot of a shop front, that's fine. If it's 2 or 3 different shots with same shop "
+         "name, it's an Undue Prominence concern and would need to be flagged for checking",
+         RuleStatus.IMPLEMENTED, parallels=("BRD-01", "BRD-06")),
+    Rule("HSE-06", "Well-known brands are covered or cleared",
+         "Release Me house policy (product owner, 2026-12-22)",
+         "Logos are brands too so yes but we would as a rule cover a big multinational logo",
+         RuleStatus.IMPLEMENTED, parallels=("BRD-01", "OFC-9.5")),
+    Rule("HSE-07", "Trade mark imagery",
+         "Release Me house policy (product owner, 2026-12-22)",
+         "And pics associated ... Or Disney it could be Mickey Mouse etc or other characters. Again that "
+         "would be more a 'trademark' flag",
+         RuleStatus.IMPLEMENTED, parallels=("BRD-01", "BRD-09")),
 )
 
 # HSE-01: every under-18 gets the strictest handling, so the BBC's 16-17
@@ -229,7 +243,8 @@ class Thresholds:
 
     closeup_frame_share: float = 0.10  # logo box >= 10% of frame area
     linger_s: float = 5.0  # longest continuous appearance
-    recurrence_shots: int = 3  # separate appearances in one programme
+    recurrence_shots: int = 2  # HSE-05: camera shots showing the same brand or business name
+    recurrence_shots_artwork: int = 3  # camera shots showing the same picture
     mention_overlap_s: float = 1.0  # spoken mention within N s of an on-screen appearance
     series_min_episodes: int = 3  # brand present in N+ episodes of a series
     same_day_min_programmes: int = 2  # brand in N+ programmes on one transmission date

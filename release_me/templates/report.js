@@ -387,6 +387,14 @@
         "A reviewer should confirm the age, context, identifiability and whether guardian permission is required. "
         + "No age or legal requirement is established by the scan."];
     }
+    if (catOf(f) === "logos" && f.clearance === "needs_review" && !f.attributes.grouped) {
+      return f.attributes.brand_kind === "sign"
+        ? ["Check for undue prominence",
+          "This wording is in more than one camera shot. If it is a business or product name, decide whether it is "
+          + "justified, or cover it in some shots. If it is ordinary wording, clear it with a note."]
+        : ["Cover it or clear it",
+          "Blur or cover this brand before delivery, or clear it with a note saying why it is justified."];
+    }
     return {
       uncleared: ["No clearance found",
         "Obtain a release or licence, or remove or obscure this before delivery. The scan does not establish a legal requirement."],

@@ -65,13 +65,17 @@ def _overlaps(a: TimeRange | TranscriptSegment, b: TimeRange, slack: float = 0.0
 
 
 def brand_prominence(
-    item: DetectedItem, transcript: list[TranscriptSegment], th: Thresholds
+    item: DetectedItem, transcript: list[TranscriptSegment], th: Thresholds, shots: int
 ) -> tuple[dict[str, str], list[RuleFlag]]:
-    """Prominence measures and flags for a logo or artwork (s15 15.2.3, 15.4.1, 15.4.9)."""
+    """Prominence measures and flags for a logo or artwork (s15 15.2.3, 15.4.1, 15.4.9).
+
+    ``shots`` is the number of different camera shots it was seen in (``camera_shots.count_shots``).
+    """
     durations = [a.end_s - a.start_s for a in item.appearances]
     mentions = find_mentions(item.label, transcript)
     attributes = {
         "appearances": str(len(item.appearances)),
+        "shots": str(shots),
         "screen_time_s": f"{sum(durations):.1f}",
         "longest_s": f"{max(durations, default=0.0):.1f}",
         "spoken_mentions": str(len(mentions)),
@@ -83,17 +87,22 @@ def brand_prominence(
                   "Check editorial justification for this reference (also Ofcom 9.5).")]
     if "grouped" in item.attributes:
         return attributes, flags  # several different marks in one finding: their totals mean nothing together
-    if item.finding_type is FindingType.ARTWORK:
+    artwork = item.finding_type is FindingType.ARTWORK
+    if artwork:
         flags.append(flag("BRD-09", Severity.INFO, "Artistic works count as products."))
+    elif item.attributes.get("brand_kind") == "trademark":
+        flags.append(flag("HSE-07", Severity.WARN, "Trade mark image: cover it or clear it, even in one shot."))
+    elif item.attributes.get("brand_kind") != "sign":
+        flags.append(flag("HSE-06", Severity.WARN, "Well-known brand: cover it or clear it, even in one shot."))
     if item.max_frame_share is not None and item.max_frame_share >= th.closeup_frame_share:
         flags.append(flag("BRD-02", Severity.WARN,
                           f"Close-up: fills up to {item.max_frame_share:.0%} of frame."))
     if durations and max(durations) >= th.linger_s:
         flags.append(flag("BRD-03", Severity.WARN,
                           f"Held on screen for {max(durations):.1f} s continuously."))
-    if len(item.appearances) >= th.recurrence_shots:
+    if shots >= (th.recurrence_shots_artwork if artwork else th.recurrence_shots):
         flags.append(flag("BRD-06", Severity.WARN,
-                          f"Visible in {len(item.appearances)} separate shots."))
+                          f"Seen in {shots} different camera shots: possible undue prominence."))
     if mentions:
         flags.append(flag("BRD-04", Severity.WARN,
                           f"Spoken {len(mentions)}x: " + ", ".join(_tc(m.start_s) for m in mentions)))

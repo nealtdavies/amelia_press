@@ -14,6 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .camera_shots import MAX_GAP_S
 from .models import Frame, MediaInfo
 
 _PTS_TIME = re.compile(r"pts_time:\s*([0-9.]+)")
@@ -76,9 +77,12 @@ def probe(video: Path) -> MediaInfo:
 
 
 def extract_frames(
-    video: Path, out_dir: Path, scene_threshold: float = 0.4, max_gap_s: float = 2.0
+    video: Path, out_dir: Path, scene_threshold: float = 0.15, max_gap_s: float = MAX_GAP_S
 ) -> list[Frame]:
     """Sample a frame at every scene change, and at least every ``max_gap_s`` seconds.
+
+    FFmpeg's documentation suggests a threshold of 0.3 to 0.5. One of the four test programmes never scored above
+    0.35, so at 0.4 none of its cuts was found. In all four, the number of cuts settles between 0.2 and 0.1.
 
     The periodic floor ensures static shots (e.g. a logo held on screen) are
     still analysed even when no scene change occurs.

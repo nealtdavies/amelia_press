@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from .models import ClearanceStatus, Finding, FindingType, Report, Severity, TimeRange
 from .review import Category, category_of
+from .trademarks import TRADEMARK_LABEL
 
 MAX_NAMES = 5
 VISIT_GAP_S = 5.0
@@ -95,10 +96,19 @@ def key_points(report: Report) -> list[KeyPoint]:
     logos = [f for f in report.findings if f.finding_type is FindingType.LOGO and f.clearance not in _SETTLED]
     unclear = [f for f in logos if "grouped" in f.attributes]
     named = [f for f in logos if f not in unclear]
-    prominent = [f for f in named if any(fl.severity is not Severity.INFO for fl in f.flags)]
-    add(Severity.WARN, prominent, f"{_plural(len(prominent), 'brand')} may be too prominent: {_names(prominent)}.")
-    others = [f for f in named if f not in prominent]
-    add(Severity.INFO, others, f"{_plural(len(others), 'other brand')} seen: {_names(others)}.")
+    marks = [f for f in named if _has(f, "HSE-07")]
+    add(Severity.WARN, marks, f"{_plural(len(marks), 'trade mark image')} to cover or clear: "
+        f"{_names(marks).replace(TRADEMARK_LABEL, '')}.")
+    signs = [f for f in named if f.attributes.get("brand_kind") == "sign"]
+    add(Severity.WARN, signs, f"{_plural(len(signs), 'name')} on screen in more than one shot, possible undue "
+        f"prominence: {_names(signs)}.")
+    brands = [f for f in named if f not in marks and f not in signs]
+    prominent = [f for f in brands if _has(f, "BRD-02", "BRD-03", "BRD-05", "BRD-06")]
+    add(Severity.WARN, prominent, f"{_plural(len(prominent), 'well-known brand')} may be too prominent: "
+        f"{_names(prominent)}.")
+    others = [f for f in brands if f not in prominent]
+    other = "other well-known brand" if prominent else "well-known brand"
+    add(Severity.WARN, others, f"{_plural(len(others), other)} to cover or clear: {_names(others)}.")
     count = sum(_count(f) for f in unclear)
     add(Severity.INFO, unclear, f"{_plural(count, 'logo')} could not be read clearly: check by eye.")
 

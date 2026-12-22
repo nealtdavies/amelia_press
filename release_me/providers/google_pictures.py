@@ -30,6 +30,7 @@ from PIL import Image
 
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame
 from ..rules import Thresholds
+from ..trademarks import trademark_in
 from .google_api import GoogleApiClient, GoogleApiError
 from .google_vision import (
     MAX_IMAGES_PER_REQUEST,
@@ -41,6 +42,7 @@ from .google_vision import (
     appearance_ranges,
     box_from_poly,
     copies_online,
+    trademark_item,
 )
 
 PICTURE_NAMES = frozenset({"picture frame", "poster", "painting"})
@@ -131,6 +133,10 @@ class GooglePictureProvider(_VisionProvider):
         small: dict[bool, list[_Picture]] = {False: [], True: []}
         for picture, face in zip(pictures, faces, strict=True):
             reply = online.get(id(picture))
+            if mark := trademark_in((reply or {}).get("webDetection") or {}):
+                items.append(trademark_item(mark[0], [v.position for v in picture.views], mark[1], frames,
+                                            [v.box for v in picture.views]))
+                continue
             has_copy = bool(copies_online((reply or {}).get("webDetection") or {}))
             if has_copy or picture.best.area >= Thresholds().closeup_frame_share:
                 items.append(self._item(picture, face, reply, frames))

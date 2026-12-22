@@ -50,7 +50,7 @@ class Settings:
             max_duration_s=float(os.environ.get("RELEASE_ME_MAX_DURATION_MINUTES", "180")) * 60,
             min_bitrate_mbps=float(os.environ.get("RELEASE_ME_MIN_BITRATE_MBPS", "8")),
             recommended_bitrate_mbps=float(os.environ.get("RELEASE_ME_RECOMMENDED_BITRATE_MBPS", "10")),
-            scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.4")),
+            scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.15")),
             price_per_block_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_BLOCK_PENCE", "100")),
             block_minutes=int(os.environ.get("RELEASE_ME_BLOCK_MINUTES", "1")),
             currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),
