@@ -29,6 +29,7 @@ from .masking import mask_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
 from .models import (
     AgeBand,
+    Box,
     ClearanceStatus,
     DetectedItem,
     Evidence,
@@ -153,16 +154,17 @@ def _person_finding(
 
 
 def _seen_briefly(person: PersonCandidate, finding: Finding, thresholds: Thresholds) -> bool:
-    """Too few clear views to say who this is, and on screen only for a moment."""
+    """Too few clear views to say who this is, and on screen only for a moment; or never seen clearly."""
+    screen_s = sum(a.end_s - a.start_s for a in person.appearances)
     return (0 < person.sightings and person.clear_sightings < MIN_CLEAR_SIGHTINGS
             and finding.release_match is None and finding.clearance is not ClearanceStatus.NOT_REQUIRED
             and not (person.on_screen_name or person.spoken_name or person.public_figure_name)
-            and sum(a.end_s - a.start_s for a in person.appearances) <= thresholds.incidental_max_screen_s)
+            and (person.clear_sightings == 0 or screen_s <= thresholds.incidental_max_screen_s))
 
 
 def _people_findings(people: list[PersonCandidate], releases: list[ReleaseRecord], ctx: ProgrammeContext,
                      thresholds: Thresholds) -> list[Finding]:
-    """One finding per person, except that faces glimpsed for a moment are gathered into (at most) two:
+    """One finding per person, except that faces glimpsed or never clear are gathered into (at most) two:
     those who look like children, and everyone else. Every time and position is kept, so each one can
     still be stepped through, and is still on the blur list."""
     glimpsed: dict[bool, list[PersonCandidate]] = {True: [], False: []}
@@ -187,14 +189,14 @@ def _glimpsed_finding(idx: int, people: list[PersonCandidate], members: list[Fin
     large = sum((p.max_frame_share or 1.0) >= thresholds.incidental_max_frame_share for p in people)
     flags = list({f.rule_id: f for m in members for f in m.flags}.values())  # every rule any of them raised
     if child:
-        label, clearance = f"Possible children seen briefly ({n})", ClearanceStatus.UNCLEARED
-        lead = flag("HSE-01", Severity.HIGH, f"{n} faces look young, each seen for a moment. "
-                    "Treated as children until someone has checked.")
+        label, clearance = f"Possible children, seen briefly or unclearly ({n} glimpses)", ClearanceStatus.UNCLEARED
+        lead = flag("HSE-01", Severity.HIGH, f"{n} glimpses of faces that look young, too brief or unclear to say who "
+                    "they are. Treated as children until someone has checked.")
     else:
-        label, clearance = f"Faces seen briefly ({n})", ClearanceStatus.NEEDS_REVIEW
-        lead = flag("HSE-04", Severity.WARN, f"{n} faces, each seen for a moment"
+        label, clearance = f"Faces seen briefly or unclearly ({n} glimpses)", ClearanceStatus.NEEDS_REVIEW
+        lead = flag("HSE-04", Severity.WARN, f"{n} glimpses of faces, too brief or unclear to say who they are"
                     + (f", {large} of them large in the picture" if large else "")
-                    + ". Many will be a contributor turning away. Check that none is a stranger who needs a "
+                    + ". Most will be a contributor turning away. Check that none is a stranger who needs a "
                       "release, or under 18.")
     biggest = max(people, key=lambda p: p.max_frame_share or 0.0)
     attributes = {"grouped": str(n), "age_band": AgeBand.UNKNOWN.value if child else AgeBand.AGE_CHECK.value}
@@ -417,6 +419,7 @@ def run_pipeline(
 
     # Free, local stage: detect and cluster every face in every sampled frame.
     people = providers.faces.analyse(frames, releases)
+    unsure_faces: list[Box] = getattr(providers.faces, "unsure_faces", [])
     lookup = _public_figure_candidates(people)
 
     plan = plan_calls(
@@ -433,7 +436,7 @@ def run_pipeline(
     # Paid stages, each limited to the planner's allowance.
     providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
     items: list[DetectedItem] = []
-    provider_notices: list[str] = []
+    provider_notices: list[str] = list(getattr(providers.faces, "notices", []))
     extra_units: dict[str, int] = {}
     mask_dir = work_dir / "masked"
     masked_frames: set[int] = set()
@@ -447,7 +450,7 @@ def run_pipeline(
                 sample = sorted({f.index: f for f in [*even, *extra]}.values(), key=lambda f: f.timestamp_s)
             if getattr(vp, "sends_images", False):
                 # CHD-08: nothing that might show a child's face leaves our servers.
-                masked = mask_frames(sample, people, mask_dir)
+                masked = mask_frames(sample, people, mask_dir, unsure_faces)
                 sample, masked_frames = masked.frames, masked_frames | masked.masked_indices
             if hasattr(vp, "title"):
                 vp.title = title
@@ -463,8 +466,9 @@ def run_pipeline(
     plan.logo_readings = extra_units.get("vision_text", 0)
     if masked_frames:
         provider_notices.append(
-            f"Faces of people not confirmed as adult were blacked out in {len(masked_frames)} frame(s) before "
-            "they were sent to a third party (CHD-08). A face our detector missed would not have been covered.")
+            f"Faces of people not confirmed as adult, and anything that might be a face, were blacked out in "
+            f"{len(masked_frames)} frame(s) before they were sent to a third party (CHD-08). A face our detector "
+            "gave no sign of would not have been covered.")
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
         provider_notices.extend(getattr(ap, "notices", []))  # e.g. "music was NOT checked"

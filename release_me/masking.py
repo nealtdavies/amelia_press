@@ -7,8 +7,10 @@ for one first has the faces of people who are **not confirmed adult** filled sol
 lookups: an age band other than adult, or any other sign of a possible minor. When the age model
 (``age.py``) is not installed, no one is confirmed adult and every detected face is covered.
 
-Only faces our own detector found can be covered. A face it missed is sent unchanged; the
-report says so (docs/GOOGLE.md). The masked copies exist only for the duration of the job.
+Possible faces the detector was not sure enough about to report are covered too, whoever they are: most
+are not faces at all, but a child turned away from the camera is among them. A face the detector gave no
+sign of is still sent unchanged; the report says so (docs/GOOGLE.md). The masked copies exist only for
+the duration of the job.
 """
 
 from __future__ import annotations
@@ -45,14 +47,17 @@ class MaskedFrames:
     masked_indices: frozenset[int]  # indices of the frames that had at least one face covered
 
 
-def mask_frames(frames: list[Frame], people: list[PersonCandidate], out_dir: Path) -> MaskedFrames:
-    """Copies of ``frames`` with every must-mask face filled black. A frame with no such face is
-    passed through as it is (no copy is made). The original files are never modified."""
+def mask_frames(frames: list[Frame], people: list[PersonCandidate], out_dir: Path,
+                unsure: list[Box] | None = None) -> MaskedFrames:
+    """Copies of ``frames`` with every must-mask face, and every ``unsure`` box, filled black. A frame
+    with neither is passed through as it is (no copy is made). The original files are never modified."""
     by_time: dict[float, list[Box]] = {}
     for person in people:
         if must_mask(person):
             for box in person.boxes:
                 by_time.setdefault(round(box.t_s, TIME_KEY_DIGITS), []).append(box)
+    for box in unsure or []:
+        by_time.setdefault(round(box.t_s, TIME_KEY_DIGITS), []).append(box)
     out: list[Frame] = []
     faces = 0
     covered: set[int] = set()

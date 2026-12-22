@@ -203,6 +203,7 @@ MIN_NAME_CHARS = 4
 _COMMON_NAME_WORDS = frozenset({"radio", "company", "corporation", "group", "international", "national", "center",
                                 "centre", "club", "store", "television", "news", "party"})
 NAME_LIKENESS = 0.85
+MISREAD_LIKENESS = 0.75  # one wrong letter in six is 0.83; Marmite against "GEMITE" is 0.62
 SAME_SPOT_IOU = 0.5
 CROP_MARGIN = 0.25
 MIN_CROP_PX = 200
@@ -268,6 +269,20 @@ def name_is_written(name: str, lettering: str) -> bool:
                for word in words)
 
 
+def lettering_disagrees(name: str, lettering: str) -> bool:
+    """Does the logo plainly say something other than ``name``?
+
+    Only distinctive words count: no lettering, a stray letter or two, or a word like "radio" proves nothing.
+    Neither does a slightly misread name ("BARLEY" for Harley).
+    """
+    words = [w for w in re.findall(r"[a-z0-9]+", lettering.casefold()) if w not in _COMMON_NAME_WORDS]
+    if not any(len(w) >= MIN_NAME_CHARS and w.isalpha() for w in words):
+        return False
+    return not any(SequenceMatcher(None, token, word).ratio() >= MISREAD_LIKENESS
+                   for token in re.findall(r"[a-z0-9]+", name.casefold()) if token not in _COMMON_NAME_WORDS
+                   for word in words)
+
+
 def crop_jpeg(path: str, box: Box) -> bytes:
     """The box with a margin, enlarged if it is small, as a JPEG."""
     with Image.open(path) as source:
@@ -314,16 +329,18 @@ class GoogleLogoProvider(_VisionProvider):
             self.notices.append(f"{self.stage}: flags were found but are not treated as branding: "
                                 f"{', '.join(sorted(flags))}.")
         logos = merge_same_spot(list(found.values()))
-        doubtful = [e for e in logos if e.score < LOGO_SURE_SCORE]
-        self._read_names(doubtful)
-        items = [self._item(e, frames) for e in logos if e.score >= LOGO_SURE_SCORE or e.name_confirmed]
-        unclear = [e for e in doubtful if not e.name_confirmed]
+        # A high score is no proof of the name: a Vegemite mug was called Marmite at 0.73 and at 0.84.
+        self._read_names(logos)
+        reliable = [e for e in logos if e.name_confirmed
+                    or (e.score >= LOGO_SURE_SCORE and not lettering_disagrees(e.label, e.lettering))]
+        items = [self._item(e, frames) for e in reliable]
+        unclear = [e for e in logos if e not in reliable]
         if unclear:
             items.append(self._unclear_item(unclear, frames))
         return items
 
     def _read_names(self, logos: list[_Logo]) -> None:
-        """Read the lettering on each doubtful logo, so a guess can be confirmed by its own name."""
+        """Read the lettering on each logo, so its name can be confirmed or ruled out."""
         for start in range(0, len(logos), MAX_IMAGES_PER_REQUEST):
             batch, crops = [], []
             for logo in logos[start:start + MAX_IMAGES_PER_REQUEST]:
@@ -335,7 +352,7 @@ class GoogleLogoProvider(_VisionProvider):
             try:
                 replies = self._call(crops, "TEXT_DETECTION")
             except GoogleApiError:
-                continue  # the logo simply stays unclear
+                continue  # nothing is confirmed or ruled out
             self.extra_units["vision_text"] = self.extra_units.get("vision_text", 0) + len(batch)
             for logo, reply in zip(batch, replies, strict=False):
                 logo.lettering = " ".join(str((reply.get("fullTextAnnotation") or {}).get("text", "")).split())[:60]

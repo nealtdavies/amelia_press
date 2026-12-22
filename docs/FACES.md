@@ -4,36 +4,53 @@ Faces are found and matched on our own servers with two open-source models (Open
 fingerprint). Nothing about a face is sent to a third party; the frames that are sent elsewhere have faces
 of anyone not confirmed adult blacked out first (see [GOOGLE.md](GOOGLE.md)).
 
+## Finding faces (`release_me/providers/local_faces.py`)
+
+| Choice | Why |
+|---|---|
+| Each frame is searched at full size and again at 640 px wide | YuNet is made for faces of about 10 to 300 px ([README][yunet]), so it misses HD close-ups at full size |
+| A score of 0.8 counts as a face | The demo default of 0.9 misses plain faces: [one project][fuzzy] saw selfie faces at 0.86 and 0.88, and [another][bjk] found no face in a selfie. On our four programmes every 0.8+ sample checked by eye was a real face |
+| A score of 0.5 to 0.8 is not reported, but is blacked out before a frame goes to Google | Many are not faces (sheep, apples, microphones), but some are children turned away |
+
+At 0.8 with both sizes the four programmes give 7,919 faces, against 4,882 at 0.9.
+
 ## From faces to people (`release_me/face_grouping.py`)
 
-Each detected face is a *sighting*: the frame, a fingerprint, and whether it is **clear** (at least 4% of the
-frame wide, detector score at least 0.9).
+Each face is a *sighting*: its frame, a fingerprint, a clarity score, and the *run* it is part of. It is
+**clear** if its eDifFIQA clarity score is 0.35 or more ([model][ediffiqa]; its README puts good portraits above
+0.5). Size is not used: it says little about blur, profile or lighting.
 
-1. Clear sightings are grouped by average-link merging (cosine 0.42 or more; averages of groups look more
-   alike than single faces do, so this is stricter than the model's 0.363). **Two faces in one frame are never the same person**,
-   so groups that were ever seen together are never merged.
-2. A group with at least 3 clear sightings is a person. Weaker sightings join a person only if they match at
-   the published SFace threshold (cosine 0.363), are not in a frame where that person already appears, and
-   the person already has at least 5 clear sightings.
-3. What is left is grouped among itself and reported as **brief appearances**, so nobody on screen is
-   dropped, but each is labelled "brief appearance: check this is one person".
+| Step | Rule | Where it comes from |
+|---|---|---|
+| Runs | A face that stays put from one frame to the next in one shot is one person | Every video study read, e.g. [MuHPC][muhpc], [VideoClusterNet][vcn] |
+| Never the same | Two faces in one frame are two people | The same studies |
+| Merge limit **per programme** | Just above the likeness of the two most similar people seen together in that programme, kept between 0.50 and 0.60 | MuHPC section 3.4 sets its voice limit this way |
+| People | A group with at least 3 clear sightings | Clear faces decide who exists; unclear ones only join ([VideoClusterNet][vcn]) |
+| Unclear faces | Join a person by their run, or by matching one of that person's looks at 0.42 or more, if the person was seen in at least 4 separate moments | Guards against a few near-identical frames attracting strangers |
+| Averages | Weighted by clarity | [C-FAN][cfan] |
+| Left over | Unclear faces are followed within their shot only, never matched on likeness | Blurred faces look like each other |
 
-Every person in a report carries `face_sightings` ("330 (306 clear)") and `identity_reliability`
-("solid" or "brief appearance").
+When in doubt people are kept apart ([MuHPC][muhpc] and [Erdos-Renyi clustering][er] both give the reason: one
+wrong join spoils a whole group). A child listed twice costs a click; two children listed as one hides a child.
 
-## Evidence
+## How it was measured
 
-One 44-minute episode (720p, about 0.7 Mbps), judged by someone who knows the show:
+No one has labelled these programmes, so two facts that need no labels were used: two faces in one frame are
+different people (**mixed** counts how often they would be put together if the rule against it were switched off),
+and a face staying put in a shot is one person (**split** counts how often it is broken up).
 
-| | People reported |
-|---|---|
-| Before: one pass against the nearest running average | 18 (seven real people split up) |
-| After | 7 reliable (330, 290, 237, 9, 9, 8, 3 faces) + 9 brief appearances |
+| | Merge limit found | Mixed inside listed people | Split |
+|---|---|---|---|
+| Escape to the Country | 0.50 (default) | 0.1% | 1.8% |
+| The Rap Game UK | 0.56 | 0.5% | 2.0% |
+| Wife Swap Australia | 0.60 | 0.2% | 1.1% |
+| Supernanny | 0.60 (at the ceiling) | 7.1% | 0.0% |
 
-The seven groups were confirmed to be one person each. The earlier version attached a blurred face in
-sunglasses to a group of three clear faces; the attach rule in step 2 was added for that, and the face now
-stays a brief appearance. The decisions were made by looking at crops, so the numbers are from one programme
-and are **not yet a validated accuracy figure**.
+With the previous rules the mixed figure over all faces was 0%, 59%, 28% and 15%. The two are not the same measure
+(the new one covers listed people only, over many more and harder faces), but every listed person was also looked at.
+Changing the lowest merge limit from 0.42 to 0.55, or the moments from 3 to 4, moved these figures by under half a
+point, so they do not hang on the exact numbers. **They are still not a validated accuracy figure**: that needs
+programmes the numbers were not chosen on.
 
 SFace and YuNet published figures (opencv_zoo READMEs): YuNet 0.834 / 0.824 / 0.708 AP (easy / medium / hard,
 WIDER Face); SFace 0.9940 accuracy (the README does not name the data set). Both are for cleaner images than
@@ -55,41 +72,41 @@ model's published accuracy is 0.589 across its age ranges, with 0.42 recall for 
 settle anyone's age; it only decides who a person must check. An age-check face is blacked out before frames go to
 Google and in the PDF, like a child's.
 
-## Faces seen for a moment
+## Faces seen for a moment, or never clearly
 
-People with fewer than 3 clear views and 5 seconds or less on screen, and with no name or release match, are gathered
-into at most two rows: "Possible children seen briefly" and "Faces seen briefly". Every time and position is kept, so
-each can be stepped through and is still on the blur list.
+These are gathered into at most two rows: "Possible children" and everyone else. They are people with no name or
+release match who were never seen clearly, or who had fewer than 3 clear views and 5 seconds or less on screen. Most
+are contributors turning away, or photographs on a wall. Every time and position is kept, so each can be stepped
+through and is still on the blur list. The software cannot say who they are: on the test programmes an unclear
+face was up to 0.5 like people it was known not to be.
 
-## Four test programmes
-
-| | Single people reported | Gathered |
-|---|---|---|
-| Escape to the Country | 7 | 9 faces |
-| The Rap Game UK | 9 | 2 faces |
-| Wife Swap Australia | 9 (3 possible children) | 20 faces, 3 possible children |
-| Supernanny | 12 (4 possible children) | 17 faces, 8 possible children |
-
-Only the first was checked by someone who knows the show. The others were judged from pictures of the faces.
-The 0.42 rule was added because Wife Swap joined a young boy to an adult woman at 0.363.
-
+| | People listed one by one | Share of all faces found that belong to them | Glimpses gathered |
+|---|---|---|---|
+| Escape to the Country | 10 | 85% | 174, and 2 of young-looking faces |
+| The Rap Game UK | 9 | 93% | 151, and 3 of young-looking faces |
+| Wife Swap Australia | 11 (3 possible children) | 77% | 312, and 69 of young-looking faces |
+| Supernanny | 10 (4 possible children) | 69% | 443, and 170 of young-looking faces |
 ## Known limits
 
-* A face the detector never finds (turned away, looking down, very small) is not grouped and not blacked out.
-  The report says so. Seen on the test episode in some three-person shots.
-* The 4% width and the sighting counts come from four programmes, judged by eye, and the models'
-  documentation. They need checking on more programmes, ideally with release headshots.
-* Without release headshots nobody is *identified*; people are only grouped.
-* **Some known people stay among the brief appearances.** On the test episode, 4 of the 9 brief appearances
-  were confirmed (by someone who knows the show) to be people already found: the presenter, the female
-  contributor and the male contributor twice. They were 27 to 65 px wide, and matched the right person at
-  cosine 0.28 to 0.36, just under the 0.363 line. The other brief appearances scored 0.21 to 0.31, so no
-  single threshold separates them without risking wrong merges. Position does not help either: with frames
-  about 2 s apart, people have moved too far to link a blurred face to a neighbour. A wrong merge can hide
-  an unreleased person, an unplaced face only costs the reviewer a look, so the rule stays strict. Better
-  fixes to try: a higher-quality master (these faces were 27 to 65 px on a 0.7 Mbps 720p copy), denser
-  sampling around faces so they can be tracked.
-* Speed: 53 s to find and group 1,562 frames on four CPU cores; the grouping itself takes under a second.
-* Run on a few hundred real faces, brief appearances are the place to look for a split person or a
-  merged pair. A reviewer can now **merge** two findings that are one person (see REVIEW.md). Splitting
-  one finding that holds two people is not built: it needs the individual faces, not just the boxes.
+* **Young brothers and sisters.** Two sisters in Supernanny are 0.77 alike, more than many pairs of pictures of one
+  person. No limit separates them, and they are partly mixed. When a programme has a pair like this the report says
+  so and asks for each child listed to be checked.
+* A face the detector gives no sign of (turned right away, very small) is not reported and not blacked out. The
+  report says so.
+* The numbers come from four programmes and need checking on others, ideally with release headshots. Without
+  headshots nobody is *identified*; people are only grouped.
+* Following a face works only while it stays put: frames are about 2 seconds apart, so a face that crosses the
+  picture starts a new run.
+* Speed: about 2.5 minutes of one CPU core to find and fingerprint the faces in 1,100 to 1,640 frames, plus the age
+  estimates.
+* A reviewer can **merge** two findings that are one person (see REVIEW.md). Splitting one finding that holds two
+  people is not built.
+
+[yunet]: https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+[ediffiqa]: https://github.com/opencv/opencv_zoo/tree/main/models/face_image_quality_assessment_ediffiqa
+[fuzzy]: https://github.com/dixneuf19/fuzzy-octo-disco/pull/104
+[bjk]: https://github.com/badjockeys/bjk-modules/pull/45
+[muhpc]: https://arxiv.org/abs/2105.09939
+[vcn]: https://arxiv.org/abs/2407.12214
+[cfan]: https://arxiv.org/abs/1902.07327
+[er]: https://arxiv.org/abs/1709.02458

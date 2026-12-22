@@ -8,9 +8,13 @@ import pytest
 
 from release_me.models import Frame, ReleaseRecord
 from release_me.providers.local_faces import (
+    LOOK_ALIKE_NOTICE,
+    MIN_CLARITY,
+    MIN_FACE_SCORE,
     SFACE_COSINE_THRESHOLD,
     LocalFaceProvider,
     cosine_to_score,
+    merge_detections,
 )
 
 # Each "image" is a tag; the fake backend maps tags to faces with fixed embeddings.
@@ -48,6 +52,9 @@ class FakeBackend:
 
     def embed(self, image, face):
         return SCENES[_tag(image)][int(face[4])]
+
+    def clarity(self, image, face):
+        return 0.6
 
 
 class FakeCelebrity:
@@ -103,23 +110,21 @@ def test_boxes_are_normalised_frame_fractions() -> None:
     assert people[0].max_frame_share == pytest.approx(0.02)
 
 
-class NarrowFaceBackend(FakeBackend):
-    """Same faces, but only 2 px wide on a 200 px frame (1%): far too small to trust for identity."""
+class BlurredFaceBackend(FakeBackend):
+    """Same faces, but too unclear to trust for identity."""
 
-    def detect(self, image):
-        rows = super().detect(image)
-        rows[:, 2] = 2
-        return rows
+    def clarity(self, image, face):
+        return MIN_CLARITY - 0.01
 
 
-def test_a_clear_person_is_reliable_and_tiny_faces_are_not() -> None:
+def test_a_clear_person_is_reliable_and_blurred_faces_are_not() -> None:
     clear = LocalFaceProvider(FakeBackend()).analyse(_frames("a", "a", "a", "b"), [])
     alice, bob = clear
     assert (alice.sightings, alice.clear_sightings) == (3, 3)
     assert (bob.sightings, bob.clear_sightings) == (1, 1)  # seen once: counted, but not enough to rely on
-    tiny = LocalFaceProvider(NarrowFaceBackend()).analyse(_frames("a", "a", "a", "b"), [])
-    assert [(p.sightings, p.clear_sightings) for p in tiny] == [(3, 0), (1, 0)]
-    assert len(tiny) == 2  # still reported as people, so nobody on screen is dropped
+    blurred = LocalFaceProvider(BlurredFaceBackend()).analyse(_frames("a", "a", "a", "b"), [])
+    assert [(p.sightings, p.clear_sightings) for p in blurred] == [(3, 0), (1, 0)]
+    assert len(blurred) == 2  # still reported as people, so nobody on screen is dropped
 
 
 def test_two_people_in_one_frame_are_never_merged() -> None:
@@ -127,11 +132,13 @@ def test_two_people_in_one_frame_are_never_merged() -> None:
     original = dict(SCENES)
     SCENES.update(near_twins)
     try:
-        people = LocalFaceProvider(FakeBackend()).analyse(_frames("twins", "twins", "twins"), [])
+        provider = LocalFaceProvider(FakeBackend())
+        people = provider.analyse(_frames("twins", "twins", "twins"), [])
     finally:
         SCENES.clear()
         SCENES.update(original)
     assert len(people) == 2 and all(p.sightings == 3 for p in people)
+    assert provider.notices == [LOOK_ALIKE_NOTICE]  # and the reviewer is told to check
 
 
 class BrokenFingerprintBackend(FakeBackend):
@@ -150,3 +157,55 @@ class ZeroFingerprintBackend(FakeBackend):
 
 def test_an_all_zero_fingerprint_is_also_skipped() -> None:
     assert LocalFaceProvider(ZeroFingerprintBackend()).analyse(_frames("a"), []) == []
+
+
+class UnsureBackend(FakeBackend):
+    """Every face scores just under what counts as a face."""
+
+    def detect(self, image):
+        rows = super().detect(image)
+        rows[:, -1] = MIN_FACE_SCORE - 0.01
+        return rows
+
+
+def test_a_possible_face_is_not_reported_but_is_kept_for_covering() -> None:
+    provider = LocalFaceProvider(UnsureBackend())
+    assert provider.analyse(_frames("a", "none"), []) == []
+    assert [(b.t_s, b.x, b.w) for b in provider.unsure_faces] == [(0.0, 0.05, 0.1)]
+    LocalFaceProvider.analyse(provider, _frames("none"), [])
+    assert provider.unsure_faces == []  # nothing carried over from the last programme
+
+
+def test_a_face_with_an_unusable_fingerprint_is_still_covered() -> None:
+    provider = LocalFaceProvider(BrokenFingerprintBackend())
+    provider.analyse(_frames("a"), [])
+    assert len(provider.unsure_faces) == 1
+
+
+def test_a_face_found_at_both_sizes_is_counted_once_and_the_surest_box_is_kept() -> None:
+    def row(x: float, score: float) -> list[float]:
+        return [x, 10, 100, 100, *([0] * 10), score]
+
+    merged = merge_detections(np.array([row(10, 0.7), row(14, 0.95), row(300, 0.85)]))
+    assert [(r[0], r[-1]) for r in merged] == [(14, 0.95), (300, 0.85)]
+    assert merge_detections(np.empty((0, 15))).shape == (0, 15)
+
+
+def test_a_face_that_stays_put_in_a_shot_is_one_person_even_when_it_turns_away() -> None:
+    turned = np.array([0.3, 0.0, 0.954])  # cosine 0.3: below the published match, above a cut
+    original = dict(SCENES)
+    SCENES["turned"] = [turned]
+    try:
+        class Turning(FakeBackend):
+            def clarity(self, image, face):
+                return 0.1 if _tag(image) == "turned" else 0.6
+
+        same_shot = LocalFaceProvider(Turning()).analyse(_frames("a", "a", "a", "turned"), [])
+        cut = _frames("a", "a", "a", "turned")
+        cut[3].timestamp_s = 5.0  # one second after the last frame: a cut
+        after_cut = LocalFaceProvider(Turning()).analyse(cut, [])
+    finally:
+        SCENES.clear()
+        SCENES.update(original)
+    assert [p.sightings for p in same_shot] == [4]
+    assert [p.sightings for p in after_cut] == [3, 1]

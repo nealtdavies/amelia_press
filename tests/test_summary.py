@@ -41,7 +41,8 @@ def test_key_points_put_children_first_and_count_what_a_group_gathers() -> None:
         _finding("A1", FindingType.ARTWORK, "Background pictures (12)", grouped="12")))
     assert points[0].text.startswith("1 person may be under 18")
     text = " | ".join(p.text for p in points)
-    assert "1 other person on screen has no signed release" in text and "9 other faces seen only for a moment" in text
+    assert "1 other person on screen has no signed release" in text
+    assert "9 other glimpses of faces too brief or unclear to identify" in text
     assert "1 brand may be too prominent: Lanvin." in text and "1 other brand seen: Samsung." in text
     assert "3 logos could not be read clearly" in text and "12 small pictures in the background" in text
     assert "BBC" not in text  # the channel's own brand is settled

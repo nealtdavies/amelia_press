@@ -14,9 +14,9 @@ from .review import Category, category_of
 MAX_NAMES = 5
 VISIT_GAP_S = 5.0
 _SETTLED = (ClearanceStatus.LIKELY_CLEARED, ClearanceStatus.NOT_REQUIRED)
-# A notice containing one of these says something was NOT covered, so it is never folded away.
+# A notice containing one of these says something was NOT covered or cannot be relied on, so it is never folded away.
 _GAP_WORDS = ("not checked", "were not analysed", "were not checked", "not identified", "not configured", "could not",
-              "mock", "placeholder", "upload quality")
+              "too alike", "mock", "placeholder", "upload quality")
 
 
 class KeyPoint(BaseModel):
@@ -79,9 +79,9 @@ def key_points(report: Report) -> list[KeyPoint]:
     for f in glimpsed:
         n = _count(f)
         if category_of(f) is Category.CHILDREN:
-            add(Severity.HIGH, [f], f"{_plural(n, 'young-looking face')} seen only for a moment. Check for children.")
+            add(Severity.HIGH, [f], f"{_plural(n, 'glimpse')} of young-looking faces. Check for children.")
         else:
-            add(Severity.INFO, [f], f"{_plural(n, 'other face')} seen only for a moment.")
+            add(Severity.INFO, [f], f"{_plural(n, 'other glimpse')} of faces too brief or unclear to identify.")
     other = "other " if children else ""
     unreleased = [f for f in adults if f.clearance is ClearanceStatus.UNCLEARED]
     add(Severity.HIGH, unreleased, f"{_plural(len(unreleased), other + 'person', other + 'people')} on screen "

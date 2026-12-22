@@ -270,7 +270,8 @@ def test_faces_glimpsed_for_a_moment_are_gathered_and_children_kept_apart() -> N
               glimpse("d", 12, child), glimpse("e", 15, AgeBand.AGE_CHECK, name="Jo Bloggs")]
     findings = build_findings(people, [], [], [Frame(index=0, timestamp_s=0.0, path="f.jpg")])
     labels = [f.label for f in findings]
-    assert labels[1:] == ["Possible children seen briefly (2)", "Faces seen briefly (2)"]  # the named one stays alone
+    assert labels[1:] == ["Possible children, seen briefly or unclearly (2 glimpses)",
+                          "Faces seen briefly or unclearly (2 glimpses)"]  # the named one stays alone
     kids, others = findings[1:]
     assert kids.clearance is ClearanceStatus.UNCLEARED and {"HSE-01", "CHD-01", "CHD-03"} <= _flags(kids)
     assert not any(r.startswith("CHD") or r == "HSE-01" for r in _flags(others))

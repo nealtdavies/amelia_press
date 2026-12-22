@@ -70,3 +70,11 @@ def test_nothing_is_written_when_there_is_nothing_to_cover(tmp_path: Path) -> No
     frames = _frames(tmp_path / "f")
     result = mask_frames(frames, [_person(AgeBand.ADULT, Box(t_s=0.0, x=0.4, y=0.4, w=0.2, h=0.2))], tmp_path / "m")
     assert result.frames == frames and result.faces_masked == 0 and not (tmp_path / "m").exists()
+
+
+def test_a_possible_face_is_covered_whoever_it_belongs_to(tmp_path: Path) -> None:
+    frames = _frames(tmp_path / "f")
+    unsure = Box(t_s=frames[1].timestamp_s, x=0.4, y=0.4, w=0.2, h=0.2)
+    result = mask_frames(frames, [], tmp_path / "m", [unsure])
+    assert result.masked_indices == {frames[1].index} and result.faces_masked == 1
+    assert _is_black(result.frames[1].path, 0.5, 0.5) and not _is_black(result.frames[1].path, 0.1, 0.1)

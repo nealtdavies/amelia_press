@@ -114,21 +114,38 @@ def test_the_same_logo_in_two_frames_is_one_item_with_two_boxes(tmp_path: Path) 
 
 def test_logos_that_cannot_be_confirmed_become_one_finding_that_says_what_is_written(tmp_path: Path) -> None:
     frames, calls = _frames(3, directory=tmp_path), []
-    provider = GoogleLogoProvider(_reader("GEMITE", calls))
+    provider = GoogleLogoProvider(_reader("GEMITE", calls))  # what every logo here turns out to say
     items = provider.parse([_hit(0, frames, {"logoAnnotations": [_logo("Marmite", 0.73)]}),
-                            _hit(1, frames, {"logoAnnotations": [_logo("Samsung", 0.93), _logo("Haro", 0.6, 300)]})],
+                            _hit(1, frames, {"logoAnnotations": [_logo("Gemite", 0.93), _logo("Haro", 0.6, 300)]})],
                            frames)
-    assert [i.label for i in items] == ["Samsung", "Unclear logos to check (2)"]
-    assert calls == [2]  # a sure logo is not read again
+    assert [i.label for i in items] == ["Gemite", "Unclear logos to check (2)"]
+    assert calls == [3]
     assert items[1].attributes["grouped"] == "2" and len(items[1].boxes) == 2
     assert items[1].evidence[0].detail == '0:00: might be Marmite (73%); the lettering reads "GEMITE"'
 
 
-def test_two_names_for_the_same_sign_are_one_logo() -> None:
-    frames = _frames(3)
+def test_a_high_score_does_not_keep_a_name_the_lettering_contradicts(tmp_path: Path) -> None:
+    frames = _frames(1, directory=tmp_path)
+    reply = {"logoAnnotations": [_logo("Marmite", 0.84)]}
+    [item] = GoogleLogoProvider(_reader("GEMITE")).parse([_hit(0, frames, reply)], frames)
+    assert item.label == "Unclear logo to check (1)"
+    [item] = GoogleLogoProvider(_reader("")).parse([_hit(0, frames, reply)], frames)
+    assert item.label == "Marmite"  # nothing written on it to say otherwise
+
+
+@pytest.mark.parametrize(("name", "lettering", "expected"), [
+    ("Marmite", "GEMITE", True), ("Marmite", "", False), ("Nissan", "YHG 247", False), ("Boston Bruins", "B", False),
+    ("TCL Technology", "TCL inverter", False), ("Harley-Davidson", "BARLEY SUNT CON THE", False),
+    ("BBC Radio 1", "RADIO 18", False), ("Lanvin", "PARIS", True)])
+def test_lettering_disagrees_only_when_it_plainly_says_something_else(name, lettering, expected) -> None:
+    assert google_vision.lettering_disagrees(name, lettering) is expected
+
+
+def test_two_names_for_the_same_sign_are_one_logo(tmp_path: Path) -> None:
+    frames = _frames(3, directory=tmp_path)
     hits = [_hit(i, frames, {"logoAnnotations": [_logo("BBC Radio 1", 0.97)]
                              + ([_logo("BBC", 0.9)] if i == 0 else [])}) for i in range(2)]
-    [item] = GoogleLogoProvider(None).parse(hits, frames)
+    [item] = GoogleLogoProvider(_reader("BBC RADIO 1")).parse(hits, frames)
     assert item.label == "BBC Radio 1" and item.attributes["also_matched_as"] == "BBC" and len(item.boxes) == 2
 
 

@@ -36,7 +36,7 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 
 | Rule | What it does | Why (test programmes) | Code |
 |---|---|---|---|
-| Doubtful logos are read | A logo scored under 0.80 keeps its name only if the lettering on it shows a distinctive word of that name. The rest go into one "Unclear logos to check" row that says what the lettering reads. | Every logo at 0.80 or more was right. Below that about half were wrong: a jar of Vegemite was "Marmite" (0.73), a blur "HNI Corporation" (0.77) | `providers/google_vision.py` |
+| Every logo is read | The lettering on each logo is read. A logo scored under 0.80 keeps its name only if the lettering shows a distinctive word of that name. One at 0.80 or more loses its name if the lettering plainly says something else. The rest go into one "Unclear logos to check" row that says what the lettering reads. | A score is no proof of the name: a Vegemite mug was called Marmite at 0.73 in one run and 0.84 in the next. A [US government lab test](https://www.osti.gov/biblio/2003464) found the same: wrong names are usually similar, better-known brands | `providers/google_vision.py` |
 | One sign, one logo | Two names for boxes in the same place in the same frames are one logo. | Signs matched under more than one BBC name | `providers/google_vision.py` |
 | Own brands | Brands listed at upload as the channel's or producer's are marked "not required". | BBC Radio 1 was the biggest "undue prominence" flag in a BBC programme | `compliance.py` |
 | Only true copies count | A shot or picture is "found online" only if Google returns a matching image, not just a page on the same subject. Blank frames and pages about the programme itself are ignored. | Most of the 14 matches made the old way were false ("bed sheet", "studio couch", a black frame) | `providers/google_vision.py` |
@@ -46,9 +46,17 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 | Flags are not branding | Matches whose name contains "flag" or "Union Jack" are not treated as logos. | Bunting in a street scene was reported as a brand | `providers/google_vision.py` |
 | Failed frames are named | A frame Google rejects is retried once, re-saved cleanly. If it still fails, the notice gives the times. | Two frames failed with "Bad image data" and the notice did not say which | `providers/google_vision.py` |
 
+**Tried and left out**, because neither found a confirmed new brand on the four test programmes:
+
+* Searching each frame again in four overlapping zoomed quarters, at 4 times the cost.
+* Cropping out lettering that no logo accounts for and showing it to the logo service by itself (about 30 a programme).
+  It did not know Danette, Machine Head or Skin Juice even then. So **a brand Google has no logo for is not reported**,
+  though its name may have been read. Picking brand names out of the lettering is a language task; the planned
+  route is the Gemini call that already looks for facts, once its key exists.
+
 ## Privacy
 
-* Before any frame goes to Google, the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.
+* Before any frame goes to Google, the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). So is anything that might be a face but was not sure enough to report (detector score 0.5 to 0.8). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.
 * Speech-to-Text is called **without data logging**, which is the default; the request carries no logging or model-improvement field. Nothing is opted in.
 * A picture with a face in it, or in front of it, is never sent for a web search (`FaceSpotter` errs towards "yes").
 * The key travels only in the `X-Goog-Api-Key` header, never in a URL, and is hidden from logs, errors and `repr`.
