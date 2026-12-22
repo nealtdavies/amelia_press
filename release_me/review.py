@@ -30,6 +30,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
+from .merging import apply_merges, combine, is_person
 from .models import ClearanceStatus, Finding, FindingType, Report, Severity, utcnow
 from .storage import JobStore
 
@@ -151,7 +152,7 @@ class CategorySignOff(BaseModel):
 
 class AuditEvent(BaseModel):
     at: datetime = Field(default_factory=utcnow)
-    action: str  # decision | signoff | reopen
+    action: str  # decision | signoff | reopen | merge | unmerge
     reviewer: str
     initials: str
     target: str  # a finding id or a category
@@ -163,6 +164,8 @@ class Review(BaseModel):
     decisions: dict[str, FindingDecision] = Field(default_factory=dict)
     signoffs: dict[Category, CategorySignOff] = Field(default_factory=dict)
     audit: list[AuditEvent] = Field(default_factory=list)
+    # absorbed finding id -> the finding id that survives (flat; see merging.py)
+    merges: dict[str, str] = Field(default_factory=dict)
 
 
 class CategoryOverview(BaseModel):
@@ -194,6 +197,7 @@ class ReviewState(BaseModel):
     overview: ReviewOverview
     decisions: dict[str, FindingDecision]
     audit: list[AuditEvent]
+    merges: dict[str, str] = Field(default_factory=dict)  # absorbed id -> surviving id
     # Per finding id, so the page never re-implements the rules:
     categories: dict[str, Category]
     buckets: dict[str, Bucket]
@@ -210,6 +214,19 @@ class DecisionRequest(BaseModel):
 class SignOffRequest(BaseModel):
     category: Category
     confirm: bool = False
+    reviewer: Reviewer
+
+
+class MergeRequest(BaseModel):
+    keep_id: str
+    absorb_id: str
+    reason: str = ""
+    reviewer: Reviewer
+
+
+class UnmergeRequest(BaseModel):
+    finding_id: str  # the id that was absorbed
+    reason: str = ""
     reviewer: Reviewer
 
 
@@ -273,7 +290,7 @@ def build_overview(report: Report, review: Review, digest: str) -> ReviewOvervie
 def build_state(report: Report, review: Review, digest: str) -> ReviewState:
     return ReviewState(
         overview=build_overview(report, review, digest),
-        decisions=review.decisions, audit=review.audit,
+        decisions=review.decisions, audit=review.audit, merges=review.merges,
         categories={f.finding_id: category_of(f) for f in report.findings},
         buckets={f.finding_id: bucket_of(f, review) for f in report.findings},
         clear_needs_note=[f.finding_id for f in report.findings
@@ -316,28 +333,35 @@ class ReviewStore:
             Path(tmp).unlink(missing_ok=True)
             raise
 
+    def effective(self, report: Report) -> Report:
+        """``report`` as the reviewer sees it, with their merges applied."""
+        return apply_merges(report, self.load(report.job_id).merges)
+
     def overview(self, report: Report) -> ReviewOverview:
         digest = report_digest(self._jobs.report_path(report.job_id))
-        return build_overview(report, self.load(report.job_id), digest)
+        review = self.load(report.job_id)
+        return build_overview(apply_merges(report, review.merges), review, digest)
 
     def state(self, report: Report) -> ReviewState:
         digest = report_digest(self._jobs.report_path(report.job_id))
-        return build_state(report, self.load(report.job_id), digest)
+        review = self.load(report.job_id)
+        return build_state(apply_merges(report, review.merges), review, digest)
 
     # ---- actions
     def decide(self, report: Report, finding_id: str, decision: Decision, note: str,
                reviewer: Reviewer) -> Review:
-        finding = next((f for f in report.findings if f.finding_id == finding_id), None)
-        if finding is None:
-            raise ReviewError("That finding does not exist in this report.", status=404)
         note = note.strip()
         if len(note) > NOTE_MAX_CHARS:
             raise ReviewError(f"Notes are limited to {NOTE_MAX_CHARS} characters.", status=422)
-        if note_required(finding, decision) and not note:
-            raise ReviewError("A note is required for this decision.", status=422)
-        category = category_of(finding)
         with self._lock:
             review = self.load(report.job_id)
+            finding = next((f for f in apply_merges(report, review.merges).findings
+                            if f.finding_id == finding_id), None)
+            if finding is None:
+                raise ReviewError("That finding does not exist in this report.", status=404)
+            if note_required(finding, decision) and not note:
+                raise ReviewError("A note is required for this decision.", status=422)
+            category = category_of(finding)
             if category in review.signoffs:
                 raise ReviewError(
                     f"{CATEGORY_LABELS[category]} is signed off. Re-open it before changing a decision.")
@@ -355,9 +379,10 @@ class ReviewStore:
         if not confirm:
             raise ReviewError("Tick the confirmation to sign off this category.", status=422)
         digest = report_digest(self._jobs.report_path(report.job_id))
-        members = [f for f in report.findings if category_of(f) is category]
         with self._lock:
             review = self.load(report.job_id)
+            members = [f for f in apply_merges(report, review.merges).findings
+                       if category_of(f) is category]
             if category in review.signoffs:
                 raise ReviewError(f"{CATEGORY_LABELS[category]} is already signed off.")
             unresolved = sum(1 for f in members if bucket_of(f, review) is not Bucket.CLEARED)
@@ -387,5 +412,69 @@ class ReviewStore:
             review.audit.append(AuditEvent(
                 action="reopen", reviewer=reviewer.name, initials=reviewer.initials,
                 target=category.value, detail=reason))
+            self._write(review)
+            return review
+
+    def merge(self, report: Report, keep_id: str, absorb_id: str, reason: str,
+              reviewer: Reviewer) -> Review:
+        """Record that two people findings are one person. Reversible; clears both decisions."""
+        reason = reason.strip()
+        if not reason:
+            raise ReviewError("Give a reason for treating these as one person.", status=422)
+        if len(reason) > NOTE_MAX_CHARS:
+            raise ReviewError(f"Reasons are limited to {NOTE_MAX_CHARS} characters.", status=422)
+        if keep_id == absorb_id:
+            raise ReviewError("Choose two different findings.", status=422)
+        with self._lock:
+            review = self.load(report.job_id)
+            current = {f.finding_id: f for f in apply_merges(report, review.merges).findings}
+            keep, absorb = current.get(keep_id), current.get(absorb_id)
+            if keep is None or absorb is None:
+                raise ReviewError("One of those findings does not exist, or has already been "
+                                  "merged into another.", status=404)
+            if not (is_person(keep) and is_person(absorb)):
+                raise ReviewError("Only people can be merged.", status=422)
+            for category in {category_of(keep), category_of(absorb), category_of(combine(keep, absorb))}:
+                if category in review.signoffs:
+                    raise ReviewError(f"{CATEGORY_LABELS[category]} is signed off. "
+                                      "Re-open it before merging.")
+            for earlier, target in list(review.merges.items()):
+                if target == absorb_id:
+                    review.merges[earlier] = keep_id  # keep the mapping flat
+            review.merges[absorb_id] = keep_id
+            for finding_id in (keep_id, absorb_id):
+                review.decisions.pop(finding_id, None)  # a new person needs a fresh decision
+            review.audit.append(AuditEvent(
+                action="merge", reviewer=reviewer.name, initials=reviewer.initials,
+                target=keep_id, detail=f"absorbed {absorb_id}: {reason}"))
+            self._write(review)
+            return review
+
+    def unmerge(self, report: Report, finding_id: str, reason: str, reviewer: Reviewer) -> Review:
+        """Undo a merge: the absorbed finding is separate again. Clears both decisions."""
+        reason = reason.strip()
+        if not reason:
+            raise ReviewError("Give a reason for separating these.", status=422)
+        if len(reason) > NOTE_MAX_CHARS:
+            raise ReviewError(f"Reasons are limited to {NOTE_MAX_CHARS} characters.", status=422)
+        with self._lock:
+            review = self.load(report.job_id)
+            kept_id = review.merges.get(finding_id)
+            if kept_id is None:
+                raise ReviewError("That finding is not merged into another.", status=404)
+            before = {f.finding_id: f for f in apply_merges(report, review.merges).findings}
+            after_merges = {a: k for a, k in review.merges.items() if a != finding_id}
+            after = {f.finding_id: f for f in apply_merges(report, after_merges).findings}
+            affected = [before.get(kept_id), after.get(kept_id), after.get(finding_id)]
+            for finding in affected:
+                if finding is not None and category_of(finding) in review.signoffs:
+                    raise ReviewError(f"{CATEGORY_LABELS[category_of(finding)]} is signed off. "
+                                      "Re-open it before separating.")
+            review.merges = after_merges
+            for fid in (kept_id, finding_id):
+                review.decisions.pop(fid, None)
+            review.audit.append(AuditEvent(
+                action="unmerge", reviewer=reviewer.name, initials=reviewer.initials,
+                target=kept_id, detail=f"separated {finding_id}: {reason}"))
             self._write(review)
             return review

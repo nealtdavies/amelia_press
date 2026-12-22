@@ -147,3 +147,42 @@ def test_reopening_allows_a_changed_decision_and_is_audited(job) -> None:
                        "reviewer": WHO}).status_code == 200
     actions = [e["action"] for e in client.get(base).json()["audit"]]
     assert actions[-3:] == ["signoff", "reopen", "decision"]
+
+
+def _people(report: Report) -> list[str]:
+    return [f.finding_id for f in report.findings if f.finding_type.value == "person"]
+
+
+def test_merging_two_people_through_the_api_changes_the_page_pdf_and_blur_list(job) -> None:
+    client, job_id, report = job
+    people = _people(report)
+    if len(people) < 2:
+        pytest.skip("the sample programme has fewer than two people")
+    keep, absorb = people[0], people[1]
+
+    refused = client.post(f"/api/jobs/{job_id}/review/merges",
+                          json={"keep_id": keep, "absorb_id": absorb, "reason": "", "reviewer": WHO})
+    assert refused.status_code == 422
+
+    resp = client.post(f"/api/jobs/{job_id}/review/merges",
+                       json={"keep_id": keep, "absorb_id": absorb, "reason": "same man", "reviewer": WHO})
+    assert resp.status_code == 200 and resp.json()["merges"] == {absorb: keep}
+    assert absorb not in resp.json()["categories"]  # the review counts the merged view
+
+    # the stored report is untouched, the page and blur list are merged
+    assert absorb in [f["finding_id"] for f in client.get(f"/api/jobs/{job_id}/report").json()["findings"]]
+    assert {r["finding_id"] for r in client.get(f"/api/jobs/{job_id}/redactions").json()["rows"]}.isdisjoint({absorb})
+    assert client.get(f"/jobs/{job_id}/report").status_code == 200
+    assert client.get(f"/api/jobs/{job_id}/report.pdf").content.startswith(b"%PDF")
+
+    back = client.post(f"/api/jobs/{job_id}/review/unmerge",
+                       json={"finding_id": absorb, "reason": "no, two men", "reviewer": WHO})
+    assert back.status_code == 200 and back.json()["merges"] == {}
+    assert absorb in back.json()["categories"]
+
+
+def test_unmerging_something_never_merged_is_a_404(job) -> None:
+    client, job_id, report = job
+    resp = client.post(f"/api/jobs/{job_id}/review/unmerge",
+                       json={"finding_id": "nope", "reason": "x", "reviewer": WHO})
+    assert resp.status_code == 404

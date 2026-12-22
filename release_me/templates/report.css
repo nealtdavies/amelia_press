@@ -265,3 +265,13 @@ body { background: light-dark(#eef2f6, #0d141d); padding: 24px; }
   #rm .signrow { grid-template-columns: 30px minmax(0, 1fr); }
   #rm .signbtns { grid-column: 1 / -1; }
 }
+
+/* Reviewer merges ("same person") */
+#rm .merge { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+#rm .merge h4 { margin: 0 0 8px; font-size: 12px; }
+#rm .merge-row { display: flex; gap: 8px; flex-wrap: wrap; }
+#rm .merge-row select, #rm .merge-row input { flex: 1 1 140px; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; background: var(--surface); color: var(--ink); font-size: 12px; }
+#rm .merge-row .secondary { padding: 8px 14px; font-size: 11px; color: var(--teal); }
+#rm .merged-from { margin-top: 8px; font-size: 11px; color: var(--sub); }
+#rm .merged-chip { display: inline-block; margin: 0 6px 4px 0; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface2); }
+#rm .linklike { background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; font-size: 11px; }

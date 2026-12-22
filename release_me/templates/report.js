@@ -17,6 +17,7 @@
   const BOX_WINDOW_S = 1.0; // a detection is drawn while playback is within this of its sample time
   const PAGE_SIZE = 40;
   const IDENTITY_KEY = "release-me-reviewer";
+  const SELECT_KEY = `release-me-selected-${report.job_id}`;
 
   let review = data.review;
   const reviewEnabled = data.review_enabled;
@@ -387,7 +388,7 @@
     const [title, copy] = actionCopy(f);
     box.append(h("div", { class: "resolution-label" }, "RECOMMENDED ACTION"), h("h3", {}, title),
       h("p", {}, copy, ` Scan rating: ${SCAN_TEXT[f.clearance]}, ${Math.round(f.confidence * 100)}% confidence.`));
-    if (reviewEnabled) box.append(decisionControls(f));
+    if (reviewEnabled) box.append(decisionControls(f), mergeControls(f));
 
     const d = h("div", {});
     if (frameUrl(f)) d.append(h("img", { src: frameUrl(f), alt: `Frame for ${f.label}`, loading: "lazy" }));
@@ -448,6 +449,48 @@
       wrap.append(h("div", { class: "decided" }, h("strong", {}, last.decision === "cleared" ? "Cleared" : "Marked action required"),
         ` by ${last.reviewer} (${last.initials}) · ${when(last.decided_at)}`, last.note ? h("div", {}, `“${last.note}”`) : null));
     }
+    return wrap;
+  }
+
+  // Two person findings the reviewer says are one person. The server merges them and records why;
+  // the page is then reloaded so every list, count and the player markers show the merged view.
+  function mergeControls(f) {
+    if (f.finding_type !== "person" || isSigned(catOf(f))) return null;
+    const wrap = h("div", { class: "merge" }, h("h4", {}, "Is this the same person as another finding?"));
+    const error = h("div", { class: "form-error", role: "alert" });
+    const reload = () => {
+      try { sessionStorage.setItem(SELECT_KEY, f.finding_id); } catch { /* private mode */ }
+      location.reload();
+    };
+    const run = async (path, body) => {
+      error.textContent = "";
+      const who = await ensureReviewer();
+      if (!who) return;
+      try { review = await post(path, { ...body, reviewer: who }); reload(); } catch (e) { error.textContent = e.message; }
+    };
+    const others = findings.filter(g => g.finding_type === "person" && g.finding_id !== f.finding_id && !isSigned(catOf(g)));
+    if (others.length) {
+      const pick = h("select", { "aria-label": "Merge with" }, h("option", { value: "" }, "Choose another person…"),
+        others.sort(byStart).map(g => h("option", { value: g.finding_id }, `${g.label} · ${tc(startOf(g))} · ${BUCKET_TEXT[bucketOf(g)]}`)));
+      const why = h("input", { type: "text", maxLength: 2000, "aria-label": "Reason", placeholder: "Why are they the same person?" });
+      wrap.append(h("div", { class: "merge-row" }, pick, why,
+        h("button", { type: "button", class: "secondary", on: { click: () => {
+          if (!pick.value) { error.textContent = "Choose which finding to merge into this one."; return; }
+          run("merges", { keep_id: f.finding_id, absorb_id: pick.value, reason: why.value });
+        } } }, "Merge")));
+    }
+    const from = (f.attributes.merged_from || "").split(",").map(x => x.trim()).filter(Boolean);
+    if (from.length) {
+      wrap.append(h("div", { class: "merged-from" }, "Merged from: ", from.map(id =>
+        h("span", { class: "merged-chip" }, id, " ",
+          h("button", { type: "button", class: "linklike", on: { click: async () => {
+            const reason = await ask({ title: "Separate these findings", intro: "They will be two findings again, and both need a fresh decision.",
+              fields: [{ name: "reason", label: "Why are they different people?", type: "textarea" }], submit: "Separate",
+              validate: (v) => (v.reason ? "" : "Give a reason.") });
+            if (reason) run("unmerge", { finding_id: id, reason: reason.reason });
+          } } }, "separate")))));
+    }
+    wrap.append(error, h("div", { class: "mini" }, "Merging keeps every flag from both, takes the stricter clearance, and clears both decisions. It can be undone."));
     return wrap;
   }
 
@@ -592,4 +635,9 @@
   wirePlayer();
   renderAvatar();
   renderAll();
+  try {
+    const saved = sessionStorage.getItem(SELECT_KEY);
+    sessionStorage.removeItem(SELECT_KEY);
+    if (saved && byId.has(saved)) select(saved);
+  } catch { /* private mode */ }
 })();

@@ -32,6 +32,24 @@ For each finding the reviewer chooses **Clear finding** or **Action required**, 
 * Re-deciding is allowed until the category is signed. Every decision is kept in the audit
   trail; nothing is edited or deleted.
 
+## Same person (merging)
+
+Face matching can leave one person as two findings. On a person's card the reviewer can choose
+**another person** from the list, give a reason, and merge. Only people can be merged, and a reason is
+required.
+
+* `report.json` is never changed. The merge is stored in `review.json` and the page, PDF, blur
+  list and every count are shown through it. It is reversible: **separate** on the merged card, with a
+  reason, makes them two findings again.
+* A merge can only make things stricter. The merged person takes the stricter clearance, keeps every
+  flag from both (so a possible-minor flag moves the whole person to Children), and keeps the
+  appearances and on-screen positions of both. If the two were matched to different release forms,
+  the clearance is at least needs-review and the second form is listed as an alternative match.
+* Both findings' earlier decisions are cleared on a merge or a separation, because the person has
+  changed and needs a fresh decision.
+* Merging and separating are blocked while either person's category is signed; re-open it first.
+* Merges and separations are recorded in the audit trail with the reason.
+
 ## Sign-off
 
 Each category is signed separately by the reviewer's **name and initials**, with a ticked
@@ -128,6 +146,8 @@ If WeasyPrint cannot load, the endpoint answers `503` with the reason; the rest 
 | `GET` | `/api/jobs/{id}/review` | Overview, decisions, audit trail, plus each finding's category, status and whether clearing it needs a note |
 | `POST` | `/api/jobs/{id}/review/decisions` | `{finding_id, decision: cleared \| action_required, note, reviewer: {name, initials}}` |
 | `POST` | `/api/jobs/{id}/review/signoffs` | `{category, confirm: true, reviewer}` |
+| `POST` | `/api/jobs/{id}/review/merges` | `{keep_id, absorb_id, reason, reviewer}`: treat two people as one |
+| `POST` | `/api/jobs/{id}/review/unmerge` | `{finding_id (the absorbed one), reason, reviewer}` |
 | `POST` | `/api/jobs/{id}/review/reopen` | `{category, reason, reviewer}` |
 | `GET` | `/api/jobs/{id}/proxy` | Review copy (MP4, range requests) |
 | `GET` | `/api/jobs/{id}/report.pdf` | The PDF |

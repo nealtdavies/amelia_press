@@ -53,8 +53,9 @@ a compressed broadcast.
   about 2 s apart, people have moved too far to link a blurred face to a neighbour. A wrong merge can hide
   an unreleased person, an unplaced face only costs the reviewer a look, so the rule stays strict. Better
   fixes to try: a higher-quality master (these faces were 27 to 65 px on a 0.7 Mbps 720p copy), denser
-  sampling around faces so they can be tracked, and a reviewer merge control.
+  sampling around faces so they can be tracked.
 * Age is not estimated yet, so every person is treated as not confirmed adult.
 * Speed: 53 s to find and group 1,562 frames on four CPU cores; the grouping itself takes under a second.
 * Run on a few hundred real faces, brief appearances are the place to look for a split person or a
-  merged pair; a reviewer merge/split control is the planned next step.
+  merged pair. A reviewer can now **merge** two findings that are one person (see REVIEW.md). Splitting
+  one finding that holds two people is not built: it needs the individual faces, not just the boxes.

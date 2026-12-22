@@ -28,11 +28,13 @@ from .redaction import RedactionList, build_redaction_list, to_csv
 from .releases import ReleaseParseError, parse_releases
 from .review import (
     DecisionRequest,
+    MergeRequest,
     ReopenRequest,
     ReviewError,
     ReviewState,
     ReviewStore,
     SignOffRequest,
+    UnmergeRequest,
 )
 from .report import render_html, render_series_html
 from .series import SeriesReport, build_series_report
@@ -258,8 +260,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/report.pdf")
     def get_report_pdf(job_id: str) -> Response:
         """The reviewer's PDF. DRAFT until every category is signed against this analysis."""
-        report = get_report(job_id)
-        state = reviews.state(report)
+        raw = get_report(job_id)
+        report = reviews.effective(raw)  # as the reviewer sees it, with their merges
+        state = reviews.state(raw)
         try:
             pdf = render_pdf(report, state, utcnow(), store.job_dir(job_id) / "frames")
         except PdfUnavailable as exc:
@@ -273,7 +276,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/jobs/{job_id}/redactions")
     def get_redactions(job_id: str) -> RedactionList:
-        return build_redaction_list(get_report(job_id))
+        return build_redaction_list(reviews.effective(get_report(job_id)))
 
     @app.get("/api/jobs/{job_id}/redactions.csv")
     def get_redactions_csv(job_id: str) -> Response:
@@ -312,6 +315,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             reviews.sign_off(report, body.category, body.reviewer, body.confirm)
         return reviews.state(report)
 
+    @app.post("/api/jobs/{job_id}/review/merges")
+    def post_merge(job_id: str, body: MergeRequest) -> ReviewState:
+        report = get_report(job_id)
+        with _review_errors_as_http():
+            reviews.merge(report, body.keep_id, body.absorb_id, body.reason, body.reviewer)
+        return reviews.state(report)
+
+    @app.post("/api/jobs/{job_id}/review/unmerge")
+    def post_unmerge(job_id: str, body: UnmergeRequest) -> ReviewState:
+        report = get_report(job_id)
+        with _review_errors_as_http():
+            reviews.unmerge(report, body.finding_id, body.reason, body.reviewer)
+        return reviews.state(report)
+
     @app.post("/api/jobs/{job_id}/review/reopen")
     def post_reopen(job_id: str, body: ReopenRequest) -> ReviewState:
         report = get_report(job_id)
@@ -342,12 +359,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/jobs/{job_id}/report", response_class=HTMLResponse)
     def report_page(job_id: str) -> str:
-        report = get_report(job_id)
+        raw = get_report(job_id)
+        report = reviews.effective(raw)  # as the reviewer sees it, with their merges
         has_proxy = (store.job_dir(job_id) / "proxy.mp4").is_file()
         base = f"/api/jobs/{job_id}"
         return render_html(
             report, frame_url_prefix=f"{base}/frames/", redaction_url=f"{base}/redactions",
-            review=reviews.state(report), review_url=f"{base}/review",
+            review=reviews.state(raw), review_url=f"{base}/review",
             proxy_url=f"{base}/proxy" if has_proxy else None,
             pdf_url=f"{base}/report.pdf",
         )
