@@ -32,6 +32,15 @@ GENERIC_PLACE_WORDS = frozenset({
     "restaurant", "hotel", "cafe", "store", "shop", "road", "lane", "court", "green", "field",
 })
 
+# Places so big that naming one says nothing about which landmark is in the picture. "Minchinhampton" supports
+# Minchinhampton Market House; "London" once supported both London Bridge and the Tower of London for one shot.
+BROAD_PLACES = frozenset({
+    "london", "birmingham", "manchester", "liverpool", "leeds", "sheffield", "bristol", "newcastle", "nottingham",
+    "leicester", "edinburgh", "glasgow", "cardiff", "belfast", "dublin", "england", "scotland", "wales", "ireland",
+    "britain", "british", "united", "kingdom", "europe", "paris", "berlin", "madrid", "rome", "amsterdam", "york",
+    "angeles", "sydney", "melbourne", "australia", "america", "states", "france", "germany", "spain", "italy",
+})
+
 
 @dataclass(frozen=True)
 class Mention:
@@ -64,10 +73,13 @@ def _all_within(tokens: list[str], texts: list[tuple[float, str]], source: str) 
 
 def find_mention(name: str, transcript: list[TranscriptSegment], ocr_items: list[DetectedItem]) -> Mention | None:
     """Where the programme names this place. A name with several distinctive words needs all of them
-    together: "Henry" alone does not mean the Henry Ford Museum."""
+    together: "Henry" alone does not mean the Henry Ford Museum. If all it has is a big city or a country, the
+    whole name must be there."""
     tokens = distinctive_tokens(name)
     if not tokens:
         return None
+    if BROAD_PLACES.issuperset(tokens):
+        tokens = [" ".join(re.findall(r"[a-z]+", name.casefold()))]
     speech = [(segment.start_s, segment.text.casefold()) for segment in transcript]
     on_screen = [(item.appearances[0].start_s, item.label.casefold()) for item in ocr_items if item.appearances]
     return _all_within(tokens, speech, "speech") or _all_within(tokens, on_screen, "on-screen text")

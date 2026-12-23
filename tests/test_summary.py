@@ -56,6 +56,15 @@ def test_key_points_put_children_first_and_count_what_a_group_gathers() -> None:
                                                   key=[Severity.HIGH, Severity.WARN, Severity.INFO].index)
 
 
+def test_looking_young_and_looking_twenty_something_are_counted_apart() -> None:
+    points = key_points(_report(
+        _finding("P1", FindingType.PERSON, "Person 1", ClearanceStatus.UNCLEARED, [_flag("HSE-04", Severity.WARN)]),
+        _finding("P2", FindingType.PERSON, "Person 2", ClearanceStatus.UNCLEARED, [_flag("HSE-04", Severity.INFO)]),
+        _finding("P3", FindingType.PERSON, "Person 3", ClearanceStatus.UNCLEARED, [_flag("HSE-04", Severity.INFO)])))
+    assert [(p.severity, p.finding_ids) for p in points] == [
+        (Severity.HIGH, ["P1", "P2", "P3"]), (Severity.WARN, ["P1"]), (Severity.INFO, ["P2", "P3"])]
+
+
 def test_a_clean_programme_has_no_key_points() -> None:
     assert key_points(_report()) == []
 

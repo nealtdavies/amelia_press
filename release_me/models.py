@@ -171,6 +171,7 @@ class PersonCandidate(BaseModel):
     # Similarity against production-supplied release reference images: release_id -> 0..1
     reference_similarity: dict[str, float] = Field(default_factory=dict)
     age_band: AgeBand = AgeBand.UNKNOWN
+    under_20_chance: float | None = Field(default=None, ge=0, le=1)  # the age model's average for this person
     max_frame_share: float | None = Field(default=None, ge=0, le=1)
     boxes: list[Box] = Field(default_factory=list)
     # How many times this person's face was seen, and how many of those were large and sharp enough

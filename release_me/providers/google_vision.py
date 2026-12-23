@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import re
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -41,6 +42,7 @@ from PIL import Image, ImageStat
 
 from ..keyframes import COVERAGE_INTERVAL_S
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame, TimeRange
+from ..signs import COMMON_WORDS
 from ..trademarks import TRADEMARK_LABEL, trademark_in
 from .google_api import GoogleApiClient, GoogleApiError
 
@@ -205,6 +207,7 @@ _COMMON_NAME_WORDS = frozenset({"radio", "company", "corporation", "group", "int
                                 "centre", "club", "store", "television", "news", "party"})
 NAME_LIKENESS = 0.85
 MISREAD_LIKENESS = 0.75  # one wrong letter in six is 0.83; Marmite against "GEMITE" is 0.62
+MAX_INITIALS = 2
 SAME_SPOT_IOU = 0.5
 CROP_MARGIN = 0.25
 MIN_CROP_PX = 200
@@ -273,15 +276,49 @@ def name_is_written(name: str, lettering: str) -> bool:
 def lettering_disagrees(name: str, lettering: str) -> bool:
     """Does the logo plainly say something other than ``name``?
 
-    Only distinctive words count: no lettering, a stray letter or two, or a word like "radio" proves nothing.
-    Neither does a slightly misread name ("BARLEY" for Harley).
+    Only distinctive words count: no lettering, or a word like "radio", proves nothing. Neither does a slightly
+    misread name ("BARLEY" for Harley). One or two letters disagree only when no word of the name starts with the
+    first of them: "HH" fits Helly Hansen, but a whisky label read as "B" is not LOS40. The start of a word fits
+    too (the Citibank tower reads "citi"), but confirms nothing: "Scan for more" is not a Barcode Scanner logo.
     """
+    if name_is_written(name, lettering):
+        return False
+    letters = re.sub(r"[^a-z0-9]", "", lettering.casefold())
+    if letters.isascii() and letters.isalpha() and len(letters) <= MAX_INITIALS:
+        return not any(token.startswith(letters[0]) for token in re.findall(r"[a-z0-9]+", name.casefold()))
     words = [w for w in re.findall(r"[a-z0-9]+", lettering.casefold()) if w not in _COMMON_NAME_WORDS]
     if not any(len(w) >= MIN_NAME_CHARS and w.isalpha() for w in words):
         return False
     return not any(SequenceMatcher(None, token, word).ratio() >= MISREAD_LIKENESS
+                   or (len(word) >= MIN_NAME_CHARS and token.startswith(word))
                    for token in re.findall(r"[a-z0-9]+", name.casefold()) if token not in _COMMON_NAME_WORDS
                    for word in words)
+
+
+def shown_name(name: str, lettering: str, score: float) -> str:
+    """The name to report. If the match is weak and only part of the name was read, the part read leads.
+
+    The BOSS shop in a street was called "Boss Audio" at 0.55: the word on the sign is certain, the company is not.
+    """
+    if score >= LOGO_SURE_SCORE:
+        return name
+    parts = [w for w in re.findall(r"\w+", name) if w.casefold() not in _COMMON_NAME_WORDS]
+    read = [w for w in parts if name_is_written(w, lettering)]
+    return f"{' '.join(read)} (possibly {name})" if read and len(read) < len(parts) else name
+
+
+def join_known(unclear: list[_Logo], named: list[_Logo]) -> list[_Logo]:
+    """Give an unclear logo to the named one whose words are written on it. Returns those still unclear."""
+    left = []
+    for logo in unclear:
+        words = [w for w in re.findall(r"[a-z0-9]+", logo.lettering.casefold()) if w not in COMMON_WORDS]
+        home = next((n for n in named if any(name_is_written(w, f"{n.label} {n.lettering}") for w in words)), None)
+        if home is None:
+            left.append(logo)
+            continue
+        home.positions += logo.positions
+        home.boxes += logo.boxes
+    return left
 
 
 def _plain_text(reply: dict[str, Any]) -> str:
@@ -338,8 +375,8 @@ class GoogleLogoProvider(_VisionProvider):
         self._read_names(logos)
         reliable = [e for e in logos if e.name_confirmed
                     or (e.score >= LOGO_SURE_SCORE and not lettering_disagrees(e.label, e.lettering))]
+        unclear = join_known([e for e in logos if e not in reliable], reliable)
         items = [self._item(e, frames) for e in reliable]
-        unclear = [e for e in logos if e not in reliable]
         if unclear:
             items.append(self._unclear_item(unclear, frames))
         return items
@@ -369,8 +406,8 @@ class GoogleLogoProvider(_VisionProvider):
         attributes = {k: v for k, v in (("mid", e.mid), ("also_matched_as", ", ".join(e.also)),
                                         ("lettering", e.lettering)) if v}
         return DetectedItem(
-            label=e.label, finding_type=FindingType.LOGO, confidence=min(1.0, e.score),
-            appearances=appearance_ranges(e.positions, frames), boxes=e.boxes,
+            label=shown_name(e.label, e.lettering, e.score), finding_type=FindingType.LOGO,
+            confidence=min(1.0, e.score), appearances=appearance_ranges(e.positions, frames), boxes=e.boxes,
             max_frame_share=round(share, 4) if share is not None else None, attributes=attributes,
             evidence=[Evidence(kind="logo_model", detail=(
                 f"Google Cloud Vision logo detection: best score {e.score:.2f} "
@@ -586,8 +623,15 @@ def classify_text(text: str, centre_y: float | None) -> dict[str, str]:
     return attributes
 
 
-def _paragraph_texts(reply: dict[str, Any], size: tuple[int, int]) -> list[tuple[str, float | None]]:
-    out: list[tuple[str, float | None]] = []
+def _letter_height(word: dict[str, Any]) -> float:
+    """Height of a word in pixels, measured along its own side so that a tilted sign is not overstated."""
+    corners = [(float(v.get("x", 0)), float(v.get("y", 0))) for v in word.get("boundingBox", {}).get("vertices", [])]
+    return math.dist(corners[0], corners[3]) if len(corners) == 4 else 0.0
+
+
+def _paragraph_texts(reply: dict[str, Any], size: tuple[int, int]) -> list[tuple[str, float | None, float]]:
+    """(text, centre height in the picture, height of its largest word as a share of the picture)."""
+    out: list[tuple[str, float | None, float]] = []
     for page in (reply.get("fullTextAnnotation") or {}).get("pages", []):
         height = float(page.get("height") or size[1])
         for block in page.get("blocks", []):
@@ -597,7 +641,8 @@ def _paragraph_texts(reply: dict[str, Any], size: tuple[int, int]) -> list[tuple
                 words = ["".join(s.get("text", "") for s in w.get("symbols", [])) for w in paragraph.get("words", [])]
                 text = " ".join(w for w in words if w).strip()
                 if len(text) >= MIN_TEXT_CHARS and any(c.isalnum() for c in text):
-                    out.append((text, centre))
+                    tallest = max(map(_letter_height, paragraph.get("words", [])), default=0.0)
+                    out.append((text, centre, tallest / height if height else 0.0))
     return out
 
 
@@ -610,16 +655,17 @@ class GoogleTextProvider(_VisionProvider):
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         found: dict[str, dict[str, Any]] = {}
         for hit in hits:
-            for text, centre in _paragraph_texts(hit.reply, hit.size):
+            for text, centre, height in _paragraph_texts(hit.reply, hit.size):
                 entry = found.setdefault(" ".join(text.casefold().split()),
-                                         {"text": text, "positions": [], "centre": centre})
+                                         {"text": text, "positions": [], "centre": centre, "height": height})
                 entry["positions"].append(hit.position)
+                entry["height"] = max(entry["height"], height)
                 if centre is not None:  # a caption is low in the picture every time it is seen
                     entry["centre"] = min(centre, entry["centre"] if entry["centre"] is not None else centre)
         return [DetectedItem(
             label=e["text"], finding_type=FindingType.IDENTIFIER, confidence=OCR_CONFIDENCE_NOT_REPORTED,
             appearances=appearance_ranges(e["positions"], frames),
-            attributes=classify_text(e["text"], e["centre"]),
+            attributes={**classify_text(e["text"], e["centre"]), "text_height": f"{e['height']:.4f}"},
             evidence=[Evidence(kind="ocr", detail="Google Cloud Vision text detection; "
                                                   "confidence is not reported, a fixed value is recorded")])
             for e in found.values()]

@@ -506,7 +506,8 @@ def run_pipeline(
     logos = [i for i in items if i.finding_type is FindingType.LOGO]
     items += repeated_names(ocr_items, shot_starts(frames), thresholds.recurrence_shots, title=title,
                             own_brands=own_brands,
-                            known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))])
+                            known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))],
+                            brands=[i for i in logos if "brand_kind" not in i.attributes])
     if providers.badges is not None:
         def cover(chosen: list[Frame]) -> list[Frame]:
             nonlocal masked_frames

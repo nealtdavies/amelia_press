@@ -20,13 +20,19 @@ from .compliance import is_own_brand
 from .models import DetectedItem, Evidence, FindingType, TimeRange
 from .own_graphics import title_tokens
 
+# Lettering as a share of the picture height. Repeated names a person agreed with measured 0.025 and up; menus on
+# a computer screen and small print on packets measured 0.018 and down (docs/BRANDS.md).
+MIN_LETTER_HEIGHT = 0.02
 MIN_LETTERS = 5  # shorter scraps are mostly misreadings
 MAX_WORDS = 6  # a name, not a sentence
 SAME_NAME_LIKENESS = 0.85  # allows one misread letter in a name of seven
 KNOWN_LIKENESS = 0.7  # looser: "ANVIN" or "DEXTRA" on a sign already reported as Lanvin or 1Xtra
 MIN_KNOWN_LETTERS = 4
+# Wording that shares half its shots with a brand seen three times as often is that brand's packaging or shop.
+BESIDE_BRAND_SHARE = 0.5
+BESIDE_BRAND_TIMES = 3
 # Words that two different businesses often share.
-_COMMON_WORDS = frozenset({
+COMMON_WORDS = frozenset({
     "street", "road", "lane", "high", "shop", "store", "stores", "market", "house", "home", "homes", "company",
     "limited", "open", "closed", "sale", "with", "from", "your", "this", "that", "welcome", "cafe", "hotel"})
 
@@ -48,20 +54,46 @@ def _same_sign(a: str, b: str) -> bool:
     """Two readings of one sign: alike as a whole, or sharing a distinctive word ("DOG 1XTRA", "BOS XTRA")."""
     if SequenceMatcher(None, a, b).ratio() >= SAME_NAME_LIKENESS:
         return True
-    words_a, words_b = ([w for w in key.split() if len(w) >= MIN_KNOWN_LETTERS and w not in _COMMON_WORDS]
+    words_a, words_b = ([w for w in key.split() if len(w) >= MIN_KNOWN_LETTERS and w not in COMMON_WORDS]
                         for key in (a, b))
     return any(SequenceMatcher(None, x, y).ratio() >= SAME_NAME_LIKENESS
                or (min(len(x), len(y)) >= MIN_LETTERS and (x in y or y in x)) for x in words_a for y in words_b)
 
 
 def _join_seen_together(signs: list[_Sign]) -> list[list[_Sign]]:
-    """Gather wording that is mostly seen in the same shots: several lines of one notice, menu or shop front."""
+    """Gather wording that is mostly seen in the same shots: several lines of one notice, menu or shop front.
+
+    ``signs`` come most seen first. Each is compared with the first sign of a group, never with the others: if
+    any member would do, A joins B, B joins C, and wording that never appeared together ends up as one row.
+    """
     groups: list[list[_Sign]] = []
     for sign in signs:
-        joined = [g for g in groups
-                  if any(2 * len(sign.shots & s.shots) >= min(len(sign.shots), len(s.shots)) for s in g)]
-        groups = [g for g in groups if g not in joined] + [[*(s for g in joined for s in g), sign]]
+        group = next((g for g in groups if 2 * len(sign.shots & g[0].shots) >= len(sign.shots)), None)
+        if group is None:
+            groups.append([sign])
+        else:
+            group.append(sign)
     return sorted(groups, key=lambda g: -len(set().union(*(s.shots for s in g))))
+
+
+def _note_beside_brands(signs: list[_Sign], brands: Sequence[DetectedItem], starts: Sequence[float]) -> list[_Sign]:
+    """Add wording from a brand's own packaging or shop to that brand's evidence. Returns the other signs."""
+    seen = [(brand, shots_at([*(a.start_s for a in brand.appearances), *(b.t_s for b in brand.boxes)], starts))
+            for brand in brands]
+    beside: dict[int, list[_Sign]] = {}
+    others: list[_Sign] = []
+    for sign in signs:
+        shared = {i: len(sign.shots & shots) for i, (_, shots) in enumerate(seen)
+                  if len(shots) >= BESIDE_BRAND_TIMES * len(sign.shots)}
+        best = max(shared, key=lambda i: shared[i], default=None)
+        if best is None or shared[best] < BESIDE_BRAND_SHARE * len(sign.shots):
+            others.append(sign)
+        else:
+            beside.setdefault(best, []).append(sign)
+    for i, found in beside.items():
+        wording = "; ".join(f"\"{s.text}\" ({len(s.shots)} shots)" for s in found)
+        seen[i][0].evidence.append(Evidence(kind="ocr", detail=f"Other wording mostly seen beside it: {wording}."))
+    return others
 
 
 def _finding(group: list[_Sign]) -> DetectedItem:
@@ -99,18 +131,20 @@ def _is_candidate(item: DetectedItem, title_words: set[str], own_brands: Sequenc
     letters = sum(c.isalpha() for c in item.label)
     return (item.finding_type is FindingType.IDENTIFIER and item.attributes.get("text_kind") != "caption"
             and "identifying" not in item.attributes  # school, street or number plate: handled elsewhere
+            and float(item.attributes.get("text_height", 1)) >= MIN_LETTER_HEIGHT
             and letters >= MIN_LETTERS and len(words) <= MAX_WORDS
             and not title_words.intersection(words) and not is_own_brand(item.label, own_brands))
 
 
 def repeated_names(
     texts: Sequence[DetectedItem], starts: Sequence[float], min_shots: int, *, title: str = "",
-    own_brands: Sequence[str] = (), known: Sequence[str] = (),
+    own_brands: Sequence[str] = (), known: Sequence[str] = (), brands: Sequence[DetectedItem] = (),
 ) -> list[DetectedItem]:
     """Wording seen in at least ``min_shots`` camera shots, most often seen first.
 
     ``known`` holds the names of, and the lettering read on, the logos already reported, so nothing is listed
-    twice. The channel's own logos belong in it too.
+    twice. The channel's own logos belong in it too. ``brands`` are the logo findings with a name; wording mostly
+    seen beside one of them is noted there instead. The channel's own are ignored: they can be in every shot.
     """
     title_words = set(title_tokens(title)) if title else set()
     known_words = _words_of((*known, *own_brands))
@@ -126,4 +160,5 @@ def repeated_names(
         sign.appearances += item.appearances
         sign.shots |= shots_at((a.start_s for a in item.appearances), starts)
     repeated = sorted((s for s in signs if len(s.shots) >= min_shots), key=lambda s: -len(s.shots))
-    return [_finding(group) for group in _join_seen_together(repeated)]
+    others = _note_beside_brands(repeated, [b for b in brands if not is_own_brand(b.label, own_brands)], starts)
+    return [_finding(group) for group in _join_seen_together(others)]

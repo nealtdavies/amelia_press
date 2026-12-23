@@ -1,17 +1,20 @@
 """Age decisions (age.py) and how they reach the findings (HSE-01, HSE-04)."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from release_me.age import AGE_GROUPS, crop_face, judge, pick_spread
 from release_me.compliance import age_check_flag, is_possible_minor
 from release_me.masking import must_mask
-from release_me.models import AgeBand, ClearanceStatus, PersonCandidate, ReleaseRecord, TimeRange
+from release_me.models import AgeBand, ClearanceStatus, PersonCandidate, ReleaseRecord, Severity, TimeRange
 from release_me.pipeline import _person_finding
 from release_me.compliance import ProgrammeContext
 from release_me.providers.local_faces import LocalFaceProvider
 from release_me.review import Category, category_of
 from release_me.rules import Thresholds
+from release_me.shots import hide_face
 
 
 def _probs(under_10: float, teens: float, twenties: float, over_30: float, faces: int = 6) -> np.ndarray:
@@ -70,6 +73,23 @@ def test_age_check_is_one_flag_in_people_and_still_hidden() -> None:
     assert "teenager to 29" in finding.flags[0].message
     assert category_of(finding) is Category.PEOPLE
     assert must_mask(person) and not is_possible_minor(person, None)
+
+
+def test_someone_in_their_twenties_gets_a_note_and_stays_hidden() -> None:
+    # Measured: adults in The Apprentice averaged 0.05 to 0.09, and no teenager in seven programmes under 0.18.
+    person = _person(AgeBand.AGE_CHECK, estimated_age_low=10, estimated_age_high=29, under_20_chance=0.05)
+    finding = _finding(person)
+    assert [(f.rule_id, f.severity) for f in finding.flags] == [("HSE-04", Severity.INFO)]
+    assert "in their twenties" in finding.flags[0].message
+    state = SimpleNamespace(categories={finding.finding_id: Category.PEOPLE})
+    assert must_mask(person) and hide_face(finding, state)
+
+
+@pytest.mark.parametrize(("chance", "clear"), [(0.18, 40), (0.10, 40), (None, 40), (0.05, 2)])
+def test_anyone_who_looks_younger_or_was_not_seen_well_is_still_a_warning(chance: float | None, clear: int) -> None:
+    person = _person(AgeBand.AGE_CHECK, clear=clear, under_20_chance=chance)
+    flag = age_check_flag(person, None)
+    assert flag is not None and flag.severity is Severity.WARN
 
 
 def test_a_release_stating_an_adult_age_answers_the_check() -> None:

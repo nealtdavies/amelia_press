@@ -114,14 +114,14 @@ def test_the_same_logo_in_two_frames_is_one_item_with_two_boxes(tmp_path: Path) 
 
 def test_logos_that_cannot_be_confirmed_become_one_finding_that_says_what_is_written(tmp_path: Path) -> None:
     frames, calls = _frames(3, directory=tmp_path), []
-    provider = GoogleLogoProvider(_reader("GEMITE", calls))  # what every logo here turns out to say
+    provider = GoogleLogoProvider(_reader("OHA", calls))  # too little to confirm or rule out a name
     items = provider.parse([_hit(0, frames, {"logoAnnotations": [_logo("Marmite", 0.73)]}),
-                            _hit(1, frames, {"logoAnnotations": [_logo("Gemite", 0.93), _logo("Haro", 0.6, 300)]})],
+                            _hit(1, frames, {"logoAnnotations": [_logo("Acme", 0.93), _logo("Haro", 0.6, 300)]})],
                            frames)
-    assert [i.label for i in items] == ["Gemite", "Unclear logos to identify (2)"]
+    assert [i.label for i in items] == ["Acme", "Unclear logos to identify (2)"]
     assert calls == [3]
     assert items[1].attributes["grouped"] == "2" and len(items[1].boxes) == 2
-    assert items[1].evidence[0].detail == '0:00: might be Marmite (73%); the lettering reads "GEMITE"'
+    assert items[1].evidence[0].detail == '0:00: might be Marmite (73%); the lettering reads "OHA"'
 
 
 def test_a_high_score_does_not_keep_a_name_the_lettering_contradicts(tmp_path: Path) -> None:
@@ -136,9 +136,30 @@ def test_a_high_score_does_not_keep_a_name_the_lettering_contradicts(tmp_path: P
 @pytest.mark.parametrize(("name", "lettering", "expected"), [
     ("Marmite", "GEMITE", True), ("Marmite", "", False), ("Nissan", "YHG 247", False), ("Boston Bruins", "B", False),
     ("TCL Technology", "TCL inverter", False), ("Harley-Davidson", "BARLEY SUNT CON THE", False),
-    ("BBC Radio 1", "RADIO 18", False), ("Lanvin", "PARIS", True)])
+    ("BBC Radio 1", "RADIO 18", False), ("Lanvin", "PARIS", True),
+    ("Citibank", "citi", False), ("LOS40", "B", True), ("Helly Hansen", "HH", False), ("Brooklyn Nets", "NEW", False)])
 def test_lettering_disagrees_only_when_it_plainly_says_something_else(name, lettering, expected) -> None:
     assert google_vision.lettering_disagrees(name, lettering) is expected
+
+
+@pytest.mark.parametrize(("name", "lettering", "score", "expected"), [
+    ("Boss Audio", "BOSS", 0.55, "Boss (possibly Boss Audio)"),
+    ("Irwin Industrial Tools", "IRWIN QUICL", 0.72, "Irwin (possibly Irwin Industrial Tools)"),
+    ("Sharp Corporation", "SHARP", 0.60, "Sharp Corporation"),  # "Corporation" is never on the product
+    ("Columbia Sportswear", "Columbia", 0.91, "Columbia Sportswear"), ("Nike", "", 0.60, "Nike")])
+def test_a_weak_match_leads_with_the_part_that_was_read(name, lettering, score, expected) -> None:
+    assert google_vision.shown_name(name, lettering, score) == expected
+
+
+def test_an_unclear_logo_with_a_known_brands_name_on_it_joins_that_brand() -> None:
+    def logo(label: str, lettering: str, position: int) -> google_vision._Logo:
+        return google_vision._Logo(label, "", positions=[position], score=0.7, lettering=lettering)
+
+    brand = logo("Hotel Chocolat", "HOTEL Chocolat", 0)
+    code, hotel = logo("Barcode Scanner", "Scan for more Hotel Chocolat", 4), logo("X", "Hotel Ibis", 5)
+    blank = logo("Y", "", 6)
+    assert google_vision.join_known([code, hotel, blank], [brand]) == [hotel, blank]  # "hotel" alone proves nothing
+    assert brand.positions == [0, 4]
 
 
 def test_two_names_for_the_same_sign_are_one_logo(tmp_path: Path) -> None:
@@ -151,7 +172,8 @@ def test_two_names_for_the_same_sign_are_one_logo(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("name", "lettering", "expected"), [
     ("Metal Mulisha", "METAL", True), ("Marmite", "GEMITE", False), ("BBC Radio 2", "C ADIO", False),
-    ("BBC Radio 2", "BBC RADIO 1Xtra", False), ("HNI Corporation", "", False), ("Samsung", "SAMSUNC tv", True)])
+    ("BBC Radio 2", "BBC RADIO 1Xtra", False), ("HNI Corporation", "", False), ("Samsung", "SAMSUNC tv", True),
+    ("Barcode Scanner", "Scan for more Hotel Chocolat", False), ("Citibank", "citi", False)])
 def test_a_logo_name_is_confirmed_only_by_its_own_distinctive_word(name, lettering, expected) -> None:
     assert google_vision.name_is_written(name, lettering) is expected
 

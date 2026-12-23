@@ -20,9 +20,27 @@ A close-up (BRD-02), a lingering shot (BRD-03) or a spoken mention (BRD-04, BRD-
   is by definition a well-known one. No list of "big" brands is kept.
 * **Business name:** lettering the text stage reads (`signs.py`). Different readings of one sign are joined, and so are
   the lines of one notice. Captions, the programme's title, the channel's own brands and signs already reported as
-  logos are left out.
+  logos are left out. So is lettering under 2% of the picture height: names a person agreed with measured 2.5% and
+  up, menus on a computer screen and small print on packets 1.8% and down.
+* **A brand's own packaging:** wording that shares half its shots with a brand seen three times as often is noted on
+  that brand's row instead of having its own.
 * **Trade mark image:** the names in Google's web answer for a picture (`trademarks.py`). A plain three-circle mouse
   silhouette, drawn for a test, came back as "Mickey Mouse" (1.10) and "Disney logo" (0.71).
+
+## Which logo names are believed
+
+Google gives a name and a score, and either can be wrong, so the lettering on each logo is read as well:
+
+| Lettering | Result |
+|---|---|
+| Contains a telling word of the name | Name kept |
+| Plainly says something else ("GEMITE" for Marmite, "B" for LOS40) | Unclear, for a person to name |
+| Nothing readable, or only the start of a word ("citi" on the Citibank tower) | Name kept from a score of 0.80, otherwise unclear |
+| Only part of the name, score under 0.80 | The part read leads: "Boss (possibly Boss Audio)" was the Hugo Boss shop |
+| An unclear logo carrying a brand's name that is already reported | Counted with that brand |
+
+Looking the close-up up online was tried on 53 close-ups from six programmes and is not used: it named the brand on two,
+both already known, and otherwise answered "darkness", "Text messaging" or "French fries".
 
 ## Unidentified badges and logos
 
@@ -90,9 +108,22 @@ in the part of each programme measured:
 | | SKIN JUICE | Product name the logo service does not know |
 | | GUOST STORIES | The Ghost Stories game on a shelf |
 | The Rap Game UK | SWAGE | Slogan T-shirt |
-| | DOG TRA | False: a misreading of the 1Xtra sign |
 | Supernanny | House-rules board | False: ordinary wording |
 | Escape to the Country | Anthony | Not a business |
+
+## Programmes not used for tuning
+
+Settings were frozen, three new programmes were scanned, and every brand row was checked against its picture.
+
+| Programme | Right | Wrong | Changed as a result |
+|---|---|---|---|
+| Grand Designs | DeWALT, Patagonia, Technics, Helly Hansen, Dickies, Irwin, Equinor, Fronta (building wrap) | None | |
+| The Apprentice | Volkswagen, JP Exotics (a trader's van and stall) | Fish labels listed as a sign; Citi listed as unclear | Lettering size; start of a word counts |
+| Hotel Chocolat | Hotel Chocolat and eight others | LOS40 (Ballantine's), Boss Audio (Hugo Boss), 33 unrelated readings in one row | Initials rule; partial names; each reading must match a group's first sign |
+
+The last fault is known as chaining. Work on grouping people in television programmes stops it with a strict limit on
+every merge ([Brown et al. 2021, section 3.1](https://arxiv.org/abs/2105.09939)); the same principle is used here.
+Because these three programmes prompted changes, they no longer count as unseen.
 
 ## Limits
 
@@ -103,7 +134,8 @@ in the part of each programme measured:
 * **Unnamed badges are looked for on the main people's clothing only**, in up to 96 close-ups per 45 minutes. A badge
   on a bag, a wall or someone glimpsed is missed, and every report says so. The Rap Game UK's yellow hoodie print,
   mostly hidden by a microphone in the shots examined, was missed.
-* The two scores were set on the four test programmes. Programmes not used for tuning will show how well they hold.
+* The two badge scores were set on the four test programmes. On the three new ones, badge rows were a mix of real
+  logos and patterns or objects held in front of clothing.
 * Trade mark images are looked for in whole shots and in pictures and posters, within those stages' limits. Prints on
   clothing are not looked up: 80 lookups of clothes, bags and cushions in two programmes named no trade mark.
 * No test programme contains a known character, so this is proven only on the drawn silhouette. The Guinness toucan

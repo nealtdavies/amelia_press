@@ -290,6 +290,7 @@ class LocalFaceProvider:
                 age_band=age.band if age else AgeBand.UNKNOWN,
                 estimated_age_low=age.low if age else None,
                 estimated_age_high=age.high if age else None,
+                under_20_chance=round(min(1.0, age.under_20), 4) if age and age.faces else None,
                 reference_similarity={
                     rid: round(cosine_to_score(float(np.dot(centroid, emb))), 4)
                     for rid, emb in refs.items()

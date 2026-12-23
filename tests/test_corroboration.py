@@ -41,6 +41,12 @@ def test_every_distinctive_word_of_a_name_must_be_present_together() -> None:
     assert find_mention("Henry Ford Museum", near, []) is not None
 
 
+def test_naming_a_big_city_does_not_confirm_a_landmark_in_it() -> None:
+    city = _speech((479.0, "Lord Sugar's sent them all over London today"))
+    assert find_mention("London Bridge", city, []) is None and find_mention("Tower Of London", city, []) is None
+    assert find_mention("Tower Of London", _speech((5.0, "outside the Tower of London")), []).word == "tower of london"
+
+
 def test_whole_words_only() -> None:
     assert find_mention("Stroudwater Canal", _speech((1.0, "down by the stroud valley")), []) is None
     assert find_mention("Stroud Valley", _speech((1.0, "down by the stroud valley")), []) is not None

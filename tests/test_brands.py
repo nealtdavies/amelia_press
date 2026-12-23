@@ -63,6 +63,37 @@ def test_lines_of_one_notice_are_one_finding() -> None:
     assert [a.start_s for a in board.appearances] == [0, 3, 6.5]
 
 
+def test_wording_that_never_appears_together_is_not_chained_into_one_row() -> None:
+    # A is seen with B and B with C, but A never with C: 33 unrelated readings once became one row this way.
+    starts = [float(i) for i in range(12)]
+    a, b, c = _item("Alphabet", 0, 1, 2, 3), _item("Brewster", 2, 3, 4, 5), _item("Cromwell", 4, 5, 6, 7)
+    found = repeated_names([a, b, c], starts, 2)
+    assert [f.label for f in found] == ["Alphabet (and 1 more on the same sign)", "Cromwell"]
+
+
+@pytest.mark.parametrize(("height", "listed"), [("0.0250", True), ("0.0200", True), ("0.0121", False)])
+def test_small_print_and_computer_menus_are_not_business_names(height: str, listed: bool) -> None:
+    assert bool(repeated_names([_item("Outliner", 0, 3, text_height=height)], STARTS, 2)) is listed
+
+
+def test_a_brands_own_packaging_is_noted_on_its_row() -> None:
+    starts = [float(i) for i in range(12)]
+    brand = _item("Hotel Chocolat", *range(8), kind=FindingType.LOGO)
+    rare = _item("Samsung", 9, kind=FindingType.LOGO)
+    packet, shop = _item("milk free", 1, 2), _item("Vinnies", 9, 10)
+    found = repeated_names([packet, shop], starts, 2, brands=[brand, rare])
+    assert [f.label for f in found] == ["Vinnies"]  # Samsung is in one shot only: no reason to call the shop its own
+    assert brand.evidence[-1].detail == 'Other wording mostly seen beside it: "milk free" (2 shots).'
+    assert rare.evidence == []
+
+
+def test_the_channels_own_logo_never_absorbs_a_shop() -> None:
+    starts = [float(i) for i in range(12)]
+    own = _item("BBC Radio 1", *range(8), kind=FindingType.LOGO)
+    assert [f.label for f in repeated_names([_item("Vinnies", 1, 2)], starts, 2, own_brands=["BBC"], brands=[own])] == [
+        "Vinnies"]
+
+
 @pytest.mark.parametrize("item", [
     _item("Sally Douglas", 0, 3, text_kind="caption"), _item("COUNTRY", 0, 3), _item("BBC Radio", 0, 3),
     _item("Samsung", 0, 3), _item("hick", 0, 3), _item("a long line of wording that is not a name", 0, 3)])

@@ -212,7 +212,8 @@ _RULES = (
     Rule("HSE-04", "Age check for people who may look older than they are",
          "Release Me house policy, applying HSE-01 (2026-12-22)",
          "Someone who is neither clearly young nor clearly adult is not listed as a child, but their "
-         "age is confirmed by the production, and their face is covered wherever a child's would be",
+         "age is confirmed by the production, and their face is covered wherever a child's would be. "
+         "Someone who looks to be in their twenties gets a note, not a warning",
          RuleStatus.IMPLEMENTED, parallels=("HSE-01",)),
     Rule("HSE-05", "A business name in more than one shot",
          "Release Me house policy (product owner, 2026-12-22)",

@@ -10,7 +10,11 @@ group, and the rule is lopsided on purpose: calling a child an adult is the expe
 * ``ADULT`` only if that chance is small, at least half the weight is on **30 or over**, and enough
   clear faces agree. Being "20-29" is not enough, because that is what the model calls teenagers. This
   is the idea behind the UK's Challenge 25: ask, unless someone is comfortably past the limit.
-* Anything between is ``AGE_CHECK`` (HSE-04): one flag to confirm age, face covered meanwhile.
+* Anything between is ``AGE_CHECK`` (HSE-04): one flag to confirm age, face covered meanwhile. It is a
+  warning for someone who looks young, and a quiet note for someone who looks to be in their twenties.
+
+The last rule cannot simply be loosened. On 700 FairFace test pictures of people aged 10 to 19, accepting
+an under-20 chance of 0.10 as "adult" would pass 14% of them; the rule above passes 5% (docs/FACES.md).
 
 The limits were set on four broadcast programmes, judged by eye (docs/FACES.md): an earlier rule that
 used only the under-20 chance called a teenage boy (0.16) and a group of schoolboys (0.16) adults.
@@ -43,6 +47,8 @@ MIN_FACES_FOR_ADULT = 3
 ADULT_MAX_UNDER_20 = 0.16
 ADULT_MIN_OVER_30 = 0.50
 YOUNG_MIN_UNDER_20 = 0.50
+# Among those to check, how prominent the request is. Below this they look like someone in their twenties.
+LOOKS_YOUNG_MIN_UNDER_20 = 0.10
 FACE_MARGIN = 0.25  # context kept around the detector's box, as FairFace's own crops have
 
 

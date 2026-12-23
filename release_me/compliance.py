@@ -10,6 +10,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from .age import LOOKS_YOUNG_MIN_UNDER_20
 from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .models import (
     AgeBand,
@@ -234,11 +235,17 @@ def is_brief_background(person: PersonCandidate, th: Thresholds) -> bool:
 
 
 def age_check_flag(person: PersonCandidate, release: ReleaseRecord | None) -> RuleFlag | None:
-    """HSE-04: one request to confirm age, unless the release already states an adult one."""
+    """HSE-04: one request to confirm age, unless the release already states an adult one.
+
+    A warning, or only a note for someone who looks to be in their twenties. Either way the face stays covered
+    in everything that leaves our servers until a person has confirmed the age."""
     if person.age_band is not AgeBand.AGE_CHECK or _release_states_adult(release):
         return None
     if person.clear_sightings < MIN_CLEAR_SIGHTINGS:
         why = "Seen too briefly to judge age"
+    elif person.under_20_chance is not None and person.under_20_chance < LOOKS_YOUNG_MIN_UNDER_20:
+        return flag("HSE-04", Severity.INFO, "Looks to be in their twenties. The software cannot rule out a late "
+                    "teenager, so check that the release gives an adult age.")
     else:
         why = f"Could be anywhere from a teenager to {person.estimated_age_high}"
     return flag("HSE-04", Severity.WARN, f"{why}. Confirm they are 18 or over; if not, treat as a child.")

@@ -89,9 +89,12 @@ def key_points(report: Report) -> list[KeyPoint]:
         f"{'has' if len(unreleased) == 1 else 'have'} no signed release on file.")
     partial = [f for f in adults if f.clearance is ClearanceStatus.NEEDS_REVIEW]
     add(Severity.WARN, partial, f"{_plural(len(partial), 'person', 'people')} may match a release: confirm.")
-    check = [f for f in adults if _has(f, "HSE-04")]
+    check = [f for f in adults if any(x.rule_id == "HSE-04" and x.severity is not Severity.INFO for x in f.flags)]
     add(Severity.WARN, check, f"{_plural(len(check), 'person looks', 'people look')} young enough to need "
         "an age check.")
+    twenties = [f for f in adults if _has(f, "HSE-04") and f not in check]
+    add(Severity.INFO, twenties, f"{_plural(len(twenties), 'person looks', 'people look')} to be in their twenties: "
+        "check that the release gives an adult age.")
 
     logos = [f for f in report.findings if f.finding_type is FindingType.LOGO and f.clearance not in _SETTLED]
     unclear = [f for f in logos if category_of(f) is Category.UNIDENTIFIED]

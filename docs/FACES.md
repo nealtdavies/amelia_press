@@ -65,12 +65,28 @@ each person are averaged, and the result is one of three:
 |---|---|---|
 | Clearly young | Under-20 probability 0.50 or more | Treated as a child (HSE-01), listed under Children |
 | Adult | Under-20 at most 0.16, **and** 30-or-over at least 0.50, **and** 3 or more clear faces | No age flag |
-| Age check | Everything else | One flag (HSE-04): confirm they are 18 or over |
+| Age check, looks young | Everything else, under-20 at least 0.10 or fewer than 3 clear faces | One warning (HSE-04): confirm they are 18 or over |
+| Age check, looks twenty-something | Everything else, under-20 below 0.10 | One note (HSE-04): check that the release gives an adult age |
 
 This is the "Challenge 25" idea: the scan never calls someone in their late teens or twenties an adult. The
 model's published accuracy is 0.589 across its age ranges, with 0.42 recall for ages 10 to 19, so it cannot
 settle anyone's age; it only decides who a person must check. An age-check face is blacked out before frames go to
-Google and in the PDF, like a child's.
+Google and in the PDF, like a child's, whether it is a warning or a note.
+
+**Why the adult rule is not simply loosened.** Two programmes not used for tuning, The Apprentice and Hotel Chocolat,
+had 11 of 26 and 13 of 35 people down for an age check, nearly all plainly adults. Accepting an under-20 chance of 0.10 as adult
+would have cleared most of them and none of the teenagers we have. We tested that on the
+[FairFace](https://huggingface.co/datasets/HuggingFaceM4/FairFace) test pictures (CC-BY-4.0), one picture per person:
+
+| True age | Pictures | Called adult now | Called adult at 0.10 |
+|---|---|---|---|
+| 10 to 19 | 700 | 5% | 14% |
+| 20 to 29 | 350 | 21% | 68% |
+| 30 to 39 | 250 | 63% | 91% |
+
+Calling a teenager an adult is the mistake that matters, so the rule stays and only the prominence of the flag changed.
+A second model (`dima806/facial_age_image_detection`) was tried as another opinion and separated the people in the
+four original programmes less well, so it is not used.
 
 ## Faces seen for a moment, or never clearly
 
