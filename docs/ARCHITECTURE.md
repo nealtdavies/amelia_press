@@ -71,6 +71,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/camera_shots.py` | Which camera shot something is in, from the sampled frames |
 | `release_me/signs.py` | Business names read in two or more camera shots (HSE-05) |
 | `release_me/badges.py` | Badges on clothing that nothing else could name, found on our own server (HSE-08) |
+| `release_me/animals.py` | Keeps pets off the list of people, on our own server |
 | `release_me/trademarks.py` | Characters and brand images named in web answers (HSE-07) |
 | `release_me/redaction.py` | Blur list: what to obscure, SMPTE timecode, on-screen position, injection-safe CSV |
 | `release_me/factcheck.py` | Approved-source registry, organisation-level independence, HSE-03 verification status |

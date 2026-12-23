@@ -42,6 +42,12 @@ Google gives a name and a score, and either can be wrong, so the lettering on ea
 Looking the close-up up online was tried on 53 close-ups from six programmes and is not used: it named the brand on two,
 both already known, and otherwise answered "darkness", "Text messaging" or "French fries".
 
+A US national laboratory [tested the same Google service][sandia] on 283 labelled pictures. It found 54% of logos in busy
+scenes and 77% of logos on their own, and named 48.5% of general logos correctly. It noticed 95% of the lettering in logos
+and read 75% of it. So the lettering is the better witness, a name is never proof, and **some logos will be missed**.
+
+[sandia]: https://www.osti.gov/servlets/purl/2003464
+
 ## Unidentified badges and logos
 
 The logo service reports only brands it knows. In The Rap Game UK an ape's-head badge is on screen throughout, and
@@ -121,9 +127,14 @@ Settings were frozen, three new programmes were scanned, and every brand row was
 | The Apprentice | Volkswagen, JP Exotics (a trader's van and stall) | Fish labels listed as a sign; Citi listed as unclear | Lettering size; start of a word counts |
 | Hotel Chocolat | Hotel Chocolat and eight others | LOS40 (Ballantine's), Boss Audio (Hugo Boss), 33 unrelated readings in one row | Initials rule; partial names; each reading must match a group's first sign |
 
-The last fault is known as chaining. Work on grouping people in television programmes stops it with a strict limit on
+A fourth, I Escaped To The Country in Cornwall, was read with those changes already made: ADT (an alarm box) and Yamaha
+(a box on a shelf) are right, and none is wrong. Its two repeated names are false: village names on a map graphic and the
+"wishlist" caption cards. Telling those from a business needs the language step below. Counties, big cities and
+countries are now left out by name.
+
+The Hotel Chocolat fault is known as chaining. Work on grouping people in television programmes stops it with a strict limit on
 every merge ([Brown et al. 2021, section 3.1](https://arxiv.org/abs/2105.09939)); the same principle is used here.
-Because these three programmes prompted changes, they no longer count as unseen.
+Programmes that prompted a change no longer count as unseen.
 
 ## Limits
 

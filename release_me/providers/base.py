@@ -26,6 +26,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from ..animals import AnimalCheck
 from ..badges import ClothingBadges
 from ..models import (
     Claim,
@@ -118,6 +119,7 @@ class ProviderSet:
         speech: SpeechProvider,
         facts: FactCheckProvider | None = None,
         badges: ClothingBadges | None = None,
+        animals: AnimalCheck | None = None,
     ) -> None:
         self.name = name
         self.faces = faces
@@ -126,3 +128,4 @@ class ProviderSet:
         self.speech = speech
         self.facts = facts
         self.badges = badges  # unnamed badges on clothing (HSE-08), found on our own server
+        self.animals = animals  # keeps pets off the list of people, also on our own server

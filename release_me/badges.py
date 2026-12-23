@@ -129,8 +129,22 @@ class OwlBadgeBackend:
 
     def confirm(self, pictures: list[np.ndarray], places: list[tuple[float, float, float, float]]) -> list[bool]:
         answers = []
+        for scores in self.scores_at(pictures, places, QUERIES + NOT_LOGOS):
+            if scores is None:
+                answers.append(False)
+                continue
+            logo, other = scores[:len(QUERIES)].max(), scores[len(QUERIES):].max()
+            answers.append(bool(logo >= MIN_SECOND_SCORE and logo >= other))
+        return answers
+
+    def scores_at(self, pictures: list[np.ndarray], places: list[tuple[float, float, float, float]],
+                  queries: tuple[tuple[int, ...], ...], overlap: float = SAME_PLACE_IOU) -> list[np.ndarray | None]:
+        """For each picture, the best score of each description at its (x, y, w, h), or None if nothing is there.
+
+        ``overlap`` is how much of the two boxes together they must share to be the same thing."""
+        answers: list[np.ndarray | None] = []
         for start in range(0, len(pictures), 4):
-            scales, scores, boxes = self._look(pictures[start:start + 4], QUERIES + NOT_LOGOS)
+            scales, scores, boxes = self._look(pictures[start:start + 4], queries)
             x0, y0 = boxes[:, 0] - boxes[:, 2] / 2, boxes[:, 1] - boxes[:, 3] / 2
             for cell, (scale, place) in enumerate(zip(scales, places[start:start + 4], strict=True)):
                 top, left = divmod(cell, 2)
@@ -138,12 +152,8 @@ class OwlBadgeBackend:
                 x, y = x + left * CELL_PX, y + top * CELL_PX
                 shared = (np.clip(np.minimum(x0 + boxes[:, 2], x + w) - np.maximum(x0, x), 0, None)
                           * np.clip(np.minimum(y0 + boxes[:, 3], y + h) - np.maximum(y0, y), 0, None))
-                here = scores[shared > SAME_PLACE_IOU * (w * h + boxes[:, 2] * boxes[:, 3] - shared)]
-                if not len(here):
-                    answers.append(False)
-                    continue
-                logo, other = here[:, :len(QUERIES)].max(), here[:, len(QUERIES):].max()
-                answers.append(bool(logo >= MIN_SECOND_SCORE and logo >= other))
+                here = scores[shared > overlap * (w * h + boxes[:, 2] * boxes[:, 3] - shared)]
+                answers.append(here.max(axis=0) if len(here) else None)
         return answers
 
     def _look(self, pictures: list[np.ndarray],

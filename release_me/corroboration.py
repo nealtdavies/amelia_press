@@ -11,6 +11,7 @@ on screen. So each landmark is checked against the transcript and the on-screen 
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 
@@ -32,14 +33,25 @@ GENERIC_PLACE_WORDS = frozenset({
     "restaurant", "hotel", "cafe", "store", "shop", "road", "lane", "court", "green", "field",
 })
 
-# Places so big that naming one says nothing about which landmark is in the picture. "Minchinhampton" supports
-# Minchinhampton Market House; "London" once supported both London Bridge and the Tower of London for one shot.
+# Cities, counties and countries: places so big that naming one says nothing about which landmark is in the
+# picture. "Minchinhampton" supports Minchinhampton Market House; "London" once supported both London Bridge and
+# the Tower of London for one shot.
 BROAD_PLACES = frozenset({
     "london", "birmingham", "manchester", "liverpool", "leeds", "sheffield", "bristol", "newcastle", "nottingham",
     "leicester", "edinburgh", "glasgow", "cardiff", "belfast", "dublin", "england", "scotland", "wales", "ireland",
     "britain", "british", "united", "kingdom", "europe", "paris", "berlin", "madrid", "rome", "amsterdam", "york",
     "angeles", "sydney", "melbourne", "australia", "america", "states", "france", "germany", "spain", "italy",
+    "bedfordshire", "berkshire", "buckinghamshire", "cambridgeshire", "cheshire", "cornwall", "cumbria", "derbyshire",
+    "devon", "dorset", "durham", "essex", "gloucestershire", "hampshire", "herefordshire", "hertfordshire", "kent",
+    "lancashire", "leicestershire", "lincolnshire", "norfolk", "northamptonshire", "northumberland",
+    "nottinghamshire", "oxfordshire", "rutland", "shropshire", "somerset", "staffordshire", "suffolk", "surrey",
+    "sussex", "warwickshire", "wiltshire", "worcestershire", "yorkshire",
 })
+EARTH_RADIUS_KM = 6371.0
+SAME_PLACE_KM = 2.0  # one view often matches a beach, the village behind it and the island in front of it
+# A match nothing supports, this far from every place the programme does name, is taken to be a lookalike.
+FAR_AWAY_KM = 100.0
+MAX_NAMES_IN_LABEL = 2
 
 
 @dataclass(frozen=True)
@@ -85,6 +97,56 @@ def find_mention(name: str, transcript: list[TranscriptSegment], ocr_items: list
     return _all_within(tokens, speech, "speech") or _all_within(tokens, on_screen, "on-screen text")
 
 
+def distance_km(a: DetectedItem, b: DetectedItem) -> float | None:
+    """Great-circle distance (haversine formula) between two places, if both have coordinates."""
+    try:
+        lat1, lng1, lat2, lng2 = (math.radians(float(i.attributes[k])) for i in (a, b) for k in ("lat", "lng"))
+    except (KeyError, ValueError):
+        return None
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
+    return 2 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _supported(item: DetectedItem) -> bool:
+    return not item.attributes.get("corroboration", "").startswith("none")
+
+
+def _same_view(a: DetectedItem, b: DetectedItem) -> bool:
+    apart = distance_km(a, b)
+    return (apart is not None and apart <= SAME_PLACE_KM
+            and not {x.t_s for x in a.boxes}.isdisjoint(x.t_s for x in b.boxes))
+
+
+def join_same_view(places: list[DetectedItem]) -> list[DetectedItem]:
+    """One finding for each view, however many neighbouring places it was matched to. A name the programme
+    itself uses leads."""
+    kept: list[DetectedItem] = []
+    names: dict[int, list[DetectedItem]] = {}
+    for item in sorted(places, key=lambda i: (not _supported(i), -i.confidence)):
+        home = next((k for k in kept if _same_view(k, item)), None)
+        if home is None:
+            kept.append(item)
+            names[id(item)] = [item]
+            continue
+        names[id(home)].append(item)
+        times = {b.t_s for b in home.boxes}
+        home.boxes = sorted([*home.boxes, *(b for b in item.boxes if b.t_s not in times)], key=lambda b: b.t_s)
+        ranges = {(a.start_s, a.end_s): a for a in (*home.appearances, *item.appearances)}
+        home.appearances = [ranges[k] for k in sorted(ranges)]
+    for home in kept:
+        matched = names[id(home)]
+        if len(matched) == 1:
+            continue
+        others = "; ".join(f"{i.label} ({i.confidence:.2f})" for i in matched[1:])
+        home.evidence.append(Evidence(kind="landmark_model", detail=f"The same view was also matched to: {others}"))
+        lead: list[str] = []
+        for item in matched:
+            if (_supported(item) or item is home) and not any(item.label.casefold() in n.casefold() for n in lead):
+                lead.append(item.label)
+        home.label = " / ".join(lead[:MAX_NAMES_IN_LABEL])
+    return kept
+
+
 def corroborate_locations(
     items: list[DetectedItem],
     transcript: list[TranscriptSegment],
@@ -112,7 +174,21 @@ def corroborate_locations(
             kept.append(item)
         else:
             dropped.append(item)
+    places = [i for i in kept if i.attributes.get("detector") == "landmark"]
+    named = [i for i in places if _supported(i)]
+    far = []
+    for item in places:
+        distances = [d for n in named if (d := distance_km(item, n)) is not None]
+        if not _supported(item) and distances and min(distances) > FAR_AWAY_KM:
+            far.append(item)
+    joined = join_same_view([i for i in places if i not in far])
+    kept = [i for i in kept if i not in places or i in joined]
     notices = []
+    if far:
+        names = "; ".join(f"{f.label} ({f.confidence:.2f})" for f in far)
+        notices.append(
+            f"{len(far)} possible location(s) were not reported: nothing in the speech or on-screen text names them, "
+            f"and they are more than {FAR_AWAY_KM:.0f} km from every recognised place it does name: {names}.")
     if dropped:
         names = "; ".join(f"{d.label} ({d.confidence:.2f})" for d in sorted(dropped, key=lambda d: -d.confidence))
         notices.append(

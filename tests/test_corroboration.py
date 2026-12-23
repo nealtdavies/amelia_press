@@ -1,8 +1,8 @@
 """Landmark matches are checked against what the programme says and shows."""
 
-from release_me.corroboration import (LANDMARK_ALONE_MIN, corroborate_locations, distinctive_tokens,
-                                      find_mention)
-from release_me.models import DetectedItem, FindingType, TimeRange, TranscriptSegment
+from release_me.corroboration import (LANDMARK_ALONE_MIN, corroborate_locations, distance_km,
+                                      distinctive_tokens, find_mention)
+from release_me.models import Box, DetectedItem, FindingType, TimeRange, TranscriptSegment
 
 
 def _landmark(label: str, confidence: float, t: float = 100.0) -> DetectedItem:
@@ -88,3 +88,41 @@ def test_items_that_are_not_landmark_matches_are_left_alone() -> None:
                          appearances=[TimeRange(start_s=1, end_s=2)], attributes={"detector": "landmark"})
     kept, notices = corroborate_locations([other, music], [], [])
     assert kept == [other, music] and notices == []
+
+
+def _seen_at(label: str, confidence: float, lat: float, lng: float, *times: float) -> DetectedItem:
+    item = _landmark(label, confidence)
+    item.attributes |= {"lat": str(lat), "lng": str(lng)}
+    item.boxes = [Box(t_s=t, x=0, y=0, w=1, h=1) for t in times]
+    item.appearances = [TimeRange(start_s=t, end_s=t + 2) for t in times]
+    return item
+
+
+def test_one_view_matched_to_neighbouring_places_is_one_finding() -> None:
+    # Scores, coordinates and times from a programme filmed at St Michael's Mount.
+    items = [_seen_at("Marazion Beach", 0.55, 50.12335, -5.47554, 154, 1191),
+             _seen_at("St Michael's Mount", 0.53, 50.11651, -5.47808, 154, 1071),
+             _seen_at("Marazion", 0.48, 50.12358, -5.47304, 154),
+             _seen_at("Countryside Mobility", 0.47, 50.11840, -5.47711, 1071),
+             _seen_at("James Fort", 0.51, 51.69861, -8.51208, 1025)]
+    speech = _speech((1037.0, "here in Marazion"), (1058.0, "out to St Michael's Mount"))
+    [place], notices = corroborate_locations(items, speech, [])
+    assert place.label == "Marazion Beach / St Michael's Mount"
+    assert [b.t_s for b in place.boxes] == [154, 1071, 1191] == [a.start_s for a in place.appearances]
+    assert "Countryside Mobility (0.47)" in place.evidence[-1].detail
+    assert len(notices) == 1 and "more than 100 km" in notices[0] and "James Fort (0.51)" in notices[0]
+
+
+def test_two_places_in_different_shots_stay_apart_and_an_unsupported_one_nearby_is_kept() -> None:
+    items = [_seen_at("Marazion", 0.55, 50.12335, -5.47554, 154),
+             _seen_at("Harbour View", 0.6, 50.11804, -5.47575, 900)]
+    kept, notices = corroborate_locations(items, _speech((1.0, "in Marazion")), [])
+    assert [k.label for k in kept] == ["Marazion", "Harbour View"] and notices == []
+
+
+def test_with_no_place_named_in_the_programme_nothing_is_too_far_away() -> None:
+    items = [_seen_at("Sydney Opera House", 0.9, -33.85678, 151.21530, 5),
+             _seen_at("Big Ben", 0.9, 51.50073, -0.12463, 50)]
+    kept, notices = corroborate_locations(items, [], [])
+    assert len(kept) == 2 and notices == []
+    assert 16_900 < distance_km(*kept) < 17_100

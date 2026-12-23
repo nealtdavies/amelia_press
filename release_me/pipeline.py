@@ -529,6 +529,9 @@ def run_pipeline(
             f"Faces of people not confirmed as adult, and anything that might be a face, were blacked out in "
             f"{len(masked_frames)} frame(s) before they were sent to a third party (CHD-08). A face our detector "
             "gave no sign of would not have been covered.")
+    if providers.animals is not None:  # after every stage that covers faces: an animal's stays covered
+        people, animal_notices = providers.animals.split(frames, people)
+        provider_notices.extend(animal_notices)
     findings = build_findings(people, items, releases, frames, transcript, thresholds, own_brands)
     if providers.facts is not None and hasattr(providers.facts, "title"):
         providers.facts.title = title  # context for resolving "here" and "the show"

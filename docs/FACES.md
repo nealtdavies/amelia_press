@@ -74,8 +74,8 @@ settle anyone's age; it only decides who a person must check. An age-check face 
 Google and in the PDF, like a child's, whether it is a warning or a note.
 
 **Why the adult rule is not simply loosened.** Two programmes not used for tuning, The Apprentice and Hotel Chocolat,
-had 11 of 26 and 13 of 35 people down for an age check, nearly all plainly adults. Accepting an under-20 chance of 0.10 as adult
-would have cleared most of them and none of the teenagers we have. We tested that on the
+had 11 of 26 and 13 of 35 people down for an age check, nearly all plainly adults. Accepting an
+under-20 chance of 0.10 as adult would have cleared most of them and none of the teenagers we have. We tested that on the
 [FairFace](https://huggingface.co/datasets/HuggingFaceM4/FairFace) test pictures (CC-BY-4.0), one picture per person:
 
 | True age | Pictures | Called adult now | Called adult at 0.10 |
@@ -102,6 +102,37 @@ face was up to 0.5 like people it was known not to be.
 | The Rap Game UK | 9 | 93% | 151, and 3 of young-looking faces |
 | Wife Swap Australia | 11 (3 possible children) | 77% | 312, and 69 of young-looking faces |
 | Supernanny | 10 (4 possible children) | 69% | 443, and 170 of young-looking faces |
+
+## Programmes not used for tuning
+
+The grouping settings were frozen and five new programmes scanned. Each row was judged by eye from up to 12 of its
+faces. There were no release headshots, so this is a check by looking, not a measured error rate.
+
+| | Listed | Share of faces | What was wrong |
+|---|---|---|---|
+| Grand Designs | 22 | 79% | Presenter has two extra short rows (side on, and blurred), a contributor probably one; two stray faces in a teenager's row |
+| The Apprentice | 26 | 76% | Nothing seen: all 21 regulars have one row each |
+| Hotel Chocolat | 35 | 60% | A few stray faces |
+| I Escaped To The Country | 15 | 85% | A dog was listed as a person (fixed below); one stray face |
+| The Apprentice, another series | 40 | 86% | A lucky-cat ornament listed as a person (fixed below), a man in a hard hat probably listed twice, and four faces from the channel's trail after the credits. The 19 regulars have one row each |
+
+## Animals (`release_me/animals.py`)
+
+The face detector can accept a dog. For anyone unnamed whose age could not be placed, the picture model used for badges
+is asked what is at the place of the face. The person is left out only if every one of up to four pictures is at least
+twice as much like an animal as a person and one scores 0.30 or more, and the report then gives the time. Anyone
+listed as a child is never asked about, and the face stays blacked out in everything sent to Google.
+
+It was tried on 50 people in seven programmes, three of them with children. It removed the dog (person 0.03 to 0.09,
+animal 0.65 to 0.69) and nobody else; an animal was not the best match in any picture of the other 49. "A mask" was, for
+three real people, so masks, statues and dolls are not among the questions. Asking about the whole close-up instead of
+the exact place called a woman holding a cat "a cat", so that is not done.
+
+An eighth programme, another series of The Apprentice, listed a gold lucky-cat ornament as a person (animal 0.18, 0.28
+and 0.54; 2.8 to 9.8 times as much like an animal). The rule had asked for 0.30 and three times in every picture. It now
+asks for 0.30 in one and twice in all. Among the 50 people, the nearest real person was 0.63 times in their least
+animal-like picture, so the margin is wide. The nine other people asked about in that programme stay too.
+
 ## Known limits
 
 * **Young brothers and sisters.** Two sisters in Supernanny are 0.77 alike, more than many pairs of pictures of one
@@ -109,8 +140,8 @@ face was up to 0.5 like people it was known not to be.
   so and asks for each child listed to be checked.
 * A face the detector gives no sign of (turned right away, very small) is not reported and not blacked out. The
   report says so.
-* The numbers come from four programmes and need checking on others, ideally with release headshots. Without
-  headshots nobody is *identified*; people are only grouped.
+* The measured numbers come from four programmes. Five more were checked by eye only; release headshots would allow
+  a proper measurement. Without headshots nobody is *identified*; people are only grouped.
 * Following a face works only while it stays put: frames are about 2 seconds apart, so a face that crosses the
   picture starts a new run.
 * Speed: about 2.5 minutes of one CPU core to find and fingerprint the faces in 1,100 to 1,640 frames, plus the age

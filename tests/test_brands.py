@@ -96,7 +96,8 @@ def test_the_channels_own_logo_never_absorbs_a_shop() -> None:
 
 @pytest.mark.parametrize("item", [
     _item("Sally Douglas", 0, 3, text_kind="caption"), _item("COUNTRY", 0, 3), _item("BBC Radio", 0, 3),
-    _item("Samsung", 0, 3), _item("hick", 0, 3), _item("a long line of wording that is not a name", 0, 3)])
+    _item("Samsung", 0, 3), _item("hick", 0, 3), _item("CORNWALL", 0, 3),
+    _item("a long line of wording that is not a name", 0, 3)])
 def test_captions_titles_own_brands_and_scraps_are_not_business_names(item: DetectedItem) -> None:
     assert repeated_names([item], STARTS, 2, title="Escape to the Country", own_brands=["BBC"], known=["Samsung"]) == []
 

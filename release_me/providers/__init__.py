@@ -55,6 +55,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     from .google_speech import DEFAULT_LANGUAGE, LANGUAGE_ENV, GoogleSpeechProvider
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
                                 GoogleWebProvider, lettering_reader)
+    from ..animals import AnimalCheck
     from ..badges import ClothingBadges, OwlBadgeBackend
     from ..age import OnnxAgeBackend
     from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
@@ -63,6 +64,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         raise ValueError("Provider set 'google' requires RELEASE_ME_FACE_MODEL_DIR "
                          "(faces are matched on our own servers, never sent to Google)")
     client = GoogleApiClient.from_env()
+    picture_model = OwlBadgeBackend(face_model_dir)
     return ProviderSet(
         name="google",
         faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir), age=OnnxAgeBackend(face_model_dir)),
@@ -72,7 +74,8 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         audio=[] if music_vendor == "mock" else [build_music_provider(music_vendor)],
         speech=GoogleSpeechProvider(client, language=os.environ.get(LANGUAGE_ENV, DEFAULT_LANGUAGE)),
         facts=GoogleFactCheckProvider.from_env(),  # None until a Vertex AI key is configured
-        badges=ClothingBadges(OwlBadgeBackend(face_model_dir), lettering_reader(client)),
+        badges=ClothingBadges(picture_model, lettering_reader(client)),
+        animals=AnimalCheck(picture_model),
     )
 
 

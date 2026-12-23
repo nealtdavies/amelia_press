@@ -17,6 +17,7 @@ from difflib import SequenceMatcher
 
 from .camera_shots import shots_at
 from .compliance import is_own_brand
+from .corroboration import BROAD_PLACES
 from .models import DetectedItem, Evidence, FindingType, TimeRange
 from .own_graphics import title_tokens
 
@@ -133,6 +134,7 @@ def _is_candidate(item: DetectedItem, title_words: set[str], own_brands: Sequenc
             and "identifying" not in item.attributes  # school, street or number plate: handled elsewhere
             and float(item.attributes.get("text_height", 1)) >= MIN_LETTER_HEIGHT
             and letters >= MIN_LETTERS and len(words) <= MAX_WORDS
+            and not BROAD_PLACES.issuperset(words)  # "CORNWALL" on a map
             and not title_words.intersection(words) and not is_own_brand(item.label, own_brands))
 
 
