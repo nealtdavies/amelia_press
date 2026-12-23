@@ -7,6 +7,8 @@ on screen. So each landmark is checked against the transcript and the on-screen 
 * named in the speech or on screen: kept, with the quote and time as evidence;
 * not named, but Google is fairly sure (``LANDMARK_ALONE_MIN``): kept, labelled as Google's match alone;
 * not named and below that: not reported, and named in a notice so nothing disappears silently.
+
+A place is only ever a suggestion. Each one is worded that way and carries its own score (``suggestion``).
 """
 
 from __future__ import annotations
@@ -52,6 +54,8 @@ SAME_PLACE_KM = 2.0  # one view often matches a beach, the village behind it and
 # A match nothing supports, this far from every place the programme does name, is taken to be a lookalike.
 FAR_AWAY_KM = 100.0
 MAX_NAMES_IN_LABEL = 2
+NAME_JOIN = " / "  # between the names of neighbouring places matched to one view
+SUGGESTED = "Possibly "
 
 
 @dataclass(frozen=True)
@@ -107,6 +111,20 @@ def distance_km(a: DetectedItem, b: DetectedItem) -> float | None:
     return 2 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(h)))
 
 
+def scored(label: str, confidence: float) -> str:
+    return f"{label} ({round(confidence * 100)}%)"
+
+
+def scored_names(item: DetectedItem) -> str:
+    """The name or names of a place, each with its own score."""
+    return item.attributes.get("suggested", scored(item.label, item.confidence))
+
+
+def suggestion(item: DetectedItem) -> str:
+    """How a place is worded in the report: "Possibly Marazion Beach (55%) or St Michael's Mount (53%)"."""
+    return SUGGESTED + scored_names(item)
+
+
 def _supported(item: DetectedItem) -> bool:
     return not item.attributes.get("corroboration", "").startswith("none")
 
@@ -137,13 +155,16 @@ def join_same_view(places: list[DetectedItem]) -> list[DetectedItem]:
         matched = names[id(home)]
         if len(matched) == 1:
             continue
-        others = "; ".join(f"{i.label} ({i.confidence:.2f})" for i in matched[1:])
+        others = "; ".join(scored(i.label, i.confidence) for i in matched[1:])
         home.evidence.append(Evidence(kind="landmark_model", detail=f"The same view was also matched to: {others}"))
-        lead: list[str] = []
+        lead: list[DetectedItem] = []
         for item in matched:
-            if (_supported(item) or item is home) and not any(item.label.casefold() in n.casefold() for n in lead):
-                lead.append(item.label)
-        home.label = " / ".join(lead[:MAX_NAMES_IN_LABEL])
+            if (_supported(item) or item is home) and not any(
+                    item.label.casefold() in shown.label.casefold() for shown in lead):
+                lead.append(item)
+        lead = lead[:MAX_NAMES_IN_LABEL]
+        home.attributes["suggested"] = " or ".join(scored(i.label, i.confidence) for i in lead)
+        home.label = NAME_JOIN.join(i.label for i in lead)
     return kept
 
 
@@ -185,13 +206,13 @@ def corroborate_locations(
     kept = [i for i in kept if i not in places or i in joined]
     notices = []
     if far:
-        names = "; ".join(f"{f.label} ({f.confidence:.2f})" for f in far)
+        names = "; ".join(scored(f.label, f.confidence) for f in far)
         notices.append(
-            f"{len(far)} possible location(s) were not reported: nothing in the speech or on-screen text names them, "
-            f"and they are more than {FAR_AWAY_KM:.0f} km from every recognised place it does name: {names}.")
+            f"{len(far)} possible location(s) were not suggested: nothing in the speech or on-screen text names them, "
+            f"and they are more than {FAR_AWAY_KM:.0f} km from every matched place it does name: {names}.")
     if dropped:
-        names = "; ".join(f"{d.label} ({d.confidence:.2f})" for d in sorted(dropped, key=lambda d: -d.confidence))
+        names = "; ".join(scored(d.label, d.confidence) for d in sorted(dropped, key=lambda d: -d.confidence))
         notices.append(
-            f"{len(dropped)} possible location(s) were not reported: Google matched them below {alone_min:.2f} "
+            f"{len(dropped)} possible location(s) were not suggested: Google matched them below {alone_min:.0%} "
             f"confidence and nothing in the speech or on-screen text names them: {names}.")
     return kept, notices

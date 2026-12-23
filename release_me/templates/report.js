@@ -395,6 +395,11 @@
         : ["Cover it or clear it",
           "Blur or cover this brand before delivery, or clear it with a note saying why it is justified."];
     }
+    if (f.finding_type === "location" && f.clearance === "needs_review") {
+      return ["Confirm where this was filmed",
+        "This is a suggestion from the picture, not a fact. The percentage is Google's own score for the match. "
+        + "Check it against the production's records, then clear it or mark it for action."];
+    }
     if (catOf(f) === "unidentified" && f.clearance === "needs_review") {
       return ["Work out whose badge this is",
         "Nothing in the scan could name it. If it is a brand, cover it or clear it with a note. If it is not a badge "

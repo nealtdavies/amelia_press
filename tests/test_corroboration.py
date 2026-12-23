@@ -1,8 +1,11 @@
 """Landmark matches are checked against what the programme says and shows."""
 
+from release_me.compliance import ProgrammeContext, sensitive_place_flag
 from release_me.corroboration import (LANDMARK_ALONE_MIN, corroborate_locations, distance_km,
-                                      distinctive_tokens, find_mention)
-from release_me.models import Box, DetectedItem, FindingType, TimeRange, TranscriptSegment
+                                      distinctive_tokens, find_mention, suggestion)
+from release_me.models import (Box, ClearanceStatus, DetectedItem, FindingType, ReleaseRecord, TimeRange,
+                               TranscriptSegment)
+from release_me.pipeline import build_findings
 
 
 def _landmark(label: str, confidence: float, t: float = 100.0) -> DetectedItem:
@@ -76,9 +79,9 @@ def test_a_weak_match_nothing_supports_is_dropped_and_named() -> None:
              _landmark("Minchinhampton Market House", 0.46)]
     kept, notices = corroborate_locations(items, _speech((5.0, "we are in the Cotswolds")), [])
     assert [i.label for i in kept] == ["Minchinhampton Market House"]  # 0.46 alone is above the floor
-    assert notices == ["2 possible location(s) were not reported: Google matched them below 0.45 confidence and "
-                       "nothing in the speech or on-screen text names them: Ackley Covered Bridge (0.39); "
-                       "Plaza De Mayo (0.19)."]
+    assert notices == ["2 possible location(s) were not suggested: Google matched them below 45% confidence and "
+                       "nothing in the speech or on-screen text names them: Ackley Covered Bridge (39%); "
+                       "Plaza De Mayo (19%)."]
 
 
 def test_items_that_are_not_landmark_matches_are_left_alone() -> None:
@@ -108,9 +111,10 @@ def test_one_view_matched_to_neighbouring_places_is_one_finding() -> None:
     speech = _speech((1037.0, "here in Marazion"), (1058.0, "out to St Michael's Mount"))
     [place], notices = corroborate_locations(items, speech, [])
     assert place.label == "Marazion Beach / St Michael's Mount"
+    assert suggestion(place) == "Possibly Marazion Beach (55%) or St Michael's Mount (53%)"  # each with its own score
     assert [b.t_s for b in place.boxes] == [154, 1071, 1191] == [a.start_s for a in place.appearances]
-    assert "Countryside Mobility (0.47)" in place.evidence[-1].detail
-    assert len(notices) == 1 and "more than 100 km" in notices[0] and "James Fort (0.51)" in notices[0]
+    assert "Countryside Mobility (47%)" in place.evidence[-1].detail
+    assert len(notices) == 1 and "more than 100 km" in notices[0] and "James Fort (51%)" in notices[0]
 
 
 def test_two_places_in_different_shots_stay_apart_and_an_unsupported_one_nearby_is_kept() -> None:
@@ -126,3 +130,26 @@ def test_with_no_place_named_in_the_programme_nothing_is_too_far_away() -> None:
     kept, notices = corroborate_locations(items, [], [])
     assert len(kept) == 2 and notices == []
     assert 16_900 < distance_km(*kept) < 17_100
+
+
+def test_a_place_is_always_worded_as_a_suggestion_with_its_score() -> None:
+    [found] = build_findings([], [_landmark("Tower Bridge", 0.7)], [], [], [])
+    assert found.label == "Possibly Tower Bridge (70%)"
+
+
+def test_a_release_for_either_name_covers_a_view_matched_to_both() -> None:
+    items = [_seen_at("Marazion Beach", 0.55, 50.12335, -5.47554, 154),
+             _seen_at("St Michael's Mount", 0.53, 50.11651, -5.47808, 154)]
+    speech = _speech((1.0, "Marazion"), (9.0, "St Michael's Mount"))
+    kept, _ = corroborate_locations(items, speech, [])
+    release = ReleaseRecord(release_id="L1", full_name="St Michael's Mount", release_type="location", signed=True)
+    [found] = build_findings([], kept, [release], [], speech)
+    assert found.clearance is ClearanceStatus.LIKELY_CLEARED
+
+
+def test_warnings_that_mention_a_place_word_it_as_a_suggestion_too() -> None:
+    place = _landmark("Royal County Hospital", 0.52)
+    place.attributes["suggested"] = "Royal County Hospital (52%) or County Hall (48%)"
+    warning = sensitive_place_flag(ProgrammeContext(locations=[place]), has_consent=False)
+    assert warning is not None and warning.message.startswith(
+        "Possible sensitive place in programme: Royal County Hospital (52%) or County Hall (48%) at ")

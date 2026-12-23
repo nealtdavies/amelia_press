@@ -169,10 +169,10 @@ def test_title_graphics_flags_and_uncorroborated_places_are_set_aside_and_named(
                           budget_usd=6.0)
     labels = {f.label for f in report.findings}
     assert "sunflower" not in labels  # the title card's online match
-    assert "Plaza De Mayo" not in labels and "Union Jack" not in labels
-    assert "Brooklyn Bridge" in labels  # named in the speech ("how old is the Brooklyn Bridge")
+    assert not any("Plaza De Mayo" in label for label in labels) and "Union Jack" not in labels
+    assert "Possibly Brooklyn Bridge (20%)" in labels  # "how old is the Brooklyn Bridge" is spoken
     notices = " | ".join(report.notices)
     assert "inside the programme's own title graphics" in notices and "sunflower" in notices
-    assert "Plaza De Mayo (0.19)" in notices and "not treated as branding: Union Jack" in notices
-    bridge = next(f for f in report.findings if f.label == "Brooklyn Bridge")
+    assert "Plaza De Mayo (19%)" in notices and "not treated as branding: Union Jack" in notices
+    bridge = next(f for f in report.findings if "Brooklyn Bridge" in f.label)
     assert bridge.attributes["corroboration"].startswith("speech at 0:00")

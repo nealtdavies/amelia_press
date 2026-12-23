@@ -24,7 +24,7 @@ from .compliance import (
     is_possible_minor,
     sensitive_place_flag,
 )
-from .corroboration import corroborate_locations
+from .corroboration import NAME_JOIN, corroborate_locations, suggestion
 from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .keyframes import evenly_sample, unique_frames
 from .masking import mask_frames
@@ -223,8 +223,10 @@ def _glimpsed_finding(idx: int, people: list[PersonCandidate], members: list[Fin
 def _item_clearance(item: DetectedItem, releases: list[ReleaseRecord]) -> tuple[ClearanceStatus, list[Evidence]]:
     wanted = {FindingType.LOCATION: "location", FindingType.MUSIC: "music",
               FindingType.ARTWORK: "material", FindingType.LOGO: "material"}[item.finding_type]
+    names = item.label.split(NAME_JOIN) if item.finding_type is FindingType.LOCATION else [item.label]
     for r in releases:
-        if r.release_type == wanted and name_similarity(r.full_name, item.label) >= LABEL_MATCH_THRESHOLD:
+        if r.release_type == wanted and any(
+                name_similarity(r.full_name, name) >= LABEL_MATCH_THRESHOLD for name in names):
             status = ClearanceStatus.LIKELY_CLEARED if r.signed else ClearanceStatus.UNCLEARED
             return status, [Evidence(kind="release_document",
                                      detail=f"Matches {wanted} release {r.release_id} "
@@ -290,7 +292,7 @@ def build_findings(
         findings.append(Finding(
             finding_id=f"{prefix[item.finding_type]}{counters[item.finding_type]:03d}",
             finding_type=item.finding_type,
-            label=_worn_by(item, wearers),
+            label=suggestion(item) if item.finding_type is FindingType.LOCATION else _worn_by(item, wearers),
             confidence=item.confidence,
             clearance=clearance,
             appearances=item.appearances,

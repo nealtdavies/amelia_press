@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from .corroboration import SUGGESTED
 from .models import ClearanceStatus, Finding, FindingType, Report, Severity, TimeRange
 from .review import Category, category_of
 from .trademarks import TRADEMARK_LABEL
@@ -133,7 +134,8 @@ def key_points(report: Report) -> list[KeyPoint]:
     add(Severity.WARN, unproven, f"{_plural(len(unproven), 'fact')} of {len(facts)} could not be confirmed by three "
         "official sources.")
     places = [f for f in report.findings if f.finding_type is FindingType.LOCATION]
-    add(Severity.INFO, places, f"{_plural(len(places), 'location')} recognised: {_names(places)}.")
+    add(Severity.INFO, places, f"{_plural(len(places), 'place')} suggested, to be confirmed: "
+        f"{_names(places).replace(SUGGESTED, '')}.")
     order = {Severity.HIGH: 0, Severity.WARN: 1, Severity.INFO: 2}
     return sorted(points, key=lambda p: order[p.severity])
 

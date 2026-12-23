@@ -103,3 +103,9 @@ def test_the_page_and_the_pdf_lead_with_key_points_and_fold_method_notes_away() 
     assert pdf.index("Key points") < pdf.index("1 person on screen has no signed release") < pdf.index("Summary")
     assert pdf.index("Limits of this report") < pdf.index("Flags are not treated as branding.")
     assert "Uncleared, 0%" not in pdf  # a face has no confidence of its own
+
+
+def test_places_are_suggestions_in_the_key_points() -> None:
+    [point] = key_points(_report(_finding("G1", FindingType.LOCATION, "Possibly Marazion Beach (55%)"),
+                                 _finding("G2", FindingType.LOCATION, "Possibly Big Ben (91%)")))
+    assert point.text == "2 places suggested, to be confirmed: Marazion Beach (55%), Big Ben (91%)."

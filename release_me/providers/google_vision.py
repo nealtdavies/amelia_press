@@ -480,7 +480,7 @@ class GoogleLandmarkProvider(_VisionProvider):
                 label=e["label"], finding_type=FindingType.LOCATION, confidence=min(1.0, e["score"]),
                 appearances=appearance_ranges(e["positions"], frames), boxes=e["boxes"], attributes=attributes,
                 evidence=[Evidence(kind="landmark_model", detail=(
-                    f"Google Cloud Vision landmark detection: best score {e['score']:.2f} "
+                    f"Google Cloud Vision landmark detection: best match {e['score']:.0%} "
                     f"in {len(set(e['positions']))} analysed frame(s)"))]))
         return items
 

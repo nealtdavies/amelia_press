@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .age import LOOKS_YOUNG_MIN_UNDER_20
+from .corroboration import scored_names
 from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .models import (
     AgeBand,
@@ -177,10 +178,10 @@ def sensitive_place_flag(ctx: ProgrammeContext, has_consent: bool) -> RuleFlag |
     places = ctx.sensitive_places()
     if has_consent or not places:
         return None
-    where = "; ".join(f"'{p.label}' at {_tc(p.appearances[0].start_s) if p.appearances else '?'}"
+    where = "; ".join(f"{scored_names(p)} at {_tc(p.appearances[0].start_s) if p.appearances else '?'}"
                       for p in places)
     return flag("OFC-8.8", Severity.WARN,
-                f"Sensitive place in programme ({where}). Separate consent is normally needed "
+                f"Possible sensitive place in programme: {where}. Confirm it. Separate consent is normally needed "
                 "unless the person will not be identifiable.")
 
 
@@ -316,7 +317,7 @@ def assess_minor(
         when = _tc(item.appearances[0].start_s) if item.appearances else "?"
         features.setdefault(cat, []).append(f"'{item.label}' at {when}")
     for loc in ctx.locations:
-        features.setdefault("location", []).append(f"place '{loc.label}'")
+        features.setdefault("location", []).append(f"possible place {scored_names(loc)}")
     if features:
         detail = "; ".join(f"{k}: {', '.join(v)}" for k, v in sorted(features.items()))
         flags.append(flag("CHD-05", Severity.WARN, f"Identifying features in programme. {detail}"))
