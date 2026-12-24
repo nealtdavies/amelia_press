@@ -27,7 +27,8 @@ import numpy as np
 from ..models import TranscriptSegment
 from .google_api import GoogleApiClient, GoogleApiError
 
-SPEECH_URL = "https://speech.googleapis.com/v1/speech:recognize"
+# The EU address: Google keeps the audio within Europe (https://docs.cloud.google.com/speech-to-text/docs/v1/endpoints).
+SPEECH_URL = "https://eu-speech.googleapis.com/v1/speech:recognize"
 LANGUAGE_ENV = "RELEASE_ME_SPEECH_LANGUAGE"
 DEFAULT_LANGUAGE = "en-GB"  # UK productions; override per deployment
 MAX_CHUNK_S = 55.0  # under the one-minute synchronous limit

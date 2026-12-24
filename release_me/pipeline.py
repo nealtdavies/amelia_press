@@ -513,7 +513,7 @@ def run_pipeline(
     # Paid stages, each limited to the planner's allowance.
     providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
     items: list[DetectedItem] = []
-    provider_notices: list[str] = list(getattr(providers.faces, "notices", []))
+    provider_notices: list[str] = [*providers.notices, *getattr(providers.faces, "notices", [])]
     extra_units: dict[str, int] = {}
     mask_dir = work_dir / "masked"
     masked_frames: set[int] = set()

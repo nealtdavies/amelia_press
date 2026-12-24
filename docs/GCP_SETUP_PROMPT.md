@@ -109,6 +109,10 @@ least-privilege way for a server to call Vertex AI; if you know a reason to pref
 rather than switching. **Do not create or download a key file for it.** Our production server will use the
 service account attached to it.
 
+**Data location.** Customer material must stay in the EU wherever Google offers it (`docs/GOOGLE.md`, "Where
+material is processed"). Any key that only works on Google's global address is for testing without customer
+material.
+
 **7. Smoke test, cheaply.**
 **ASK ME to confirm** before this billable step. Using the API key (read it into a shell variable without
 echoing it), make one Vision `images:annotate` request with `LOGO_DETECTION` on a public sample image, and one

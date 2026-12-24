@@ -43,14 +43,18 @@ def build_local_set(face_model_dir: Path | None, music_vendor: str = "mock") -> 
     )
 
 
+OUTSIDE_EUROPE_NOTICE = ("Logos, places, published images and pictures are checked on Google's global service, which "
+                         "may process those frames outside Europe. Speech and text are processed in Europe.")
+
+
 def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") -> ProviderSet:
     """Real analysis: faces on our own servers; logos, locations, artwork matching, on-screen text
     and speech through Google Cloud. Nothing here is mocked: a stage with no service connected (music
     with vendor 'mock', fact checking) is absent, and the report says it was not checked."""
     import os
 
-    from .google_api import GoogleApiClient
-    from .google_facts import GoogleFactCheckProvider
+    from .google_api import PROJECT_ENV, GoogleApiClient, GoogleApiError
+    from .google_facts import TEST_KEY_NOTICE, GoogleFactCheckProvider
     from .google_pictures import GooglePictureProvider
     from .google_speech import DEFAULT_LANGUAGE, LANGUAGE_ENV, GoogleSpeechProvider
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
@@ -64,7 +68,11 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         raise ValueError("Provider set 'google' requires RELEASE_ME_FACE_MODEL_DIR "
                          "(faces are matched on our own servers, never sent to Google)")
     client = GoogleApiClient.from_env()
+    if not client.project:
+        raise GoogleApiError(f"{PROJECT_ENV} is not set: it is part of Google's European addresses (docs/GOOGLE.md)")
     picture_model = OwlBadgeBackend(face_model_dir)
+    facts = GoogleFactCheckProvider.from_env()  # None until fact checking is configured
+    test_key = [TEST_KEY_NOTICE] if facts is not None and not facts.in_europe else []
     return ProviderSet(
         name="google",
         faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir), age=OnnxAgeBackend(face_model_dir)),
@@ -73,7 +81,8 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
                 GoogleTextProvider(client)],
         audio=[] if music_vendor == "mock" else [build_music_provider(music_vendor)],
         speech=GoogleSpeechProvider(client, language=os.environ.get(LANGUAGE_ENV, DEFAULT_LANGUAGE)),
-        facts=GoogleFactCheckProvider.from_env(),  # None until a Vertex AI key is configured
+        facts=facts,
+        notices=[OUTSIDE_EUROPE_NOTICE, *test_key],
         badges=ClothingBadges(picture_model, lettering_reader(client)),
         animals=AnimalCheck(picture_model),
         read_page=page_reader(client),

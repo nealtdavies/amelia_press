@@ -47,7 +47,6 @@ from ..signs import COMMON_WORDS
 from ..trademarks import TRADEMARK_LABEL, trademark_in
 from .google_api import GoogleApiClient, GoogleApiError
 
-VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
 MAX_IMAGES_PER_REQUEST = 16
 # Google documents a 10 MB request limit; base64 adds a third, so stay well under it.
 MAX_REQUEST_IMAGE_BYTES = 7 * 1024 * 1024
@@ -68,7 +67,7 @@ class Hit:
 def page_reader(client: GoogleApiClient) -> Callable[[bytes], str]:
     """Reads one picture of a document, handwriting included (``DOCUMENT_TEXT_DETECTION``)."""
     def read(picture: bytes) -> str:
-        [answer] = client.post_json(VISION_URL, {"requests": [{
+        [answer] = client.post_json(client.vision_url("DOCUMENT_TEXT_DETECTION"), {"requests": [{
             "image": {"content": base64.b64encode(picture).decode("ascii")},
             "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
             "imageContext": {"languageHints": ["en"]}}]})["responses"]
@@ -83,7 +82,7 @@ def word_reader(client: GoogleApiClient) -> Callable[[bytes], tuple[list[Word], 
     def read(picture: bytes) -> tuple[list[Word], float]:
         with Image.open(io.BytesIO(picture)) as opened:
             width, height = opened.size
-        [answer] = client.post_json(VISION_URL, {"requests": [{
+        [answer] = client.post_json(client.vision_url("TEXT_DETECTION"), {"requests": [{
             "image": {"content": base64.b64encode(picture).decode("ascii")},
             "features": [{"type": "TEXT_DETECTION"}]}]})["responses"]
         if "error" in answer:
@@ -178,7 +177,7 @@ class _VisionProvider:
                 sent.append(batch)
                 yield self._payload([data for _, _, data, _ in batch])
 
-        for answer in self._client.post_many(VISION_URL, payloads()):
+        for answer in self._client.post_many(self._client.vision_url(self.feature), payloads()):
             batch = sent.popleft()
             replies = [] if isinstance(answer, GoogleApiError) else answer.get("responses", [])
             if len(replies) != len(batch):
@@ -208,7 +207,8 @@ class _VisionProvider:
                               "features": [{"type": feature or self.feature}]} for data in images]}
 
     def _call(self, images: list[bytes], feature: str | None = None) -> list[dict[str, Any]]:
-        return self._client.post_json(VISION_URL, self._payload(images, feature)).get("responses", [])
+        url = self._client.vision_url(feature or self.feature)
+        return self._client.post_json(url, self._payload(images, feature)).get("responses", [])
 
     def _retry_reencoded(self, frame: Frame) -> dict[str, Any] | None:
         try:

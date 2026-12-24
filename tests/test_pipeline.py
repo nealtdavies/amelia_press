@@ -203,7 +203,7 @@ def test_programme_without_facts_pays_for_extraction_only() -> None:
 def test_report_states_all_facts_checked(sample_video, sample_releases, tmp_path) -> None:
     report = _run(sample_video, sample_releases, tmp_path)
     assert any(n.startswith("All 3 fact(s) found were checked (HSE-03)") for n in report.notices)
-    assert report.cost.outside_budget_usd == pytest.approx(3 * 0.08325, abs=1e-4)
+    assert report.cost.outside_budget_usd == pytest.approx(3 * 0.087375, abs=1e-4)
 
 
 # ---- coverage notices and length scaling

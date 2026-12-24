@@ -1,7 +1,7 @@
 # Release Me — Cost Model
 
 **Target:** under **$6.00 USD** in third-party AI and cloud cost per 45-minute programme.
-**Result:** **$4.02** measured for a real 44-minute programme, without music (no vendor yet) and before fact checking; the worst case for 45 minutes, with every stage at its cap and music included, is **$5.89**. Programmes run to 3 hours: the budget and the per-stage caps scale with length (a 3-hour programme gets 4x: **$24.00** budget, worst case **$23.54**). Fact checking adds about **$0.05** to find claims plus about **$0.083 per fact**, and **every fact is checked** (HSE-03: "No avoidance").
+**Result:** **$4.02** measured for a real 44-minute programme, without music (no vendor yet) and before fact checking; the worst case for 45 minutes, with every stage at its cap and music included, is **$5.89**. Programmes run to 3 hours: the budget and the per-stage caps scale with length (a 3-hour programme gets 4x: **$24.00** budget, worst case **$23.54**). Fact checking adds about **$0.05** to find claims plus about **$0.087 per fact**, and **every fact is checked** (HSE-03: "No avoidance").
 The hard budget guard (`RELEASE_ME_BUDGET_USD_PER_45_MIN`, default 6.00 for a 45-minute programme, scaled up for longer ones) makes overspend impossible by design for every stage except fact verification, which is never limited (see §3).
 
 ## 1. Why v0.1's design cost ~$34
@@ -49,10 +49,10 @@ Worst case for 45 minutes, every cap reached:
 | EC2 c7i.2xlarge worker | 1.0 h budgeted | $0.357 / h | $0.36 |
 | S3 Standard (deleted after job) | 3 GB × 1 day | $0.023 / GB-month | < $0.01 |
 | **Total without fact checking** | | | **$5.89** |
-| Gemini 4 Hydrogen: finding the claims | 12,000 input + 4,000 output tokens (estimate) | $1.50 / $7.50 per MTok | $0.05 |
-| **Per fact checked** | 20,000 input + 1,500 output tokens (estimate), 3 searches | as above; $14 / 1,000 searches | **$0.083** |
+| Gemini 4 Hydrogen: finding the claims | 12,000 input + 4,000 output tokens (estimate) | $1.65 / $8.25 per MTok (inside the EU) | $0.05 |
+| **Per fact checked** | 20,000 input + 1,500 output tokens (estimate), 3 searches | as above; $14 / 1,000 searches | **$0.087** |
 
-So 5 facts add about $0.42, 20 facts $1.67 and 100 facts $8.33.
+So 5 facts add about $0.44, 20 facts $1.75 and 100 facts $8.74.
 
 **Model.** Gemini 4 Hydrogen through Vertex AI: the same vendor as the other stages, and the
 lowest-priced of the Gemini 4 models on the price page (product owner: "the cheapest but still frontier
@@ -91,7 +91,8 @@ shots, the number examined was: logos 600, locations 300 …".
 | Vision logo/landmark/text $1.50, web $3.50, object localisation $2.25 per 1,000 (first 1,000/month free) | https://cloud.google.com/vision/pricing | 2026-12-22 |
 | Speech-to-Text v1 standard $0.024 per minute without data logging, billed per second, first 60 minutes/month free | https://cloud.google.com/speech-to-text/pricing | 2026-12-20 |
 | ACRCloud $5.80 / 1,000 requests | dBpoweramp forum, 2020. **Not published. Obtain a quote.** | 2020 |
-| Gemini 4 Hydrogen $1.50 / $7.50 per MTok; search grounding $14 / 1,000 after 5,000 free a month | https://aistudio.google.com/docs/pricing. Confirm the Vertex AI rate before launch. | 2026-12-22 |
+| Gemini 4 Hydrogen $1.65 / $8.25 per MTok outside the global address (global $1.50 / $7.50) | https://cloud.google.com/vertex-ai/generative-ai/pricing | 2026-12-24 |
+| Search grounding $14 / 1,000 after 5,000 free a month. The rate for the no-storage search used by default is not confirmed. | https://aistudio.google.com/docs/pricing | 2026-12-22 |
 | YuNet licence MIT; SFace licence Apache-2.0; SFace cosine threshold 0.363 | `opencv/opencv_zoo` model directories and `sface.py` | 2026-12 |
 
 ## 5. Risks and remaining levers

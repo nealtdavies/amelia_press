@@ -85,7 +85,7 @@ def _reader(text: str = "Google", calls: list | None = None) -> GoogleApiClient:
             calls.append(len(requests))
         reply = {"fullTextAnnotation": {"text": text}} if text else {}
         return 200, json.dumps({"responses": [reply for _ in requests]}).encode()
-    return GoogleApiClient("k", transport=transport, sleep=lambda s: None)
+    return GoogleApiClient("k", project="demo", transport=transport, sleep=lambda s: None)
 
 
 def _logo(name: str, score: float, x: int = 10) -> dict:
@@ -287,7 +287,7 @@ class Recorder:
 
 def _provider(cls, handler):
     transport = Recorder(handler)
-    return cls(GoogleApiClient("k", transport=transport, sleep=lambda s: None)), transport
+    return cls(GoogleApiClient("k", project="demo", transport=transport, sleep=lambda s: None)), transport
 
 
 def test_frames_are_sent_in_requests_of_at_most_sixteen(tmp_path: Path) -> None:
@@ -318,7 +318,7 @@ def test_a_failed_request_marks_its_frames_unchecked_and_does_not_stop_the_job(t
     def transport(url, headers, body, timeout):
         return 403, b'{"error": {"status": "PERMISSION_DENIED", "message": "API disabled"}}'
 
-    provider = GoogleLandmarkProvider(GoogleApiClient("k", transport=transport))
+    provider = GoogleLandmarkProvider(GoogleApiClient("k", project="demo", transport=transport))
     assert provider.analyse(_frames(2, directory=tmp_path)) == []
     assert "2 of 2 frames" in provider.notices[0] and "PERMISSION_DENIED: API disabled" in provider.notices[0]
 

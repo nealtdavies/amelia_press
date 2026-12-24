@@ -125,3 +125,29 @@ def test_a_rate_limit_is_waited_out_far_longer_than_a_server_error() -> None:
     assert len(sleeps) == 7 and 60 < sum(sleeps) < 150  # Google's quotas are per minute
     with pytest.raises(GoogleApiError, match="503"):
         _client(Script(*[(503, b"{}")] * 4)).post_json(URL, {})
+
+
+def test_only_text_reading_has_a_european_vision_address() -> None:
+    client = GoogleApiClient(KEY, project="release me/1")  # a project id can never change the address
+    europe = "https://eu-vision.googleapis.com/v1/projects/release%20me%2F1/locations/eu/images:annotate"
+    assert client.vision_url("TEXT_DETECTION") == client.vision_url("DOCUMENT_TEXT_DETECTION") == europe
+    for feature in ("LOGO_DETECTION", "LANDMARK_DETECTION", "WEB_DETECTION", "OBJECT_LOCALIZATION"):
+        assert client.vision_url(feature) == URL
+
+
+def test_text_is_never_sent_outside_europe_for_want_of_a_project() -> None:
+    with pytest.raises(GoogleApiError, match="RELEASE_ME_GOOGLE_PROJECT"):
+        GoogleApiClient(KEY).vision_url("TEXT_DETECTION")
+
+
+def test_a_server_account_signs_every_attempt_with_a_fresh_token_and_no_key() -> None:
+    tokens, seen = iter(["first", "second"]), []
+
+    def transport(url, headers, body, timeout):
+        seen.append(headers)
+        return (503, b"{}") if len(seen) == 1 else (200, b"{}")
+
+    client = GoogleApiClient(token=lambda: next(tokens), transport=transport, sleep=lambda s: None)
+    client.post_json(URL, {})
+    assert [h["Authorization"] for h in seen] == ["Bearer first", "Bearer second"]
+    assert not any(KEY_HEADER in h for h in seen)

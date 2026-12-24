@@ -58,14 +58,14 @@ def test_fact_check_cost_uses_verified_gemini_prices() -> None:
     by_key = {line.key: line for line in summary.lines}
     # 20 claims x 3 searches at $14 per 1,000 searches.
     assert by_key["web_search"].quantity == 60 and by_key["web_search"].usd == pytest.approx(0.84)
-    # Extraction 3,000 + 45 min x 200 tokens; 20 claims x 20,000 tokens; $1.50 / MTok.
+    # Extraction 3,000 + 45 min x 200 tokens; 20 claims x 20,000 tokens; $1.65 / MTok.
     assert by_key["gemini_input"].quantity == 12_000 + 400_000
-    assert by_key["gemini_input"].usd == pytest.approx(0.618)
-    # 4,000 + 20 x 1,500 output tokens at $7.50 / MTok.
-    assert by_key["gemini_output"].usd == pytest.approx(0.255)
-    # 20,000 x $1.50/MTok + 1,500 x $7.50/MTok + 3 x $0.014.
-    assert plan.claim_usd() == pytest.approx(0.08325)
-    assert summary.outside_budget_usd == pytest.approx(20 * 0.08325)
+    assert by_key["gemini_input"].usd == pytest.approx(0.6798)
+    # 4,000 + 20 x 1,500 output tokens at $8.25 / MTok.
+    assert by_key["gemini_output"].usd == pytest.approx(0.2805)
+    # 20,000 x $1.65/MTok + 1,500 x $8.25/MTok + 3 x $0.014.
+    assert plan.claim_usd() == pytest.approx(0.087375)
+    assert summary.outside_budget_usd == pytest.approx(20 * 0.087375)
 
 
 def test_planning_includes_extraction_but_no_checks() -> None:
@@ -83,7 +83,7 @@ def test_fact_checks_are_never_trimmed_even_over_budget() -> None:
     plan.fact_claims = 100
     summary = plan.cost(6.0)
     assert summary.total_usd > 6.0
-    assert summary.outside_budget_usd == pytest.approx(8.325)
+    assert summary.outside_budget_usd == pytest.approx(8.7375)
     # Everything except fact verification stays within the budget.
     assert summary.total_usd - summary.outside_budget_usd <= 6.0
     assert next(line for line in summary.lines if line.key == "web_search").quantity == 300
@@ -143,8 +143,8 @@ def test_measured_fact_usage_replaces_the_estimate() -> None:
     summary = plan.cost(100)
     by_key = {line.key: line for line in summary.lines}
     assert by_key["web_search"].quantity == 7
-    assert by_key["gemini_input"].usd == pytest.approx(1.5) and by_key["gemini_output"].usd == pytest.approx(0.75)
-    assert summary.outside_budget_usd == pytest.approx(1.5 + 0.75 + 7 * 0.014)
+    assert by_key["gemini_input"].usd == pytest.approx(1.65) and by_key["gemini_output"].usd == pytest.approx(0.825)
+    assert summary.outside_budget_usd == pytest.approx(1.65 + 0.825 + 7 * 0.014)
 
 
 def test_stages_with_no_service_connected_cost_nothing() -> None:

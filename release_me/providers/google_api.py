@@ -25,8 +25,16 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
 from typing import Any
+from urllib.parse import quote
 
 API_KEY_ENV = "RELEASE_ME_GOOGLE_API_KEY"
+PROJECT_ENV = "RELEASE_ME_GOOGLE_PROJECT"  # the Google Cloud project id, part of the European addresses
+# Where programme material goes. The product owner's rule is that it stays in Europe. Google reads text in the EU
+# (https://docs.cloud.google.com/vision/docs/ocr); logo, landmark, web and object detection are offered only
+# globally (the EU address answers "not supported in regional endpoints", tried 24 December 2026).
+GLOBAL_VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
+EU_VISION_URL = "https://eu-vision.googleapis.com/v1/projects/{project}/locations/eu/images:annotate"
+EU_VISION_FEATURES = frozenset({"TEXT_DETECTION", "DOCUMENT_TEXT_DETECTION"})
 KEY_HEADER = "X-Goog-Api-Key"
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 ERROR_TEXT_LIMIT = 300
@@ -64,11 +72,15 @@ def _google_message(body: bytes) -> str:
 
 
 class GoogleApiClient:
-    def __init__(self, api_key: str, *, transport: Transport = urllib_transport, timeout_s: float = 90.0,
-                 max_attempts: int = 4, sleep: Callable[[float], None] = time.sleep) -> None:
-        if not api_key.strip():
+    def __init__(self, api_key: str = "", *, token: Callable[[], str] | None = None, project: str = "",
+                 transport: Transport = urllib_transport, timeout_s: float = 90.0, max_attempts: int = 4,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        """Signs each call with ``token()`` (a server account) when given, and otherwise with ``api_key``."""
+        if token is None and not api_key.strip():
             raise GoogleApiError(f"{API_KEY_ENV} is empty")
         self._api_key = api_key.strip()
+        self._token = token
+        self.project = project.strip()
         self._transport = transport
         self._timeout_s = timeout_s
         self._max_attempts = max_attempts
@@ -77,7 +89,9 @@ class GoogleApiClient:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, env_name: str = API_KEY_ENV,
                  **kwargs: Any) -> GoogleApiClient:
-        key = (os.environ if env is None else env).get(env_name, "")
+        source = os.environ if env is None else env
+        key = source.get(env_name, "")
+        kwargs.setdefault("project", source.get(PROJECT_ENV, ""))
         if not key.strip():
             raise GoogleApiError(
                 f"{env_name} is not set. Create a restricted API key in the Google Cloud project "
@@ -107,14 +121,26 @@ class GoogleApiClient:
                 yield done
 
     def __repr__(self) -> str:  # never reveal the key, even in a debugger or a log line
-        return "GoogleApiClient(api_key=<hidden>)"
+        return "GoogleApiClient(credentials=<hidden>)"
+
+    def vision_url(self, feature: str) -> str:
+        """The Vision address for one feature: in the EU wherever Google offers it."""
+        if feature not in EU_VISION_FEATURES:
+            return GLOBAL_VISION_URL
+        if not self.project:
+            raise GoogleApiError(f"{PROJECT_ENV} is not set, so text cannot be read in Europe")
+        return EU_VISION_URL.format(project=quote(self.project, safe=""))
+
+    def _headers(self) -> dict[str, str]:
+        signed = {"Authorization": f"Bearer {self._token()}"} if self._token else {KEY_HEADER: self._api_key}
+        return {"Content-Type": "application/json", **signed}
 
     def post_json(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
         """POST ``payload``; retry rate limits and server errors with backoff; raise on anything else."""
         body = json.dumps(payload).encode()
-        headers = {"Content-Type": "application/json", KEY_HEADER: self._api_key}
         for attempt in range(1, max(self._max_attempts, RATE_LIMIT_ATTEMPTS) + 1):
-            status, reply = self._transport(url, headers, body, self._timeout_s)
+            # Signed afresh each time: a server account's token can expire while we wait out a rate limit.
+            status, reply = self._transport(url, self._headers(), body, self._timeout_s)
             if status == 200:
                 try:
                     return json.loads(reply)

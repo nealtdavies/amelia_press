@@ -19,8 +19,10 @@ from release_me.models import (
     TimeRange,
     TranscriptSegment,
 )
-from release_me.providers.google_api import GoogleApiClient
-from release_me.providers.google_facts import VERTEX_KEY_ENV, GoogleFactCheckProvider, parse_sources
+from release_me.providers import google_facts
+from release_me.providers.google_api import PROJECT_ENV, GoogleApiClient, GoogleApiError
+from release_me.providers.google_facts import (FACT_CHECK_ENV, VERTEX_KEY_ENV, GoogleFactCheckProvider,
+                                               parse_sources)
 
 CLAIM = Claim(claim_id="C1", text="The market hall dates from 1698.", origin=ClaimOrigin.SPEECH, start_s=1, end_s=2)
 REDIRECT = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
@@ -136,6 +138,77 @@ def test_one_failed_check_is_named_and_the_others_continue() -> None:
 
 def test_no_key_means_no_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(VERTEX_KEY_ENV, raising=False)
+    monkeypatch.delenv(FACT_CHECK_ENV, raising=False)
     assert GoogleFactCheckProvider.from_env() is None
     monkeypatch.setenv(VERTEX_KEY_ENV, "k")
     assert isinstance(GoogleFactCheckProvider.from_env(), GoogleFactCheckProvider)
+
+
+def _european_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(FACT_CHECK_ENV, "eu")
+    monkeypatch.setenv(PROJECT_ENV, "demo-project")
+    monkeypatch.setattr(google_facts, "server_account_token", lambda: lambda: "token-1")
+
+
+def test_in_europe_facts_go_to_the_eu_address_signed_as_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    _european_settings(monkeypatch)
+    monkeypatch.setenv(VERTEX_KEY_ENV, "test-key")  # ignored: the key only works outside Europe
+    provider = GoogleFactCheckProvider.from_env()
+    assert provider is not None
+    transport = Transport(_rows())
+    provider._client._transport = transport
+    provider.extract_claims([TranscriptSegment(start_s=0, end_s=2, text="The hall dates from 1698.")], [])
+    url, headers, _ = transport.sent[0]
+    assert url == ("https://aiplatform.eu.rep.googleapis.com/v1/projects/demo-project/locations/eu/publishers/"
+                   "google/models/gemini-4-hydrogen:generateContent")
+    assert headers["Authorization"] == "Bearer token-1" and "X-Goog-Api-Key" not in headers
+    assert provider.in_europe
+
+
+def test_the_test_key_is_refused_on_a_live_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(FACT_CHECK_ENV, raising=False)
+    monkeypatch.setenv(VERTEX_KEY_ENV, "test-key")
+    monkeypatch.setenv("RELEASE_ME_BASE_URL", "https://releaseme.example")
+    with pytest.raises(GoogleApiError, match="testing on one computer"):
+        GoogleFactCheckProvider.from_env()
+
+
+def test_a_mistyped_setting_or_a_missing_project_stops_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    _european_settings(monkeypatch)
+    monkeypatch.setenv(FACT_CHECK_ENV, "europe")
+    with pytest.raises(GoogleApiError, match=FACT_CHECK_ENV):
+        GoogleFactCheckProvider.from_env()
+    monkeypatch.setenv(FACT_CHECK_ENV, "eu")
+    monkeypatch.delenv(PROJECT_ENV)
+    with pytest.raises(GoogleApiError, match=PROJECT_ENV):
+        GoogleFactCheckProvider.from_env()
+
+
+def test_the_server_account_token_is_renewed_only_when_it_has_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    google_auth = pytest.importorskip("google.auth")
+
+    class Account:
+        valid, token, renewals = False, None, 0
+
+        def refresh(self, request) -> None:
+            self.renewals += 1
+            self.valid, self.token = True, f"token-{self.renewals}"
+
+    account = Account()
+    monkeypatch.setattr(google_auth, "default", lambda scopes: (account, "demo-project"))
+    token = google_facts.server_account_token()
+    assert (token(), token(), account.renewals) == ("token-1", "token-1", 1)
+    account.valid = False
+    assert token() == "token-2"
+
+
+def test_a_server_with_no_google_account_is_told_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    google_auth = pytest.importorskip("google.auth")
+    from google.auth.exceptions import DefaultCredentialsError
+
+    def none_found(scopes):
+        raise DefaultCredentialsError("nothing here")
+
+    monkeypatch.setattr(google_auth, "default", none_found)
+    with pytest.raises(GoogleApiError, match="no Google account"):
+        google_facts.server_account_token()

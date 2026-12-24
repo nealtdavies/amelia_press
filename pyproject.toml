@@ -22,9 +22,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "opencv-python-headless>=4.8", "onnxruntime>=1.20", "audd>=1.5,<2", "ruff>=0.17", "mypy>=2.5"]
+dev = ["pytest>=8", "opencv-python-headless>=4.8", "onnxruntime>=1.20", "audd>=1.5,<2", "google-auth[requests]>=2.40,<3",
+       "ruff>=0.17", "mypy>=2.5"]
 local = ["opencv-python-headless>=4.8", "onnxruntime>=1.20"]
 audd = ["audd>=1.5,<2"]
+google = ["google-auth[requests]>=2.40,<3"]
 
 [tool.setuptools.packages.find]
 include = ["release_me*"]

@@ -124,8 +124,10 @@ class ProviderSet:
         animals: AnimalCheck | None = None,
         read_page: Callable[[bytes], str] | None = None,
         read_words: Callable[[bytes], tuple[list[Word], float]] | None = None,
+        notices: list[str] | None = None,
     ) -> None:
         self.name = name
+        self.notices = notices or []  # said in every report this set makes, such as where material is processed
         self.faces = faces
         self.visual = visual
         self.audio = audio

@@ -14,14 +14,32 @@ Select it with `RELEASE_ME_PROVIDER_SET=google`.
 | Locations | Cloud Vision `LANDMARK_DETECTION` (name, latitude and longitude) | `providers/google_vision.py` |
 | On-screen text (captions, signs, plates) | Cloud Vision `TEXT_DETECTION` | `providers/google_vision.py` |
 | Speech | Speech-to-Text v1, standard model | `providers/google_speech.py` |
-| Facts | Gemini on Vertex AI with web search. **Built, but never run live: it needs its own key (below).** | `providers/google_facts.py` |
+| Facts | Gemini on Vertex AI with web search. **Built, but never run live: it needs a server account or a test key (below).** | `providers/google_facts.py` |
+
+## Where material is processed
+
+The product owner's rule is that customer material stays in Europe. Google can do that for some of the work and not
+all of it. Checked on 24 December 2026 against Google's pages and, for Vision and Speech, against the live services.
+
+| Sent to Google | Address used | Stays in Europe? |
+|---|---|---|
+| Speech | `eu-speech.googleapis.com` | **Yes** ([endpoints](https://docs.cloud.google.com/speech-to-text/docs/v1/endpoints)) |
+| Frames and forms read for text | `eu-vision.googleapis.com` | **Yes** ([OCR](https://docs.cloud.google.com/vision/docs/ocr)) |
+| Frames checked for logos, places, published copies and pictures | `vision.googleapis.com` | **No.** The EU address answers `Feature ... not supported in regional endpoints` for `LOGO_DETECTION`, `LANDMARK_DETECTION`, `WEB_DETECTION` and `OBJECT_LOCALIZATION` |
+| Words for fact checking, `RELEASE_ME_FACT_CHECK=eu` | `aiplatform.eu.rep.googleapis.com` | **The model, yes** ([residency](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency), [locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)). Google's [web search page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/grounding/web-grounding-enterprise) says it stores no customer data; we found no statement of where the search runs |
+| Words for fact checking, with a test key | `aiplatform.googleapis.com` | **No.** Google accepts a key on its global address only ([express mode](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/vertex-ai-express-mode-api-reference)) |
+
+Every report from the `google` set says which parts may have been processed outside Europe. The test key is refused
+when `RELEASE_ME_BASE_URL` starts with `https://`, so it cannot be used on a live server.
+
+The UK has no address for Vision or for the fact model, so "Europe" here means the EU.
 
 ## What is not done yet
 
 Each of these appears in the report as a notice, never silently.
 
 * **Music** is not identified until a vendor is chosen (Soundmouse is parked). Notice: "Music was NOT identified".
-* **Facts** are not checked until `RELEASE_ME_VERTEX_API_KEY` is set. Notice: "Facts stated in the programme were NOT checked" (HSE-03).
+* **Facts** are not checked until fact checking is set up (below). Notice: "Facts stated in the programme were NOT checked" (HSE-03).
 * **Unframed art** (murals, sculpture, prints without a frame) is not found: the picture stage looks for frames and posters.
 * **A face the detector misses** is not blacked out. The report says so.
 * **OCR confidence**: Vision reports none, so a fixed 0.85 is recorded.
@@ -67,8 +85,14 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 2. Give it to the server as `RELEASE_ME_GOOGLE_API_KEY` through the secret store or the environment's settings. Do not put it in a file, in git or in chat. If it has ever been pasted anywhere, delete it and make a new one.
 3. Set `RELEASE_ME_PROVIDER_SET=google` and `RELEASE_ME_FACE_MODEL_DIR` (the two `.onnx` face models).
    The age model must be in the same folder ([FACES.md](FACES.md)).
-4. Optional: `RELEASE_ME_SPEECH_LANGUAGE` (default `en-GB`).
-5. For fact checking: Vertex AI refuses the key above ("API keys are not supported by this API"). It needs a second key, bound to a service account that has only the Vertex AI User role. Give it to the server as `RELEASE_ME_VERTEX_API_KEY`, the same way. Optional: `RELEASE_ME_FACT_MODEL` and `RELEASE_ME_FACT_SEARCH`.
+4. Set `RELEASE_ME_GOOGLE_PROJECT` to the project id. It is part of the European addresses; the server will not start without it.
+5. Optional: `RELEASE_ME_SPEECH_LANGUAGE` (default `en-GB`).
+6. Fact checking on a live server: run the server as a service account that has only the Vertex AI User role (no key
+   file), `pip install 'release-me[google]'`, and set `RELEASE_ME_FACT_CHECK=eu`. The code signs in with Google's
+   [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials).
+7. Fact checking for a test on one computer, with no customer material: a second key, bound to a service account, as
+   `RELEASE_ME_VERTEX_API_KEY`. Vertex AI refuses the key above ("API keys are not supported by this API").
+   Optional for both: `RELEASE_ME_FACT_MODEL` and `RELEASE_ME_FACT_SEARCH`.
 
 ## Limits found by testing the live services
 

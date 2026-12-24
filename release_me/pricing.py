@@ -57,9 +57,10 @@ PRICES: dict[str, UnitPrice] = {
         UnitPrice("storage", "AWS S3 Standard", 0.023, "GB-month",
                   "AWS price list (AmazonS3)", "2026-12"),
         UnitPrice("gemini_input", "Gemini 4 Hydrogen input tokens (incl. search results)",
-                  1.5 / 1_000_000, "token", "aistudio.google.com/docs/pricing", "2026-12-22"),
-        UnitPrice("gemini_output", "Gemini 4 Hydrogen output tokens (incl. thinking)", 7.5 / 1_000_000, "token",
-                  "aistudio.google.com/docs/pricing", "2026-12-22"),
+                  1.65 / 1_000_000, "token",
+                  "cloud.google.com/vertex-ai/generative-ai/pricing (non-global)", "2026-12-24"),
+        UnitPrice("gemini_output", "Gemini 4 Hydrogen output tokens (incl. thinking)", 8.25 / 1_000_000, "token",
+                  "cloud.google.com/vertex-ai/generative-ai/pricing (non-global)", "2026-12-24"),
         # The published price of Google Search grounding after the free monthly allowance. The price of the
         # no-retention "enterprise" search used by default was not confirmed, so this line says unverified.
         UnitPrice("web_search", "Google web search grounding", 14.0 / 1000, "search",

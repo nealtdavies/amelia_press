@@ -12,8 +12,10 @@ from release_me.listing import ScanLevels, apply_levels
 from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
 from release_me.pipeline import MOCK_NOTICE, WORDLESS_BRANDS_NOTICE, run_pipeline
 from release_me.summary import split_notices
-from release_me.providers import AVAILABLE, ProviderSet, build_google_set, get_provider_set
+from release_me.providers import (AVAILABLE, OUTSIDE_EUROPE_NOTICE, ProviderSet, build_google_set,
+                                  get_provider_set)
 from release_me.providers.google_api import GoogleApiClient, GoogleApiError
+from release_me.providers.google_facts import TEST_KEY_NOTICE
 from release_me.providers.google_pictures import GooglePictureProvider
 from release_me.providers.google_speech import GoogleSpeechProvider
 from release_me.providers.google_vision import (GoogleLandmarkProvider, GoogleLogoProvider,
@@ -35,6 +37,13 @@ def test_the_set_needs_a_key_and_says_which_setting_is_missing(monkeypatch: pyte
         build_google_set(ROOT / "models")
 
 
+def test_the_set_needs_the_project_for_the_european_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
+    monkeypatch.delenv("RELEASE_ME_GOOGLE_PROJECT", raising=False)
+    with pytest.raises(GoogleApiError, match="RELEASE_ME_GOOGLE_PROJECT"):
+        build_google_set(ROOT / "models")
+
+
 def test_the_set_needs_the_local_face_models(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
     with pytest.raises(ValueError, match="RELEASE_ME_FACE_MODEL_DIR"):
@@ -45,6 +54,9 @@ def test_the_set_needs_the_local_face_models(monkeypatch: pytest.MonkeyPatch) ->
                     reason="local face models not downloaded")
 def test_the_set_is_real_end_to_end_with_nothing_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("RELEASE_ME_GOOGLE_PROJECT", "demo-project")
+    monkeypatch.delenv("RELEASE_ME_VERTEX_API_KEY", raising=False)
+    monkeypatch.delenv("RELEASE_ME_FACT_CHECK", raising=False)
     providers = build_google_set(ROOT / "models")
     assert providers.name == "google"
     assert [type(v) for v in providers.visual] == [GoogleLogoProvider, GoogleWebProvider, GooglePictureProvider,
@@ -52,6 +64,7 @@ def test_the_set_is_real_end_to_end_with_nothing_mocked(monkeypatch: pytest.Monk
     assert isinstance(providers.speech, GoogleSpeechProvider)
     assert providers.audio == [] and providers.facts is None  # no invented music or fact checks
     assert "not-a-real-key" not in repr(providers.speech) + repr(providers.visual)
+    assert providers.notices == [OUTSIDE_EUROPE_NOTICE]
 
 
 # ---- a whole run against a fake Google
@@ -77,6 +90,7 @@ class FakeGoogle:
     def __init__(self) -> None:
         self.vision_images: list[bytes] = []
         self.hosts: set[str] = set()
+        self.sent: list[tuple[str, str]] = []  # (address, what was asked of it)
 
     def __call__(self, url: str, headers: dict, body: bytes, timeout: float):
         self.hosts.add(url.split("/")[2])
@@ -85,6 +99,7 @@ class FakeGoogle:
         if "speech" in url:
             return 200, (FIXTURES / "speech_brooklyn.json").read_bytes()
         replies = []
+        self.sent += [(url, request["features"][0]["type"]) for request in payload["requests"]]
         for request in payload["requests"]:
             self.vision_images.append(base64.b64decode(request["image"]["content"]))
             replies.append({})  # nothing found: the point here is what was sent, not what came back
@@ -92,7 +107,7 @@ class FakeGoogle:
 
 
 def _providers(google: FakeGoogle) -> ProviderSet:
-    client = GoogleApiClient("fake-key", transport=google, sleep=lambda s: None)
+    client = GoogleApiClient("fake-key", project="demo-project", transport=google, sleep=lambda s: None)
     return ProviderSet(name="google", faces=FakeFaces(),
                        visual=[GoogleLogoProvider(client), GoogleWebProvider(client),
                                GoogleLandmarkProvider(client), GoogleTextProvider(client)],
@@ -122,7 +137,19 @@ def test_nothing_unmasked_leaves_the_server_and_masked_copies_are_deleted(sample
 def test_only_google_vision_and_speech_are_contacted(sample_video: Path, tmp_path: Path) -> None:
     google = FakeGoogle()
     _run(sample_video, tmp_path, google)
-    assert google.hosts == {"vision.googleapis.com", "speech.googleapis.com"}
+    assert google.hosts == {"vision.googleapis.com", "eu-vision.googleapis.com", "eu-speech.googleapis.com"}
+
+
+def test_text_is_read_in_europe_and_only_what_europe_lacks_goes_elsewhere(sample_video: Path,
+                                                                           tmp_path: Path) -> None:
+    google = FakeGoogle()
+    _run(sample_video, tmp_path, google)
+    europe = "https://eu-vision.googleapis.com/v1/projects/demo-project/locations/eu/images:annotate"
+    assert {feature for url, feature in google.sent if url == europe} == {"TEXT_DETECTION"}
+    assert {feature for url, feature in google.sent if url != europe} == {
+        "LOGO_DETECTION", "LANDMARK_DETECTION", "WEB_DETECTION"}
+    assert {url for url, _ in google.sent if url != europe} == {
+        "https://vision.googleapis.com/v1/images:annotate"}
 
 
 def test_the_report_is_honest_about_what_was_not_checked(sample_video: Path, tmp_path: Path) -> None:
@@ -179,3 +206,14 @@ def test_title_graphics_and_flags_are_set_aside_and_a_weak_place_is_only_for_tho
     assert "not treated as branding: Union Jack" in notices
     bridge = next(f for f in report.findings if "Brooklyn Bridge" in f.label)
     assert bridge.attributes["corroboration"].startswith("speech at 0:00")
+
+
+@pytest.mark.skipif(not (ROOT / "models" / "face_detection_yunet_2023mar.onnx").exists(),
+                    reason="local face models not downloaded")
+def test_checking_facts_with_a_test_key_is_said_in_every_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("RELEASE_ME_GOOGLE_PROJECT", "demo-project")
+    monkeypatch.setenv("RELEASE_ME_VERTEX_API_KEY", "not-a-real-key-either")
+    monkeypatch.delenv("RELEASE_ME_FACT_CHECK", raising=False)
+    monkeypatch.setenv("RELEASE_ME_BASE_URL", "http://localhost:8000")
+    assert build_google_set(ROOT / "models").notices == [OUTSIDE_EUROPE_NOTICE, TEST_KEY_NOTICE]
