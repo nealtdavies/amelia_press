@@ -2,7 +2,7 @@
 
 from release_me.compliance import ProgrammeContext, sensitive_place_flag
 from release_me.corroboration import (LANDMARK_ALONE_MIN, corroborate_locations, distance_km,
-                                      distinctive_tokens, find_mention, suggestion)
+                                      distinctive_tokens, find_mention, is_weak, suggestion)
 from release_me.models import (Box, ClearanceStatus, DetectedItem, FindingType, ReleaseRecord, TimeRange,
                                TranscriptSegment)
 from release_me.pipeline import build_findings
@@ -62,26 +62,26 @@ def test_on_screen_text_also_counts() -> None:
 
 def test_corroborated_matches_are_kept_whatever_google_scored() -> None:
     items = [_landmark("Minchinhampton Market House", 0.19)]
-    kept, notices = corroborate_locations(items, _speech((754.0, "into Minchinhampton")), [])
-    assert kept == items and notices == []
+    kept = corroborate_locations(items, _speech((754.0, "into Minchinhampton")), [])
+    assert kept == items
     assert kept[0].attributes["corroboration"] == "speech at 12:34"
     assert any(e.kind == "corroboration" and "minchinhampton" in e.detail for e in kept[0].evidence)
 
 
 def test_a_confident_match_alone_is_kept_but_labelled() -> None:
-    kept, notices = corroborate_locations([_landmark("Tower Bridge", LANDMARK_ALONE_MIN)], [], [])
-    assert len(kept) == 1 and notices == []
+    kept = corroborate_locations([_landmark("Tower Bridge", LANDMARK_ALONE_MIN)], [], [])
+    assert len(kept) == 1 and not is_weak(kept[0])
     assert kept[0].attributes["corroboration"] == "none: Google's match alone"
 
 
-def test_a_weak_match_nothing_supports_is_dropped_and_named() -> None:
+def test_a_weak_match_nothing_supports_is_kept_last_marked_and_explained() -> None:
     items = [_landmark("Ackley Covered Bridge", 0.39), _landmark("Plaza De Mayo", 0.19),
              _landmark("Minchinhampton Market House", 0.46)]
-    kept, notices = corroborate_locations(items, _speech((5.0, "we are in the Cotswolds")), [])
-    assert [i.label for i in kept] == ["Minchinhampton Market House"]  # 0.46 alone is above the floor
-    assert notices == ["2 possible location(s) were not suggested: Google matched them below 45% confidence and "
-                       "nothing in the speech or on-screen text names them: Ackley Covered Bridge (39%); "
-                       "Plaza De Mayo (19%)."]
+    kept = corroborate_locations(items, _speech((5.0, "we are in the Cotswolds")), [])
+    assert [(i.label, is_weak(i)) for i in kept] == [
+        ("Minchinhampton Market House", False),  # 0.46 alone is above the floor
+        ("Ackley Covered Bridge", True), ("Plaza De Mayo", True)]
+    assert "below 45% confidence" in kept[1].evidence[-1].detail
 
 
 def test_items_that_are_not_landmark_matches_are_left_alone() -> None:
@@ -89,8 +89,8 @@ def test_items_that_are_not_landmark_matches_are_left_alone() -> None:
                          appearances=[TimeRange(start_s=1, end_s=2)])  # e.g. a location from another source
     music = DetectedItem(label="Song", finding_type=FindingType.MUSIC, confidence=0.1,
                          appearances=[TimeRange(start_s=1, end_s=2)], attributes={"detector": "landmark"})
-    kept, notices = corroborate_locations([other, music], [], [])
-    assert kept == [other, music] and notices == []
+    kept = corroborate_locations([other, music], [], [])
+    assert kept == [other, music]
 
 
 def _seen_at(label: str, confidence: float, lat: float, lng: float, *times: float) -> DetectedItem:
@@ -109,26 +109,26 @@ def test_one_view_matched_to_neighbouring_places_is_one_finding() -> None:
              _seen_at("Countryside Mobility", 0.47, 50.11840, -5.47711, 1071),
              _seen_at("James Fort", 0.51, 51.69861, -8.51208, 1025)]
     speech = _speech((1037.0, "here in Marazion"), (1058.0, "out to St Michael's Mount"))
-    [place], notices = corroborate_locations(items, speech, [])
+    place, far = corroborate_locations(items, speech, [])
     assert place.label == "Marazion Beach / St Michael's Mount"
     assert suggestion(place) == "Possibly Marazion Beach (55%) or St Michael's Mount (53%)"  # each with its own score
     assert [b.t_s for b in place.boxes] == [154, 1071, 1191] == [a.start_s for a in place.appearances]
     assert "Countryside Mobility (47%)" in place.evidence[-1].detail
-    assert len(notices) == 1 and "more than 100 km" in notices[0] and "James Fort (51%)" in notices[0]
+    assert far.label == "James Fort" and is_weak(far) and "more than 100 km" in far.evidence[-1].detail
 
 
 def test_two_places_in_different_shots_stay_apart_and_an_unsupported_one_nearby_is_kept() -> None:
     items = [_seen_at("Marazion", 0.55, 50.12335, -5.47554, 154),
              _seen_at("Harbour View", 0.6, 50.11804, -5.47575, 900)]
-    kept, notices = corroborate_locations(items, _speech((1.0, "in Marazion")), [])
-    assert [k.label for k in kept] == ["Marazion", "Harbour View"] and notices == []
+    kept = corroborate_locations(items, _speech((1.0, "in Marazion")), [])
+    assert [k.label for k in kept] == ["Marazion", "Harbour View"] and not any(map(is_weak, kept))
 
 
 def test_with_no_place_named_in_the_programme_nothing_is_too_far_away() -> None:
     items = [_seen_at("Sydney Opera House", 0.9, -33.85678, 151.21530, 5),
              _seen_at("Big Ben", 0.9, 51.50073, -0.12463, 50)]
-    kept, notices = corroborate_locations(items, [], [])
-    assert len(kept) == 2 and notices == []
+    kept = corroborate_locations(items, [], [])
+    assert len(kept) == 2 and not any(map(is_weak, kept))
     assert 16_900 < distance_km(*kept) < 17_100
 
 
@@ -141,7 +141,7 @@ def test_a_release_for_either_name_covers_a_view_matched_to_both() -> None:
     items = [_seen_at("Marazion Beach", 0.55, 50.12335, -5.47554, 154),
              _seen_at("St Michael's Mount", 0.53, 50.11651, -5.47808, 154)]
     speech = _speech((1.0, "Marazion"), (9.0, "St Michael's Mount"))
-    kept, _ = corroborate_locations(items, speech, [])
+    kept = corroborate_locations(items, speech, [])
     release = ReleaseRecord(release_id="L1", full_name="St Michael's Mount", release_type="location", signed=True)
     [found] = build_findings([], kept, [release], [], speech)
     assert found.clearance is ClearanceStatus.LIKELY_CLEARED

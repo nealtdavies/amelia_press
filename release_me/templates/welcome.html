@@ -1,0 +1,10 @@
+{% extends "front.html" %}
+{% block content %}
+  <h1>Welcome, {{ user.name }}</h1>
+  <p>Everything you upload belongs to your company, and only its team can see it. If a colleague already uses Release Me, ask them for an invitation link instead.</p>
+  <form class="site-form" method="post" action="/welcome">
+    <label for="company">Your company's name</label>
+    <input id="company" name="company" maxlength="100" required autocomplete="organization">
+    <div class="buttons"><button class="primary">Continue</button></div>
+  </form>
+{% endblock %}

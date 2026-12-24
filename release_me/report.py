@@ -63,7 +63,9 @@ def render_html(
     review_url: str | None = None,
     proxy_url: str | None = None,
     pdf_url: str | None = None,
-    upload_url: str = "/",
+    home_url: str = "/",
+    episode_url: str | None = None,
+    signed_in_as: str | None = None,
 ) -> str:
     """The interactive report page.
 
@@ -74,12 +76,13 @@ def render_html(
     rules_cited = _rules_cited(cited)
     review_enabled = review is not None and review_url is not None
     state = review if review is not None else static_state(report)
-    urls = {"upload": upload_url, "frames": frame_url_prefix, "proxy": proxy_url,
+    urls = {"home": home_url, "episode": episode_url, "frames": frame_url_prefix, "proxy": proxy_url,
             "review": review_url, "redactions": redaction_url, "pdf": pdf_url}
     page = {
         "report": report.model_dump(mode="json"),
         "review": state.model_dump(mode="json"),
         "review_enabled": review_enabled,
+        "signed_in_as": signed_in_as,
         "rules": {r["rule_id"]: r for r in rules_cited},
         "categories": [{"id": c.value, "label": label} for c, label in CATEGORY_LABELS.items()],
         "icons": ICONS,

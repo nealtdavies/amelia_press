@@ -49,7 +49,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 
 | Concern | Current | Target (production) |
 |---|---|---|
-| API | FastAPI, single process | FastAPI behind load balancer, authenticated (SSO/OAuth), per-organisation tenancy |
+| API | FastAPI, single process; Google and Microsoft sign-in, one private workspace per company ([ACCOUNTS.md](ACCOUNTS.md)) | FastAPI behind load balancer |
 | Jobs | FastAPI `BackgroundTasks` | Durable queue (e.g. SQS / Celery + Redis), GPU worker pool, retries |
 | Storage | Local disk + SQLite | S3/GCS with encryption at rest, signed URLs, PostgreSQL |
 | Billing | Stub (auto-paid) | Stripe Checkout, fulfil on verified `checkout.session.completed` webhook |
@@ -82,7 +82,12 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/report.py`, `templates/report.html` | Interactive, self-contained HTML report |
 | `release_me/billing.py` | Per-minute quote, billing gateway interface |
 | `release_me/storage.py` | Job repository and per-job workspace |
-| `release_me/api.py` | HTTP API and upload page |
+| `release_me/db.py` | The one SQLite database, with all-or-nothing writes |
+| `release_me/accounts.py`, `auth.py` | People, companies, invitations, the free test; sign-in and request checks |
+| `release_me/projects.py`, `formreader.py` | Projects, episodes and forms; reading a form into a draft |
+| `release_me/listing.py` | The three scan-setting levels |
+| `release_me/site.py`, `pages.py`, `templates/` | The site's pages |
+| `release_me/api.py` | HTTP API |
 
 ### Frame sampling
 
@@ -158,7 +163,8 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0.12 Google analysers** ✅ (live-checked with a restricted key; not yet run on a whole programme) | Cloud Vision logos, landmarks, web matches and on-screen text; Speech-to-Text transcript; faces of anyone not confirmed adult blacked out before any frame leaves our servers (CHD-08); provider set `google` | Contract tests on replies recorded from the live services; [GOOGLE.md](GOOGLE.md) |
 | **0.13 Face grouping** ✅ (checked on one real episode) | Same-frame rule, clear-face filter, brief-appearance label; 18 people became 7 reliable + 9 brief | [FACES.md](FACES.md); 320 tests |
 | **0.14 Concise reports** ✅ (four real programmes) | Age estimation, doubtful logos read, pictures in shot, own brands, glimpsed faces gathered, key points first; Vertex AI fact checking built but not run live | Rows per report: 15, 17, 24 and 22 |
-| **1. Platform** | Auth and organisations, S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
+| **0.15 Accounts and projects** ✅ (sign-in not yet tried live) | Google and Microsoft sign-in, companies, projects and episodes, form reading, scan settings, free 10-minute test | [ACCOUNTS.md](ACCOUNTS.md). Every route tested against a signed-out visitor, project pages and jobs against another company |
+| **1. Platform** | S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** (remaining) | Music vendor (open), first live run of Vertex AI fact checking, public-figure lookup | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |
 | **4. Commercial** | Stripe Checkout + webhooks, metered pricing, invoices, usage dashboard | Paid pilot with one production company |
@@ -168,5 +174,5 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 
 1. Music-ID vendor decision (largest, only unverified cost line): adapter layer and test harness are built, see [MUSIC.md](MUSIC.md); needs real clips run through the vendors.
 2. Pricing model: per started minute (implemented: £1.00, so 45 minutes is £45.00; configurable as a price per block of N minutes) vs. subscription.
-3. Release-document intake: structured CSV/JSON (implemented) vs. OCR of signed PDF forms (Phase 2+).
+3. Freelancer bank (offline and online editors): what it should do is still to be agreed.
 4. Legal position on public-figure recognition per territory.

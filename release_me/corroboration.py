@@ -6,7 +6,8 @@ on screen. So each landmark is checked against the transcript and the on-screen 
 
 * named in the speech or on screen: kept, with the quote and time as evidence;
 * not named, but Google is fairly sure (``LANDMARK_ALONE_MIN``): kept, labelled as Google's match alone;
-* not named and below that: not reported, and named in a notice so nothing disappears silently.
+* not named and below that, or far from every place that is named: kept, but marked as a weak match, which a
+  project lists only if its settings ask for everything (``listing.py``).
 
 A place is only ever a suggestion. Each one is worded that way and carries its own score (``suggestion``).
 """
@@ -17,6 +18,7 @@ import math
 import re
 from dataclasses import dataclass
 
+from .listing import WEAK_PLACE
 from .models import DetectedItem, Evidence, FindingType, TranscriptSegment
 
 # Google's own score for a landmark with nothing in the programme to support it. Chosen on one
@@ -129,6 +131,16 @@ def _supported(item: DetectedItem) -> bool:
     return not item.attributes.get("corroboration", "").startswith("none")
 
 
+def _weak(item: DetectedItem, why: str) -> DetectedItem:
+    item.attributes.update(corroboration="none: weak match", **{WEAK_PLACE: "yes"})
+    item.evidence.append(Evidence(kind="corroboration", detail=f"Probably wrong: {why}."))
+    return item
+
+
+def is_weak(item: DetectedItem) -> bool:
+    return WEAK_PLACE in item.attributes
+
+
 def _same_view(a: DetectedItem, b: DetectedItem) -> bool:
     apart = distance_km(a, b)
     return (apart is not None and apart <= SAME_PLACE_KM
@@ -174,10 +186,10 @@ def corroborate_locations(
     ocr_items: list[DetectedItem],
     *,
     alone_min: float = LANDMARK_ALONE_MIN,
-) -> tuple[list[DetectedItem], list[str]]:
-    """Check each landmark match; returns the items to keep and any notices."""
+) -> list[DetectedItem]:
+    """Check each landmark match. Returns every item, the weak ones last and marked."""
     kept: list[DetectedItem] = []
-    dropped: list[DetectedItem] = []
+    weak: list[DetectedItem] = []
     for item in items:
         if item.finding_type is not FindingType.LOCATION or item.attributes.get("detector") != "landmark":
             kept.append(item)
@@ -194,7 +206,8 @@ def corroborate_locations(
                 "Nothing in the speech or on-screen text names this place; Google's match is the only evidence")))
             kept.append(item)
         else:
-            dropped.append(item)
+            weak.append(_weak(item, f"Google matched it below {alone_min:.0%} confidence and nothing in the speech or "
+                                    "on-screen text names it"))
     places = [i for i in kept if i.attributes.get("detector") == "landmark"]
     named = [i for i in places if _supported(i)]
     far = []
@@ -204,15 +217,6 @@ def corroborate_locations(
             far.append(item)
     joined = join_same_view([i for i in places if i not in far])
     kept = [i for i in kept if i not in places or i in joined]
-    notices = []
-    if far:
-        names = "; ".join(scored(f.label, f.confidence) for f in far)
-        notices.append(
-            f"{len(far)} possible location(s) were not suggested: nothing in the speech or on-screen text names them, "
-            f"and they are more than {FAR_AWAY_KM:.0f} km from every matched place it does name: {names}.")
-    if dropped:
-        names = "; ".join(scored(d.label, d.confidence) for d in sorted(dropped, key=lambda d: -d.confidence))
-        notices.append(
-            f"{len(dropped)} possible location(s) were not suggested: Google matched them below {alone_min:.0%} "
-            f"confidence and nothing in the speech or on-screen text names them: {names}.")
-    return kept, notices
+    weak += [_weak(item, f"nothing in the speech or on-screen text names it, and it is more than {FAR_AWAY_KM:.0f} km "
+                         "from every matched place the programme does name") for item in far]
+    return kept + sorted(weak, key=lambda i: -i.confidence)

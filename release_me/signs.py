@@ -14,6 +14,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from typing import Any
 
 from .camera_shots import shots_at
 from .compliance import is_own_brand
@@ -108,7 +109,7 @@ def _finding(group: list[_Sign]) -> DetectedItem:
                            key=lambda a: a.start_s),
         attributes={"brand_kind": "sign", "wording": " ".join(s.text for s in group)},
         evidence=[Evidence(kind="ocr", detail=(
-            f"Read on screen in {len(shots)} different camera shots: {wording}. "
+            f"Read on screen in {len(shots)} camera shot{'' if len(shots) == 1 else 's'}: {wording}. "
             "Check whether it is a business or product name."))])
 
 
@@ -138,11 +139,12 @@ def _is_candidate(item: DetectedItem, title_words: set[str], own_brands: Sequenc
             and not title_words.intersection(words) and not is_own_brand(item.label, own_brands))
 
 
-def repeated_names(
+def read_names(
     texts: Sequence[DetectedItem], starts: Sequence[float], min_shots: int, *, title: str = "",
     own_brands: Sequence[str] = (), known: Sequence[str] = (), brands: Sequence[DetectedItem] = (),
-) -> list[DetectedItem]:
-    """Wording seen in at least ``min_shots`` camera shots, most often seen first.
+) -> tuple[list[DetectedItem], list[DetectedItem]]:
+    """Wording read on screen: what was seen in at least ``min_shots`` camera shots, most often seen first, and
+    separately what was seen in fewer, which only a project that asks for everything lists (``listing.py``).
 
     ``known`` holds the names of, and the lettering read on, the logos already reported, so nothing is listed
     twice. The channel's own logos belong in it too. ``brands`` are the logo findings with a name; wording mostly
@@ -163,4 +165,12 @@ def repeated_names(
         sign.shots |= shots_at((a.start_s for a in item.appearances), starts)
     repeated = sorted((s for s in signs if len(s.shots) >= min_shots), key=lambda s: -len(s.shots))
     others = _note_beside_brands(repeated, [b for b in brands if not is_own_brand(b.label, own_brands)], starts)
-    return [_finding(group) for group in _join_seen_together(others)]
+    fewer = sorted((s for s in signs if len(s.shots) < min_shots), key=lambda s: min(s.shots, default=0))
+    return ([_finding(group) for group in _join_seen_together(others)],
+            [_finding(group) for group in _join_seen_together(fewer)])
+
+
+def repeated_names(texts: Sequence[DetectedItem], starts: Sequence[float], min_shots: int,
+                   **about: Any) -> list[DetectedItem]:
+    """The first part of ``read_names``."""
+    return read_names(texts, starts, min_shots, **about)[0]

@@ -1,0 +1,27 @@
+{% extends "site.html" %}
+{% block content %}
+<h1>Projects</h1>
+<div class="meta">One project for each series. Episodes and release forms go inside.</div>
+{% if free_test %}<div class="callout">Your first scan is free if the video is {{ free_minutes }} minutes or shorter.</div>{% endif %}
+<div class="cols">
+  <section class="panel pad">
+    <h2 class="title">Your projects</h2>
+    <ul class="rows">
+    {% for r in rows %}
+      <li><a class="grow" href="/projects/{{ r.project.project_id }}"><strong>{{ r.project.name }}</strong>
+        <span class="mini">{{ r.episodes }} episode{{ "" if r.episodes == 1 else "s" }}{% if r.ready %} · {{ r.ready }} report{{ "" if r.ready == 1 else "s" }} ready{% endif %}</span></a>{{ icon("chevron-right") }}</li>
+    {% endfor %}
+    </ul>
+    {% if not rows %}<div class="empty">No projects yet. Start one with the form on this page.</div>{% endif %}
+  </section>
+  <section class="panel pad">
+    <h2 class="title">New project</h2>
+    <form class="site-form" method="post" action="/projects">
+      <label for="name">Name</label><input id="name" name="name" maxlength="100" required placeholder="Escape to the Country, Series 11">
+      <label for="own_brands">Channel and production company</label><input id="own_brands" name="own_brands" maxlength="500">
+      <div class="hint">Optional, separated by commas. Their own logos will not be flagged.</div>
+      <div class="buttons"><button class="primary">Create project</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

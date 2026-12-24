@@ -1,0 +1,8 @@
+{% extends "front.html" %}
+{% block content %}
+  <h1>Sign in</h1>
+  <p>Release Me checks a programme for faces, logos, places and facts that need clearing before broadcast.{% if free_minutes %} Your company's first test, up to {{ free_minutes }} minutes, is free.{% endif %}</p>
+  {% if failed %}<div class="callout bad" role="alert">That did not work. Please try again.</div>{% endif %}
+  {% for p in providers %}<a class="provider" href="{{ p.url }}">Continue with {{ p.name }}</a>
+  {% else %}<div class="callout warn">Signing in has not been set up on this server yet.</div>{% endfor %}
+{% endblock %}

@@ -64,6 +64,19 @@ class Hit:
     reply: dict[str, Any]
 
 
+def page_reader(client: GoogleApiClient) -> Callable[[bytes], str]:
+    """Reads one picture of a document, handwriting included (``DOCUMENT_TEXT_DETECTION``)."""
+    def read(picture: bytes) -> str:
+        [answer] = client.post_json(VISION_URL, {"requests": [{
+            "image": {"content": base64.b64encode(picture).decode("ascii")},
+            "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
+            "imageContext": {"languageHints": ["en"]}}]})["responses"]
+        if "error" in answer:
+            raise GoogleApiError("Google could not read this page")
+        return str(answer.get("fullTextAnnotation", {}).get("text", ""))
+    return read
+
+
 def appearance_ranges(positions: list[int], frames: list[Frame]) -> list[TimeRange]:
     """Merge detections in consecutive analysed frames into runs; see the module note."""
     ranges: list[TimeRange] = []

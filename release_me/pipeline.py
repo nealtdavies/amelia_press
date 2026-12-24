@@ -24,7 +24,7 @@ from .compliance import (
     is_possible_minor,
     sensitive_place_flag,
 )
-from .corroboration import NAME_JOIN, corroborate_locations, suggestion
+from .corroboration import NAME_JOIN, corroborate_locations, is_weak, suggestion
 from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .keyframes import evenly_sample, unique_frames
 from .masking import mask_frames
@@ -52,7 +52,7 @@ from .own_graphics import own_graphics_windows, remove_own_graphics
 from .pricing import MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
 from .rules import Thresholds
-from .signs import repeated_names
+from .signs import read_names
 from .trademarks import TRADEMARK_LABEL, merge_marks
 
 WORDLESS_BRANDS_NOTICE = (
@@ -258,7 +258,7 @@ def build_findings(
     reportable = [i for i in items if i.finding_type is not FindingType.IDENTIFIER]
     ctx = ProgrammeContext(
         identifiers=[i for i in items if i.finding_type is FindingType.IDENTIFIER],
-        locations=[i for i in items if i.finding_type is FindingType.LOCATION],
+        locations=[i for i in items if i.finding_type is FindingType.LOCATION and not is_weak(i)],
         archive=[i for i in items if i.finding_type is FindingType.ARTWORK
                  and i.attributes.get("material") == "archive"],
     )
@@ -276,6 +276,11 @@ def build_findings(
         if item.finding_type in (FindingType.LOGO, FindingType.ARTWORK):
             measures, flags = brand_prominence(item, transcript, thresholds, count_shots(item, starts))
             attributes.update(measures)
+            if (attributes.get("brand_kind") == "sign" and clearance is ClearanceStatus.NEEDS_REVIEW
+                    and int(measures["shots"]) < thresholds.recurrence_shots
+                    and all(f.severity is Severity.INFO for f in flags)):
+                clearance = ClearanceStatus.NOT_REQUIRED  # one shot of a shop front is fine
+                extra = [Evidence(kind="rule", detail="Seen in one camera shot only, and not in close-up")]
             if item.finding_type is FindingType.LOGO and is_own_brand(
                     item.label.removeprefix(TRADEMARK_LABEL), own_brands):
                 clearance, flags = ClearanceStatus.NOT_REQUIRED, []
@@ -502,14 +507,15 @@ def run_pipeline(
                                 "is connected (HSE-03).")
     ocr_items = [i for i in items if i.finding_type is FindingType.IDENTIFIER]
     items, own_notices = remove_own_graphics(items, own_graphics_windows(title, ocr_items), title)
-    items, location_notices = corroborate_locations(items, transcript, ocr_items)
-    provider_notices.extend([*own_notices, *location_notices])
+    items = corroborate_locations(items, transcript, ocr_items)
+    provider_notices.extend(own_notices)
     items = merge_marks(items)
     logos = [i for i in items if i.finding_type is FindingType.LOGO]
-    items += repeated_names(ocr_items, shot_starts(frames), thresholds.recurrence_shots, title=title,
-                            own_brands=own_brands,
-                            known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))],
-                            brands=[i for i in logos if "brand_kind" not in i.attributes])
+    signs, seen_once = read_names(
+        ocr_items, shot_starts(frames), thresholds.recurrence_shots, title=title, own_brands=own_brands,
+        known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))],
+        brands=[i for i in logos if "brand_kind" not in i.attributes])
+    items += signs
     if providers.badges is not None:
         def cover(chosen: list[Frame]) -> list[Frame]:
             nonlocal masked_frames
@@ -526,6 +532,7 @@ def run_pipeline(
         finally:
             shutil.rmtree(mask_dir, ignore_errors=True)
         plan.logo_readings += providers.badges.readings
+    items += seen_once  # after the badges, which need only the names that count
     if masked_frames:
         provider_notices.append(
             f"Faces of people not confirmed as adult, and anything that might be a face, were blacked out in "

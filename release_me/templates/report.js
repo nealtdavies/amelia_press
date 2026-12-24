@@ -104,14 +104,18 @@
   function savedReviewer() {
     try {
       const v = JSON.parse(localStorage.getItem(IDENTITY_KEY));
-      return v && v.name && v.initials ? v : null;
+      if (!v || !v.name || !v.initials) return null;
+      return !data.signed_in_as || v.name === data.signed_in_as ? v : null; // someone else used this computer
     } catch { return null; }
   }
+  // Signed in, the name is the account's and only the initials are asked for.
+  const withName = (v) => (data.signed_in_as ? { ...v, name: data.signed_in_as } : v);
   function saveReviewer(v) {
     try { localStorage.setItem(IDENTITY_KEY, JSON.stringify({ name: v.name, initials: v.initials })); } catch { /* private mode */ }
     renderAvatar();
   }
-  function identityProblem(v) {
+  function identityProblem(typed) {
+    const v = withName(typed);
     if (v.name.length < 2 || v.name.length > 80) return "Enter your full name.";
     if (!/^[A-Za-z]{2,5}$/.test(v.initials)) return "Initials must be 2-5 letters.";
     return "";
@@ -119,19 +123,21 @@
   async function ensureReviewer() {
     const have = savedReviewer();
     if (have) return have;
-    const v = await ask({
-      title: "Who is reviewing?",
+    const typed = await ask({
+      title: data.signed_in_as ? "Your initials" : "Who is reviewing?",
       intro: "Your name and initials are recorded against every decision and sign-off.",
       fields: identityFields(), submit: "Continue", validate: identityProblem,
     });
-    if (!v) return null;
+    if (!typed) return null;
+    const v = withName(typed);
     saveReviewer(v);
     return { name: v.name, initials: v.initials.toUpperCase() };
   }
   function identityFields() {
     const have = savedReviewer() || { name: "", initials: "" };
     return [
-      { name: "name", label: "Full name", value: have.name, type: "text", autocomplete: "name" },
+      ...(data.signed_in_as ? []
+        : [{ name: "name", label: "Full name", value: have.name, type: "text", autocomplete: "name" }]),
       { name: "initials", label: "Initials", value: have.initials, type: "text", maxLength: 5 },
     ];
   }
@@ -566,7 +572,7 @@
       const open = c.action_required + c.needs_review;
       const info = c.signoff
         ? h("div", { class: c.signoff_stale ? "signed-by stale" : "signed-by" },
-            c.signoff_stale ? "Signed against an earlier version of the analysis. Re-open and sign again."
+            c.signoff_stale ? "Signed before this list of findings changed. Re-open and sign again."
               : `Signed ${c.signoff.initials} · ${c.signoff.reviewer} · ${when(c.signoff.signed_at)}`)
         : h("div", { class: "counts" }, open ? `${open} still to resolve` : "Ready to sign");
       const button = c.signoff
@@ -582,7 +588,7 @@
   }
 
   async function signOff(c) {
-    const v = await ask({
+    const typed = await ask({
       title: `Sign off ${c.label}`,
       intro: `${c.total} finding${c.total === 1 ? "" : "s"} in this category. Your name and initials are recorded with the time.`,
       fields: [...identityFields(), { name: "confirm", type: "checkbox",
@@ -590,19 +596,21 @@
       submit: "Sign off",
       validate: (x) => identityProblem(x) || (x.confirm ? "" : "Tick the box to confirm."),
     });
-    if (!v) return;
+    if (!typed) return;
+    const v = withName(typed);
     saveReviewer(v);
     await act("signoffs", { category: c.category, confirm: v.confirm, reviewer: { name: v.name, initials: v.initials } });
   }
 
   async function reopen(c) {
-    const v = await ask({
+    const typed = await ask({
       title: `Re-open ${c.label}`, intro: "The sign-off is removed and the reason is kept in the audit trail.",
       fields: [...identityFields(), { name: "reason", type: "textarea", label: "Reason" }],
       submit: "Re-open",
       validate: (x) => identityProblem(x) || (x.reason ? "" : "Give a reason."),
     });
-    if (!v) return;
+    if (!typed) return;
+    const v = withName(typed);
     saveReviewer(v);
     await act("reopen", { category: c.category, reason: v.reason, reviewer: { name: v.name, initials: v.initials } });
   }
@@ -685,7 +693,7 @@
   $("#avatar").addEventListener("click", async () => {
     const v = await ask({ title: "Reviewer", intro: "Recorded against every decision and sign-off made in this browser.",
       fields: identityFields(), submit: "Save", validate: identityProblem });
-    if (v) saveReviewer(v);
+    if (v) saveReviewer(withName(v));
   });
 
   renderTicks();

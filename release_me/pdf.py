@@ -109,6 +109,7 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
     outstanding = [(CATEGORY_LABELS[state.categories[f.finding_id]], f)
                    for f in report.findings if state.buckets[f.finding_id] is not Bucket.CLEARED]
     gaps, scan_notes = split_notices(report.notices)
+    signed = [c.signoff for c in overview.categories if c.signoff and not c.signoff_stale]
     return _env.get_template("report_pdf.html").render(
         key_points=key_points(report), gaps=gaps, scan_notes=scan_notes,
         report=report, overview=overview, sections=sections,
@@ -119,6 +120,8 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
         examples=examples, shots_eligible=shots.eligible, shots_omitted=shots.omitted,
         shots_shown=len(shots.images),
         audit=state.audit,
+        who_signed=("Each name is that of the signed-in account." if signed and all(s.user_id for s in signed) else
+                    "Names typed without signing in are not an authenticated identity." if signed else ""),
         duration=_hms(report.media.duration_s),
         generated=_stamp(generated_at), analysed=_stamp(report.generated_at),
         stamp=_stamp,

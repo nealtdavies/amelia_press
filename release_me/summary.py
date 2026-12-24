@@ -18,7 +18,7 @@ VISIT_GAP_S = 5.0
 _SETTLED = (ClearanceStatus.LIKELY_CLEARED, ClearanceStatus.NOT_REQUIRED)
 # A notice containing one of these says something was NOT covered or cannot be relied on, so it is never folded away.
 _GAP_WORDS = ("not checked", "were not analysed", "were not checked", "not identified", "not configured", "could not",
-              "too alike", "be an animal or", "mock", "placeholder", "upload quality")
+              "too alike", "not listed", "be an animal or", "mock", "placeholder", "upload quality")
 
 
 class KeyPoint(BaseModel):

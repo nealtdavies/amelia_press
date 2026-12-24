@@ -5,8 +5,9 @@ release paperwork, and get an interactive report of every **person, logo, artwor
 item, location and music cue**, with timecodes, confidence scores, evidence and
 clearance status.
 
-> **Status: v0.4.** The full pipeline runs end to end. Local face analysis (OpenCV) is
-> implemented; the paid analysers are still **mocks**. Each job is held to a **cost budget** of $6 per
+> **Status: v0.5.** Sign-in, projects, release-form reading, scan settings and the free test are in
+> ([`docs/ACCOUNTS.md`](docs/ACCOUNTS.md)); payment is still a stand-in that approves everything. The full pipeline runs end to end. Local face analysis (OpenCV) is
+> implemented, and so are the Google ones (`google` provider set); by default the paid analysers are **mocks**. Each job is held to a **cost budget** of $6 per
 > 45 minutes, scaled up for longer programmes (up to 3 hours); about $3.76 per 45 min; fact checks run on top for every fact found ($0.085 each). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
 > and s9 (children)**, the **Ofcom Broadcasting Code** (s1, s7, s8, s9) and house policy (anyone
 > under 18 or clearly young is a child; incidental adults; facts need three approved sources),
@@ -17,6 +18,7 @@ clearance status.
 
 * Python 3.11+
 * FFmpeg 5.1+ with the `libx264` and `aac` encoders (`ffmpeg`, `ffprobe` on `PATH`)
+* Poppler (`pdftotext`, `pdftoppm`, `pdfinfo` on `PATH`) to read release forms
 * For the PDF report: the Pango and HarfBuzz-Subset system libraries and at least one font family,
   see [`docs/REVIEW.md`](docs/REVIEW.md#system-requirements-for-the-pdf)
 
@@ -25,8 +27,8 @@ clearance status.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/uvicorn release_me.api:app --reload
-# open http://localhost:8000 and upload a video plus examples/releases_sample.csv
+RELEASE_ME_AUTH_MODE=dev .venv/bin/uvicorn release_me.api:app --reload
+# open http://localhost:8000, make a project and an episode, then add examples/releases_sample.csv and a video
 ```
 
 Configuration is via environment variables, listed in [`.env.example`](.env.example).
@@ -65,10 +67,12 @@ guard, the full pipeline, HTML escaping, the HTTP API, the reviewer workflow and
 
 ## API
 
+Every route needs a signed-in member of the company that owns the item, except sign-in and `/healthz`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/` | Upload page |
-| `POST` | `/api/jobs` | Multipart: `title`, `video`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (GBP 1.00 per started minute) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
+| `GET` | `/`, `/projects/{id}`, `/episodes/{id}`, `/forms/{id}`, `/team` | The site's pages |
+| `POST` | `/api/jobs` | Multipart: `video` and either `episode_id` or, for a one-off, `title`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (GBP 1.00 per started minute) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
 | `POST` | `/api/jobs/{id}/checkout` | Start payment. The stub gateway approves it immediately and queues processing |
 | `GET` | `/api/jobs/{id}` | Job status |
 | `GET` | `/api/jobs/{id}/report` | Report (JSON) |

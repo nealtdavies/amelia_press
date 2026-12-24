@@ -54,7 +54,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     from .google_pictures import GooglePictureProvider
     from .google_speech import DEFAULT_LANGUAGE, LANGUAGE_ENV, GoogleSpeechProvider
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
-                                GoogleWebProvider, lettering_reader)
+                                GoogleWebProvider, lettering_reader, page_reader)
     from ..animals import AnimalCheck
     from ..badges import ClothingBadges, OwlBadgeBackend
     from ..age import OnnxAgeBackend
@@ -76,6 +76,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         facts=GoogleFactCheckProvider.from_env(),  # None until a Vertex AI key is configured
         badges=ClothingBadges(picture_model, lettering_reader(client)),
         animals=AnimalCheck(picture_model),
+        read_page=page_reader(client),
     )
 
 

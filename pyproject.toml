@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "release-me"
-version = "0.4.0"
+version = "0.5.0"
 description = "Release Me: automated rights & clearance analysis for broadcast media."
 requires-python = ">=3.11"
 dependencies = [
@@ -16,10 +16,13 @@ dependencies = [
     "pillow>=10",
     "numpy>=1.26",
     "weasyprint>=70,<71",
+    "authlib>=1.6,<2",
+    "httpx2>=2.0",
+    "itsdangerous>=2.2,<3",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx2>=2.0", "opencv-python-headless>=4.8", "onnxruntime>=1.20", "audd>=1.5,<2", "ruff>=0.17", "mypy>=2.5"]
+dev = ["pytest>=8", "opencv-python-headless>=4.8", "onnxruntime>=1.20", "audd>=1.5,<2", "ruff>=0.17", "mypy>=2.5"]
 local = ["opencv-python-headless>=4.8", "onnxruntime>=1.20"]
 audd = ["audd>=1.5,<2"]
 

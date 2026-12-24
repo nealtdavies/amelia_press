@@ -23,6 +23,7 @@ from production documents, on-screen captions or the programme's own audio.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -120,6 +121,7 @@ class ProviderSet:
         facts: FactCheckProvider | None = None,
         badges: ClothingBadges | None = None,
         animals: AnimalCheck | None = None,
+        read_page: Callable[[bytes], str] | None = None,
     ) -> None:
         self.name = name
         self.faces = faces
@@ -128,4 +130,5 @@ class ProviderSet:
         self.speech = speech
         self.facts = facts
         self.badges = badges  # unnamed badges on clothing (HSE-08), found on our own server
+        self.read_page = read_page  # the words on a picture of a release form
         self.animals = animals  # keeps pets off the list of people, also on our own server

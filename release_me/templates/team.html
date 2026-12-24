@@ -1,0 +1,20 @@
+{% extends "site.html" %}
+{% block content %}
+<h1>Team</h1>
+<div class="meta">Everyone here can see all of {{ company.name }}'s projects.</div>
+<div class="cols">
+  <section class="panel pad"><ul class="rows">
+  {% for m in members %}
+    <li><div class="grow"><strong>{{ m.name }}</strong><span class="mini">{{ m.email }}</span></div>
+      {% if m.role.value == "owner" %}<span class="pill blue">Owner</span>
+      {% elif is_owner %}<form method="post" action="/team/{{ m.user_id }}/remove"><button class="plain">Remove</button></form>{% endif %}</li>
+  {% endfor %}</ul></section>
+  {% if is_owner %}
+  <section class="panel pad"><h2 class="title">Invite someone</h2>
+    {% if invite_url %}<p class="note">Send this link to one person. It works once, for {{ invite_days }} days, and is not shown again.</p>
+    <input class="link-box" readonly value="{{ invite_url }}" aria-label="Invitation link">
+    {% else %}<p class="note">Makes a link that lets one person join. They sign in with their own Google or Microsoft account.</p>
+    <form method="post" action="/team/invitations"><button class="primary">Make an invitation link</button></form>{% endif %}
+  </section>{% endif %}
+</div>
+{% endblock %}

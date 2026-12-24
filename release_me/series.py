@@ -9,6 +9,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 from .compliance import flag, normalise_label
+from .listing import is_one_shot_wording
 from .models import FindingType, Report, RuleFlag, Severity, utcnow
 from .rules import Thresholds
 
@@ -53,6 +54,8 @@ def build_series_report(
         seen_here: set[str] = set()
         for f in report.findings:
             if f.finding_type not in (FindingType.LOGO, FindingType.ARTWORK):
+                continue
+            if is_one_shot_wording(f):  # any lettering at all: far too much of it to add up
                 continue
             key = normalise_label(f.label)
             t = totals.setdefault(key, {"label": f.label, "episodes": [], "appearances": 0,

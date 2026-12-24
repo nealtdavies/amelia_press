@@ -86,14 +86,14 @@
   <tbody>
   {% for c in overview.categories %}
     <tr><td><b>{{ c.label }}</b></td><td class="num">{{ c.total }}</td><td class="num">{{ c.action_required }}</td><td class="num">{{ c.needs_review }}</td><td class="num">{{ c.cleared }}</td>
-      <td>{% if c.signoff and not c.signoff_stale %}<b>{{ c.signoff.initials }}</b> · {{ stamp(c.signoff.signed_at) }}{% elif c.signoff %}Stale: analysis changed{% else %}Not signed{% endif %}</td></tr>
+      <td>{% if c.signoff and not c.signoff_stale %}<b>{{ c.signoff.initials }}</b> · {{ stamp(c.signoff.signed_at) }}{% elif c.signoff %}To be signed again: the list of findings changed{% else %}Not signed{% endif %}</td></tr>
   {% endfor %}
     <tr><th>Total</th><th class="num">{{ overview.total }}</th><th class="num">{{ overview.action_required }}</th><th class="num">{{ overview.needs_review }}</th><th class="num">{{ overview.cleared }}</th><th></th></tr>
   </tbody>
 </table>
 
 <h2>Reviewer sign-off</h2>
-<p class="small muted">Each reviewer confirmed that they reviewed every finding in the category and are happy with it. Names and initials were typed by the reviewer; they are not an authenticated identity.</p>
+<p class="small muted">Each reviewer confirmed that they reviewed every finding in the category and are happy with it. {{ who_signed }}</p>
 {% for c in overview.categories %}
   {% if c.signoff and not c.signoff_stale %}
   <div class="signbox"><span class="initials">{{ c.signoff.initials }}</span><span class="who">{{ c.signoff.reviewer }}</span>
@@ -156,7 +156,7 @@
 
 <h2>Limits of this report</h2>
 {% if scan_notes %}<ul class="small">{% for notice in scan_notes %}<li>{{ notice }}</li>{% endfor %}</ul>{% endif %}
-<p class="small">This report comes from AI-assisted screening followed by human review. The scan does not establish any legal requirement, and a flag is not a finding of breach. Reviewer identities are typed names and initials, not authenticated accounts. A sign-off covers only the analysis whose digest is shown on the first page.</p>
+<p class="small">This report comes from AI-assisted screening followed by human review. The scan does not establish any legal requirement, and a flag is not a finding of breach. A sign-off covers only the analysis whose digest is shown on the first page.</p>
 
 </body>
 </html>

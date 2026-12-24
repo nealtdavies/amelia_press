@@ -1,0 +1,47 @@
+{% extends "site.html" %}
+{% from "_forms.html" import release_forms %}
+{% block crumb %}<a href="/">Projects</a> {{ icon("chevron-right", 15) }} <strong>{{ project.name }}</strong>{% endblock %}
+{% block content %}
+<div class="headrow"><div><h1>{{ project.name }}</h1></div>
+  {% if any_ready %}<div class="headright"><a class="secondary" href="/series?name={{ project.name|urlencode }}">{{ icon("layout-grid") }} Brand totals for the series</a></div>{% endif %}</div>
+<div class="cols">
+  <div>
+    <section class="panel pad">
+      <h2 class="title">Episodes</h2>
+      <ul class="rows">
+      {% for r in rows %}
+        <li><a class="grow" href="/episodes/{{ r.episode.episode_id }}"><strong>{{ r.episode.title }}</strong>
+          <span class="mini">{% if r.episode.transmission_date %}Transmits {{ r.episode.transmission_date.strftime("%d %b %Y") }} · {% endif %}{{ r.forms }} form file{{ "" if r.forms == 1 else "s" }}</span></a>
+          <span class="pill {{ r.status[1] }}">{{ r.status[0] }}</span></li>
+      {% endfor %}
+      </ul>
+      {% if not rows %}<div class="empty">No episodes yet.</div>{% endif %}
+      <form class="site-form" method="post" action="/projects/{{ project.project_id }}/episodes">
+        <label for="title">Add an episode</label><input id="title" name="title" maxlength="100" required placeholder="Episode 1">
+        <label for="tx">Transmission date (optional)</label><input id="tx" name="transmission_date" type="date">
+        <div class="buttons"><button class="primary">Add episode</button></div>
+      </form>
+    </section>
+    {{ release_forms(files, forms_url, "Forms for the whole series", "These count for every episode, such as the presenter's.") }}
+  </div>
+  <section class="panel pad">
+    <h2 class="title">What to list</h2>
+    <p class="note">Every scan looks for everything. This decides how much of it is shown, and you can change it at any time without scanning again. Possible children, artwork, music and facts are always listed in full.</p>
+    <form class="site-form" method="post" action="/projects/{{ project.project_id }}/settings">
+      {% for key, (heading, options) in choices.items() %}
+      <fieldset><legend>{{ heading }}</legend>
+        {% for level, text in options.items() %}
+        <label class="choice"><input type="radio" name="{{ key }}" value="{{ level.value }}"{% if project.levels[key] == level %} checked{% endif %}>
+          <span>{{ {"everything": "Everything", "standard": "Standard", "prominent": "Prominent only"}[level.value] }}<span>{{ text }}</span></span></label>
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+      <label for="own_brands">Channel and production company</label>
+      <input id="own_brands" name="own_brands" maxlength="500" value="{{ project.own_brands|join(', ') }}">
+      <div class="hint">Their own logos are not flagged. A change here applies to videos uploaded afterwards.</div>
+      <div class="buttons"><button class="primary">Save</button></div>
+    </form>
+  </section>
+</div>
+{% if user.role.value == "owner" and not rows %}<form method="post" action="/projects/{{ project.project_id }}/delete"><button class="plain">Delete this project</button></form>{% endif %}
+{% endblock %}

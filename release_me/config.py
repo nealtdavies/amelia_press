@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ALLOWED_VIDEO_EXTENSIONS: frozenset[str] = frozenset(
@@ -41,6 +41,15 @@ class Settings:
     delete_source_after_processing: bool
     keep_proxy: bool
     proxy_height: int
+    auth_mode: str
+    base_url: str
+    google_client_id: str
+    microsoft_client_id: str
+    free_test_minutes: int
+    # Secrets: never shown when the settings are printed or logged.
+    session_secret: str = field(repr=False)
+    google_client_secret: str = field(repr=False)
+    microsoft_client_secret: str = field(repr=False)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -70,4 +79,12 @@ class Settings:
             ),
             keep_proxy=_env_bool("RELEASE_ME_KEEP_PROXY", True),
             proxy_height=int(os.environ.get("RELEASE_ME_PROXY_HEIGHT", "480")),
+            auth_mode=os.environ.get("RELEASE_ME_AUTH_MODE", "oidc"),
+            base_url=os.environ.get("RELEASE_ME_BASE_URL", "http://localhost:8000").rstrip("/"),
+            google_client_id=os.environ.get("RELEASE_ME_GOOGLE_CLIENT_ID", ""),
+            microsoft_client_id=os.environ.get("RELEASE_ME_MICROSOFT_CLIENT_ID", ""),
+            free_test_minutes=int(os.environ.get("RELEASE_ME_FREE_TEST_MINUTES", "10")),
+            session_secret=os.environ.get("RELEASE_ME_SESSION_SECRET", ""),
+            google_client_secret=os.environ.get("RELEASE_ME_GOOGLE_CLIENT_SECRET", ""),
+            microsoft_client_secret=os.environ.get("RELEASE_ME_MICROSOFT_CLIENT_SECRET", ""),
         )

@@ -1,0 +1,58 @@
+/* Projects, episodes, forms, team and sign-in. Builds on report.css: same colours, sidebar, panels and buttons. */
+#rm .panel.pad { padding: 16px; }
+#rm .stack { display: grid; gap: 14px; margin-top: 18px; }
+#rm .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; margin-top: 18px; align-items: start; }
+#rm .cols > div { display: grid; gap: 14px; }
+#rm h2.title { font-size: 14px; font-weight: 700; margin: 0 0 4px; }
+#rm p.note { font-size: 12px; color: var(--sub); margin: 0 0 12px; }
+#rm .rows { list-style: none; margin: 0; padding: 0; }
+#rm .rows li { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-top: 1px solid var(--line); }
+#rm .rows li:first-child { border-top: 0; }
+#rm .rows .grow { flex: 1; min-width: 0; }
+#rm .rows strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+#rm .rows a:hover strong { color: var(--teal); }
+#rm .rows .mini { font-size: 11.5px; }
+#rm .empty { padding: 14px 0 4px; font-size: 12.5px; color: var(--sub); }
+#rm .site-form label { display: block; font-size: 12px; font-weight: 600; margin: 12px 0 5px; }
+#rm .site-form label:first-of-type { margin-top: 0; }
+#rm .site-form input:not([type=checkbox], [type=radio]), #rm .site-form select {
+  width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 10px; background: var(--surface2);
+  color: var(--ink); font-size: 16px; }
+#rm .site-form .hint { font-size: 11.5px; color: var(--sub); margin: 5px 0 0; }
+#rm .site-form .tick { display: flex; gap: 9px; align-items: flex-start; font-weight: 500; font-size: 12.5px; }
+#rm .site-form .tick input { margin-top: 2px; accent-color: #0e9292; }
+#rm .site-form .buttons { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+#rm fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+#rm legend { font-size: 12.5px; font-weight: 700; padding: 0; margin-bottom: 6px; }
+#rm .choice { display: flex !important; gap: 9px; align-items: flex-start; margin: 0 !important; padding: 7px 8px; border-radius: 7px; font-weight: 500 !important; }
+#rm .choice:hover { background: var(--surface2); }
+#rm .choice input { margin-top: 3px; accent-color: #0e9292; }
+#rm .choice span span { display: block; color: var(--sub); font-size: 11.5px; }
+#rm .plain { border: 0; background: none; color: var(--sub); font-size: 11.5px; padding: 6px; text-decoration: underline; }
+#rm .plain:hover { color: var(--red); }
+#rm .callout { background: var(--teal-bg); color: var(--teal); border-radius: 9px; padding: 11px 13px; font-size: 12.5px; margin-top: 14px; }
+#rm .callout.bad { background: var(--red-bg); color: var(--red); }
+#rm .callout.warn { background: var(--amber-bg); color: var(--amber); }
+#rm .big { font-size: 24px; font-weight: 700; letter-spacing: -.8px; }
+#rm progress { width: 100%; height: 9px; accent-color: #087f82; margin-top: 12px; }
+#rm .link-box { display: block; width: 100%; font: 12px ui-monospace, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface2); color: var(--ink); }
+#rm .original { width: 100%; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+#rm .original + .original { margin-top: 10px; }
+#rm #person label:first-child { margin-top: 12px; }
+#rm [hidden] { display: none !important; }
+#rm .side form { margin: 0; }
+#rm .side .signout { color: #9eb3c5; font-size: 11px; padding: 0; text-decoration: underline; }
+#rm .who { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+
+/* signing in: one card in the middle */
+#rm.front { max-width: 430px; margin: 8vh auto 0; border-radius: 16px; background: var(--surface); padding: 30px; }
+#rm.front .brand { justify-content: flex-start; color: var(--ink); font-size: 19px; padding: 0; margin-bottom: 20px; }
+#rm.front .brand em { color: var(--teal); }
+#rm.front h1 { font-size: 22px; }
+#rm.front p { font-size: 13px; color: var(--sub); }
+#rm.front .provider { display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 9px; padding: 13px; font-size: 14px; font-weight: 600; margin-top: 10px; background: var(--surface); }
+#rm.front .provider:hover { background: var(--surface2); }
+
+@media (max-width: 570px) { #rm .top .topright.mini { display: none; } }
+@media (max-width: 900px) { #rm .cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 570px) { #rm.front { margin-top: 0; min-height: 100vh; padding-top: 12vh; } }

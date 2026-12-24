@@ -8,12 +8,15 @@ The production adapter is Stripe Checkout, fulfilling on the
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Protocol
 
 from .config import Settings
 from .models import Job
+
+log = logging.getLogger(__name__)
 
 
 def quote_pence(duration_s: float, block_minutes: int, price_per_block_pence: int) -> int:
@@ -24,6 +27,12 @@ def quote_pence(duration_s: float, block_minutes: int, price_per_block_pence: in
     """
     blocks = max(1, math.ceil(duration_s / (block_minutes * 60)))
     return blocks * price_per_block_pence
+
+
+def price_text(pence: int, currency: str) -> str:
+    """"£45.00", or "45.00 USD" where we have no sign for the currency."""
+    amount = f"{pence / 100:,.2f}"
+    return f"£{amount}" if currency.lower() == "gbp" else f"{amount} {currency.upper()}"
 
 
 @dataclass(frozen=True)
@@ -45,5 +54,7 @@ class StubBillingGateway:
 
 def get_billing_gateway(settings: Settings) -> BillingGateway:
     if settings.billing_mode == "stub":
+        if settings.base_url.startswith("https://"):
+            log.warning("payments are not set up: every scan on this public site is free")
         return StubBillingGateway()
     raise NotImplementedError(f"Billing mode '{settings.billing_mode}' is not implemented yet")

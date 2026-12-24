@@ -9,6 +9,9 @@ import pytest
 
 # Isolate the module-level app's data directory before any import of release_me.api.
 os.environ.setdefault("RELEASE_ME_DATA_DIR", tempfile.mkdtemp(prefix="release-me-test-"))
+# Tests that are not about signing in or the free test run as one local developer who pays for everything.
+os.environ["RELEASE_ME_AUTH_MODE"] = "dev"
+os.environ["RELEASE_ME_FREE_TEST_MINUTES"] = "0"
 
 ROOT = Path(__file__).resolve().parent.parent
 

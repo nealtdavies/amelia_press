@@ -1,0 +1,273 @@
+"""The pages people use: projects, episodes, release forms and the team.
+
+Each button is an ordinary form that posts and comes back to the page, so everything but the video upload works
+without JavaScript. The company check is in the stores: a project, episode or form that belongs to someone else is
+"not found".
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, File, Form, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+
+from .accounts import INVITE_DAYS, AccountError, AccountStore, Role, User, clean_text
+from .auth import Member, SignedIn
+from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
+from .formreader import FORM_EXTENSIONS, page_count, page_picture, read_form
+from .listing import LEVEL_CHOICES, Level, ScanLevels
+from .models import Job, JobStatus, ReleaseRecord
+from .pages import render_page
+from .projects import Episode, Project, ProjectStore, ReleaseFile, parse_brands
+from .providers.base import ProviderSet
+from .releases import ReleaseParseError, parse_releases
+from .storage import JobStore
+from .uploads import MAX_FORM_BYTES, extension, save_upload
+
+RELEASE_TYPES = {"contributor": "Person", "location": "Location", "material": "Artwork, logo or archive",
+                 "music": "Music"}
+STATUS_TEXT = {None: ("No video yet", "blue"), JobStatus.AWAITING_PAYMENT: ("Ready to scan", "amber"),
+               JobStatus.QUEUED: ("Waiting to start", "blue"), JobStatus.PROCESSING: ("Scanning", "blue"),
+               JobStatus.COMPLETE: ("Report ready", "green"), JobStatus.FAILED: ("Scan failed", "red")}
+BUSY = (JobStatus.QUEUED, JobStatus.PROCESSING)
+FormText = Annotated[str, Form(max_length=2000)]
+_MEDIA = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+          ".csv": "text/plain; charset=utf-8", ".json": "text/plain; charset=utf-8"}
+
+
+def _day(value: str) -> date | None:
+    try:
+        return date.fromisoformat(value) if value.strip() else None
+    except ValueError:
+        raise AccountError("Enter the transmission date as a date.", 422) from None
+
+
+def _back(path: str) -> RedirectResponse:
+    return RedirectResponse(path, 303)
+
+
+def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, projects: ProjectStore,
+                providers: ProviderSet) -> APIRouter:
+    router = APIRouter(default_response_class=HTMLResponse)
+
+    def page(template: str, user: User, title: str, active: str = "projects", **values: Any) -> str:
+        company = accounts.company(user.company_id) if user.company_id else None
+        return render_page(template, title=title, user=user, company=company, active=active,
+                           can_sign_out=settings.auth_mode != "dev", **values)
+
+    def job_of(episode: Episode) -> Job | None:
+        return jobs.get(episode.job_id) if episode.job_id else None
+
+    def owner(user: User) -> User:
+        if user.role is not Role.OWNER:
+            raise AccountError("Only the owner of your company can do this.", 403)
+        return user
+
+    # ---- joining: signed in, not yet in a company
+    @router.get("/welcome")
+    def welcome(user: SignedIn) -> Response:
+        if user.company_id is not None:
+            return _back("/")
+        return HTMLResponse(page("welcome.html", user, "Welcome", free_minutes=settings.free_test_minutes))
+
+    @router.post("/welcome")
+    def name_company(user: SignedIn, company: FormText) -> Response:
+        accounts.create_company(user.user_id, company)
+        return _back("/")
+
+    @router.get("/join/{token}")
+    def invitation(token: str, user: SignedIn) -> str:
+        return page("join.html", user, "Invitation", invited_to=accounts.invited_company(token), token=token)
+
+    @router.post("/join/{token}")
+    def join(token: str, user: SignedIn) -> Response:
+        accounts.accept_invite(user.user_id, token)
+        return _back("/")
+
+    # ---- the team
+    def team_page(user: User, invite_url: str | None = None) -> str:
+        return page("team.html", user, "Team", active="team", members=accounts.members(user.company_id or ""),
+                    is_owner=user.role is Role.OWNER, invite_url=invite_url, invite_days=INVITE_DAYS)
+
+    @router.get("/team")
+    def team(user: Member) -> str:
+        return team_page(user)
+
+    @router.post("/team/invitations")
+    def invite(user: Member) -> str:
+        return team_page(user, f"{settings.base_url}/join/{accounts.invite(user)}")
+
+    @router.post("/team/{user_id}/remove")
+    def remove(user_id: str, user: Member) -> Response:
+        accounts.remove_member(user, user_id)
+        return _back("/team")
+
+    # ---- projects
+    @router.get("/")
+    def home(user: Member) -> str:
+        rows = []
+        for project in projects.projects(user.company_id or ""):
+            found = [job_of(e) for e in projects.episodes(project)]
+            rows.append({"project": project, "episodes": len(found),
+                         "ready": sum(j is not None and j.status is JobStatus.COMPLETE for j in found)})
+        return page("projects.html", user, "Projects", rows=rows, free_minutes=settings.free_test_minutes,
+                    free_test=settings.free_test_minutes > 0 and accounts.free_test_available(user))
+
+    @router.post("/projects")
+    def add_project(user: Member, name: FormText, own_brands: FormText = "") -> Response:
+        project = projects.create(user.company_id or "", name, parse_brands(own_brands))
+        return _back(f"/projects/{project.project_id}")
+
+    @router.get("/projects/{project_id}")
+    def project_page(project_id: str, user: Member) -> str:
+        project = projects.project(project_id, user.company_id)
+        rows, any_ready = [], False
+        for episode in projects.episodes(project):
+            job = job_of(episode)
+            any_ready |= job is not None and job.status is JobStatus.COMPLETE
+            rows.append({"episode": episode, "status": STATUS_TEXT[job.status if job else None],
+                         "forms": len(projects.files(project_id, episode.episode_id))})
+        return page("project.html", user, project.name, project=project, rows=rows, choices=LEVEL_CHOICES,
+                    files=projects.files(project_id, None), forms_url=f"/projects/{project_id}/forms",
+                    any_ready=any_ready)
+
+    @router.post("/projects/{project_id}/settings")
+    def change_settings(project_id: str, user: Member, logos: Annotated[Level, Form()],
+                        people: Annotated[Level, Form()], places: Annotated[Level, Form()],
+                        own_brands: FormText = "") -> Response:
+        projects.change(projects.project(project_id, user.company_id),
+                        ScanLevels(logos=logos, people=people, places=places), parse_brands(own_brands))
+        return _back(f"/projects/{project_id}")
+
+    @router.post("/projects/{project_id}/delete")
+    def delete_project(project_id: str, user: Member) -> Response:
+        projects.delete_project(projects.project(project_id, owner(user).company_id))
+        return _back("/")
+
+    # ---- episodes
+    @router.post("/projects/{project_id}/episodes")
+    def add_episode(project_id: str, user: Member, title: FormText, transmission_date: FormText = "") -> Response:
+        project = projects.project(project_id, user.company_id)
+        return _back(f"/episodes/{projects.add_episode(project, title, _day(transmission_date)).episode_id}")
+
+    @router.get("/episodes/{episode_id}")
+    def episode_page(episode_id: str, user: Member) -> str:
+        project, episode = projects.episode(episode_id, user.company_id)
+        job = job_of(episode)
+        return page("episode.html", user, episode.title, project=project, episode=episode, job=job,
+                    status=STATUS_TEXT[job.status if job else None], busy=job is not None and job.status in BUSY,
+                    can_upload=job is None or job.status in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED),
+                    files=projects.files(project.project_id, episode_id), forms_url=f"/episodes/{episode_id}/forms",
+                    series_files=projects.files(project.project_id, None))
+
+    @router.post("/episodes/{episode_id}/delete")
+    def delete_episode(episode_id: str, user: Member) -> Response:
+        project, episode = projects.episode(episode_id, owner(user).company_id)
+        job = job_of(episode)
+        if job is not None and job.status in BUSY:
+            raise AccountError("Wait for the scan to finish before deleting this episode.")
+        projects.delete_episode(episode)
+        if job is not None:
+            jobs.delete(job.job_id)
+        return _back(f"/projects/{project.project_id}")
+
+    # ---- release forms
+    async def take_file(user: User, project: Project, episode_id: str | None, upload: UploadFile) -> ReleaseFile:
+        suffix = extension(upload, FORM_EXTENSIONS | ALLOWED_RELEASE_EXTENSIONS, "form")
+        file = ReleaseFile(file_id=str(uuid.uuid4()), project_id=project.project_id, episode_id=episode_id,
+                           filename=Path(upload.filename or "form").name[:120], suffix=suffix, uploaded_by=user.name)
+        path = projects.file_path(file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            await save_upload(upload, path, MAX_FORM_BYTES)
+            if suffix in ALLOWED_RELEASE_EXTENSIONS:
+                file.records, file.confirmed_by = await run_in_threadpool(parse_releases, path), user.name
+            else:
+                file.draft = await run_in_threadpool(read_form, path, providers.read_page)
+            return projects.save_file(file)
+        except ReleaseParseError as exc:
+            path.unlink(missing_ok=True)
+            raise AccountError(f"{file.filename} could not be used: {exc}", 422) from exc
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+
+    def after_forms(taken: list[ReleaseFile], page_url: str) -> RedirectResponse:
+        to_check = next((f for f in taken if f.draft is not None), None)
+        return _back(f"/forms/{to_check.file_id}" if to_check else page_url)
+
+    @router.post("/projects/{project_id}/forms")
+    async def add_series_forms(project_id: str, user: Member, forms: list[UploadFile] = File(...)) -> Response:
+        project = projects.project(project_id, user.company_id)
+        return after_forms([await take_file(user, project, None, f) for f in forms], f"/projects/{project_id}")
+
+    @router.post("/episodes/{episode_id}/forms")
+    async def add_episode_forms(episode_id: str, user: Member, forms: list[UploadFile] = File(...)) -> Response:
+        project, _ = projects.episode(episode_id, user.company_id)
+        return after_forms([await take_file(user, project, episode_id, f) for f in forms], f"/episodes/{episode_id}")
+
+    def home_of(file: ReleaseFile) -> str:
+        return f"/episodes/{file.episode_id}" if file.episode_id else f"/projects/{file.project_id}"
+
+    @router.get("/forms/{file_id}")
+    def form_page(file_id: str, user: Member) -> str:
+        project, file = projects.file(file_id, user.company_id)
+        return page("form.html", user, file.filename, project=project, file=file, back=home_of(file),
+                    types=RELEASE_TYPES, is_form=(is_form := file.suffix in FORM_EXTENSIONS),
+                    pages=page_count(projects.file_path(file)) if is_form else 0,
+                    record=file.records[0] if file.records else None)
+
+    @router.get("/forms/{file_id}/pages/{number}")
+    def form_picture(file_id: str, number: int, user: Member) -> Response:
+        _, file = projects.file(file_id, user.company_id)
+        path = projects.file_path(file)
+        shown = file.suffix in FORM_EXTENSIONS and 1 <= number <= page_count(path)
+        if not shown or not (picture := page_picture(path, number)):
+            raise AccountError("That page cannot be shown.", 404)
+        return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
+    @router.get("/forms/{file_id}/original")
+    def original(file_id: str, user: Member) -> FileResponse:
+        _, file = projects.file(file_id, user.company_id)
+        # An uploaded file is not to be trusted: the type comes from our own list and browsers may not guess another.
+        return FileResponse(projects.file_path(file), media_type=_MEDIA[file.suffix], filename=file.filename,
+                            content_disposition_type="inline",
+                            headers={"Content-Security-Policy": "frame-ancestors 'self'"})
+
+    @router.post("/forms/{file_id}")
+    def confirm_form(file_id: str, user: Member, name: FormText, release_type: Annotated[str, Form()],
+                     profession: FormText = "", age: FormText = "", guardian: FormText = "",
+                     is_minor: Annotated[bool, Form()] = False, signed: Annotated[bool, Form()] = False) -> Response:
+        _, file = projects.file(file_id, user.company_id)
+        if file.suffix not in FORM_EXTENSIONS or release_type not in RELEASE_TYPES:
+            raise AccountError("This cannot be changed here.", 422)
+        if age.strip() and not (age.strip().isdecimal() and int(age) <= 120):
+            raise AccountError("Enter the age as a whole number, or leave it empty.", 422)
+        person = release_type == "contributor"
+        years = int(age) if age.strip() and person else None
+        record = ReleaseRecord(
+            release_id=f"F-{file.file_id[:8]}", full_name=clean_text(name, "the name on the form", 120),
+            release_type=release_type, signed=signed, age=years,
+            profession=" ".join(profession.split())[:120] or None if person else None,
+            is_minor=person and (is_minor or (years is not None and years < 18)),
+            consent_by=" ".join(guardian.split())[:120] or None if person else None)
+        projects.save_file(file.model_copy(update={"records": [record], "draft": None, "confirmed_by": user.name}))
+        waiting = next((f for f in projects.files(file.project_id, file.episode_id) if f.draft is not None), None)
+        return _back(f"/forms/{waiting.file_id}" if waiting else home_of(file))
+
+    @router.post("/forms/{file_id}/delete")
+    def delete_form(file_id: str, user: Member) -> Response:
+        _, file = projects.file(file_id, user.company_id)
+        projects.delete_file(file)
+        return _back(home_of(file))
+
+    @router.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> Response:
+        return Response(status_code=204)
+
+    return router

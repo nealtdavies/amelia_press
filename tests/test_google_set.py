@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from release_me.listing import ScanLevels, apply_levels
 from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
 from release_me.pipeline import MOCK_NOTICE, WORDLESS_BRANDS_NOTICE, run_pipeline
 from release_me.summary import split_notices
@@ -160,8 +161,8 @@ class SceneGoogle(FakeGoogle):
         return 200, json.dumps({"responses": [reply for _ in payload["requests"]]}).encode()
 
 
-def test_title_graphics_flags_and_uncorroborated_places_are_set_aside_and_named(sample_video: Path,
-                                                                                  tmp_path: Path) -> None:
+def test_title_graphics_and_flags_are_set_aside_and_a_weak_place_is_only_for_those_who_want_everything(
+        sample_video: Path, tmp_path: Path) -> None:
     google = SceneGoogle()
     # The title is the word in the text fixture, which stands in for the title card.
     report = run_pipeline(job_id="g", title="Google", video=sample_video, work_dir=tmp_path, releases=[],
@@ -169,10 +170,12 @@ def test_title_graphics_flags_and_uncorroborated_places_are_set_aside_and_named(
                           budget_usd=6.0)
     labels = {f.label for f in report.findings}
     assert "sunflower" not in labels  # the title card's online match
-    assert not any("Plaza De Mayo" in label for label in labels) and "Union Jack" not in labels
+    assert "Union Jack" not in labels
+    standard = {f.label for f in apply_levels(report, ScanLevels()).findings}
+    assert "Possibly Plaza De Mayo (19%)" in labels - standard and "Possibly Brooklyn Bridge (20%)" in standard
     assert "Possibly Brooklyn Bridge (20%)" in labels  # "how old is the Brooklyn Bridge" is spoken
     notices = " | ".join(report.notices)
     assert "inside the programme's own title graphics" in notices and "sunflower" in notices
-    assert "Plaza De Mayo (19%)" in notices and "not treated as branding: Union Jack" in notices
+    assert "not treated as branding: Union Jack" in notices
     bridge = next(f for f in report.findings if "Brooklyn Bridge" in f.label)
     assert bridge.attributes["corroboration"].startswith("speech at 0:00")

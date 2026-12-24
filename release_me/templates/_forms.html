@@ -1,0 +1,22 @@
+{% macro release_forms(files, url, title, note) %}
+<section class="panel pad">
+  <h2 class="title">{{ title }}</h2><p class="note">{{ note }}</p>
+  <ul class="rows">
+  {% for f in files %}
+    <li><a class="grow" href="/forms/{{ f.file_id }}">
+        {% if f.records|length == 1 %}<strong>{{ f.records[0].full_name }}</strong>{% else %}<strong>{{ f.filename }}</strong>{% endif %}
+        <span class="mini">{% if f.draft %}Read, not yet checked{% elif f.records|length == 1 %}{{ f.filename }}{% else %}{{ f.records|length }} releases{% endif %}</span></a>
+      {% if f.draft %}<a class="pill amber" href="/forms/{{ f.file_id }}">Check it</a>
+      {% elif f.records|selectattr("signed")|list|length == f.records|length %}<span class="pill green">Signed</span>
+      {% else %}<span class="pill red">{{ f.records|rejectattr("signed")|list|length }} not signed</span>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% if not files %}<div class="empty">No forms yet.</div>{% endif %}
+  <form class="site-form" method="post" action="{{ url }}" enctype="multipart/form-data">
+    <label for="forms">Add forms</label>
+    <input id="forms" type="file" name="forms" multiple required accept=".pdf,.jpg,.jpeg,.png,.csv,.json">
+    <div class="hint">Signed forms as PDFs or photos, one form per file, or a spreadsheet saved as CSV.</div>
+    <div class="buttons"><button class="secondary">{{ icon("cloud-upload") }} Add forms</button></div>
+  </form>
+</section>
+{% endmacro %}

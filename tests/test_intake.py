@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from release_me.api import UPLOAD_PAGE, create_app
+from release_me.api import create_app
 from release_me.billing import quote_pence
 from release_me.config import Settings
 from release_me.intake import IntakeError, assess_quality, check_duration
@@ -122,6 +122,8 @@ def test_too_long_is_refused_and_leaves_nothing_behind(tmp_path: Path, sample_vi
     assert not list((tmp_path / "jobs").iterdir())
 
 
-def test_the_upload_page_states_the_rules_and_shows_the_quality_line() -> None:
-    assert "up to 3 hours" in UPLOAD_PAGE and "10 Mbps recommended" in UPLOAD_PAGE
-    assert "job.quality.message" in UPLOAD_PAGE
+def test_the_upload_page_states_the_rules(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    project = client.post("/projects", data={"name": "Series 1"}).url.path
+    page = client.post(f"{project}/episodes", data={"title": "Episode 1"}).text
+    assert "Up to 3 hours" in page and "10 recommended" in page

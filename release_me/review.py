@@ -14,8 +14,9 @@ Rules (see docs/REVIEW.md):
 * A decision that overrides the scan's own rating, or clears a finding that
   carries a high-severity rule flag, needs a written note.
 * A sign-off is bound to the SHA-256 of the exact ``report.json`` it covers.
-* No accounts exist yet (roadmap Phase 1), so the reviewer is a typed name and
-  initials. That is recorded as such and is not proof of identity.
+* It is also bound to the list of findings shown. If the project's scan settings
+  change that list, the category has to be signed again.
+* The reviewer's name and account come from the sign-in. Only the initials are typed.
 """
 
 from __future__ import annotations
@@ -24,12 +25,14 @@ import hashlib
 import os
 import tempfile
 import threading
+from collections.abc import Callable
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
+from .listing import ScanLevels, apply_levels
 from .merging import apply_merges, combine, is_person
 from .models import ClearanceStatus, Finding, FindingType, Report, Severity, utcnow
 from .storage import JobStore
@@ -125,14 +128,22 @@ def _clean_initials(value: str) -> str:
     return value.upper()
 
 
-class Reviewer(BaseModel):
-    """Who is acting. Typed, not authenticated, until accounts exist."""
+class ReviewerInput(BaseModel):
+    """What the page sends. The initials are typed for each sign-off; the name counts only when nobody is signed in
+    (development), otherwise it comes from the account."""
 
-    name: str
+    name: str = "Reviewer"
     initials: str
 
     _name = field_validator("name")(_clean_name)
     _initials = field_validator("initials")(_clean_initials)
+
+
+class Reviewer(ReviewerInput):
+    """Who is acting. ``user_id`` is the signed-in account, set by the server and never taken from the page."""
+
+    name: str
+    user_id: str | None = None
 
 
 class FindingDecision(BaseModel):
@@ -141,6 +152,7 @@ class FindingDecision(BaseModel):
     note: str = Field(default="", max_length=NOTE_MAX_CHARS)
     reviewer: str
     initials: str
+    user_id: str | None = None
     decided_at: datetime = Field(default_factory=utcnow)
 
 
@@ -148,8 +160,10 @@ class CategorySignOff(BaseModel):
     category: Category
     reviewer: str
     initials: str
+    user_id: str | None = None
     signed_at: datetime = Field(default_factory=utcnow)
     report_sha256: str
+    listed_sha256: str | None = None  # which findings were listed when it was signed
     findings_total: int
     cleared_by_reviewer: int
     cleared_by_scan: int
@@ -160,6 +174,7 @@ class AuditEvent(BaseModel):
     action: str  # decision | signoff | reopen | merge | unmerge
     reviewer: str
     initials: str
+    user_id: str | None = None
     target: str  # a finding id or a category
     detail: str = ""
 
@@ -183,7 +198,7 @@ class CategoryOverview(BaseModel):
     cleared_by_reviewer: int
     signable: bool
     signoff: CategorySignOff | None = None
-    signoff_stale: bool = False  # signed against a different report.json
+    signoff_stale: bool = False  # signed against a different report, or a different list of findings
 
 
 class ReviewOverview(BaseModel):
@@ -213,36 +228,44 @@ class DecisionRequest(BaseModel):
     finding_id: str
     decision: Decision
     note: str = ""
-    reviewer: Reviewer
+    reviewer: ReviewerInput
 
 
 class SignOffRequest(BaseModel):
     category: Category
     confirm: bool = False
-    reviewer: Reviewer
+    reviewer: ReviewerInput
 
 
 class MergeRequest(BaseModel):
     keep_id: str
     absorb_id: str
     reason: str = ""
-    reviewer: Reviewer
+    reviewer: ReviewerInput
 
 
 class UnmergeRequest(BaseModel):
     finding_id: str  # the id that was absorbed
     reason: str = ""
-    reviewer: Reviewer
+    reviewer: ReviewerInput
 
 
 class ReopenRequest(BaseModel):
     category: Category
     reason: str = ""
-    reviewer: Reviewer
+    reviewer: ReviewerInput
 
 
 def report_digest(report_path: Path) -> str:
     return hashlib.sha256(report_path.read_bytes()).hexdigest()
+
+
+def _listed_digest(members: list[Finding]) -> str:
+    return hashlib.sha256("\n".join(sorted(f.finding_id for f in members)).encode()).hexdigest()
+
+
+def _is_stale(signoff: CategorySignOff, members: list[Finding], digest: str) -> bool:
+    return signoff.report_sha256 != digest or signoff.listed_sha256 not in (None, _listed_digest(members))
 
 
 def bucket_of(finding: Finding, review: Review) -> Bucket:
@@ -280,7 +303,7 @@ def build_overview(report: Report, review: Review, digest: str) -> ReviewOvervie
                                     and review.decisions[f.finding_id].decision is Decision.CLEARED),
             signable=(action + needs == 0 and signoff is None),
             signoff=signoff,
-            signoff_stale=bool(signoff and signoff.report_sha256 != digest),
+            signoff_stale=signoff is not None and _is_stale(signoff, members, digest),
         ))
     return ReviewOverview(
         report_sha256=digest, categories=rows,
@@ -312,8 +335,10 @@ def static_state(report: Report) -> ReviewState:
 class ReviewStore:
     """``review.json`` per job, written atomically, changed only under a lock."""
 
-    def __init__(self, jobs: JobStore) -> None:
+    def __init__(self, jobs: JobStore, levels_of: Callable[[str], ScanLevels] = lambda job_id: ScanLevels()) -> None:
+        """``levels_of`` gives the scan settings of the project a job belongs to."""
         self._jobs = jobs
+        self._levels_of = levels_of
         self._lock = threading.Lock()
 
     def _path(self, job_id: str) -> Path:
@@ -338,19 +363,22 @@ class ReviewStore:
             Path(tmp).unlink(missing_ok=True)
             raise
 
+    def _view(self, report: Report, review: Review) -> Report:
+        return apply_levels(apply_merges(report, review.merges), self._levels_of(report.job_id), review.decisions)
+
     def effective(self, report: Report) -> Report:
-        """``report`` as the reviewer sees it, with their merges applied."""
-        return apply_merges(report, self.load(report.job_id).merges)
+        """``report`` as the reviewer sees it: with their merges, and listing what the project asks for."""
+        return self._view(report, self.load(report.job_id))
 
     def overview(self, report: Report) -> ReviewOverview:
         digest = report_digest(self._jobs.report_path(report.job_id))
         review = self.load(report.job_id)
-        return build_overview(apply_merges(report, review.merges), review, digest)
+        return build_overview(self._view(report, review), review, digest)
 
     def state(self, report: Report) -> ReviewState:
         digest = report_digest(self._jobs.report_path(report.job_id))
         review = self.load(report.job_id)
-        return build_state(apply_merges(report, review.merges), review, digest)
+        return build_state(self._view(report, review), review, digest)
 
     # ---- actions
     def decide(self, report: Report, finding_id: str, decision: Decision, note: str,
@@ -360,7 +388,7 @@ class ReviewStore:
             raise ReviewError(f"Notes are limited to {NOTE_MAX_CHARS} characters.", status=422)
         with self._lock:
             review = self.load(report.job_id)
-            finding = next((f for f in apply_merges(report, review.merges).findings
+            finding = next((f for f in self._view(report, review).findings
                             if f.finding_id == finding_id), None)
             if finding is None:
                 raise ReviewError("That finding does not exist in this report.", status=404)
@@ -372,9 +400,11 @@ class ReviewStore:
                     f"{CATEGORY_LABELS[category]} is signed off. Re-open it before changing a decision.")
             review.decisions[finding_id] = FindingDecision(
                 finding_id=finding_id, decision=decision, note=note,
-                reviewer=reviewer.name, initials=reviewer.initials)
+                reviewer=reviewer.name, initials=reviewer.initials,
+                user_id=reviewer.user_id)
             review.audit.append(AuditEvent(
                 action="decision", reviewer=reviewer.name, initials=reviewer.initials,
+                user_id=reviewer.user_id,
                 target=finding_id, detail=f"{decision.value}: {note}" if note else decision.value))
             self._write(review)
             return review
@@ -386,8 +416,7 @@ class ReviewStore:
         digest = report_digest(self._jobs.report_path(report.job_id))
         with self._lock:
             review = self.load(report.job_id)
-            members = [f for f in apply_merges(report, review.merges).findings
-                       if category_of(f) is category]
+            members = [f for f in self._view(report, review).findings if category_of(f) is category]
             if category in review.signoffs:
                 raise ReviewError(f"{CATEGORY_LABELS[category]} is already signed off.")
             unresolved = sum(1 for f in members if bucket_of(f, review) is not Bucket.CLEARED)
@@ -397,10 +426,12 @@ class ReviewStore:
             by_reviewer = sum(1 for f in members if f.finding_id in review.decisions)
             review.signoffs[category] = CategorySignOff(
                 category=category, reviewer=reviewer.name, initials=reviewer.initials,
-                report_sha256=digest, findings_total=len(members),
+                user_id=reviewer.user_id,
+                report_sha256=digest, listed_sha256=_listed_digest(members), findings_total=len(members),
                 cleared_by_reviewer=by_reviewer, cleared_by_scan=len(members) - by_reviewer)
             review.audit.append(AuditEvent(
                 action="signoff", reviewer=reviewer.name, initials=reviewer.initials,
+                user_id=reviewer.user_id,
                 target=category.value, detail=f"{len(members)} finding(s)"))
             self._write(review)
             return review
@@ -416,6 +447,7 @@ class ReviewStore:
             del review.signoffs[category]
             review.audit.append(AuditEvent(
                 action="reopen", reviewer=reviewer.name, initials=reviewer.initials,
+                user_id=reviewer.user_id,
                 target=category.value, detail=reason))
             self._write(review)
             return review
@@ -451,6 +483,7 @@ class ReviewStore:
                 review.decisions.pop(finding_id, None)  # a new person needs a fresh decision
             review.audit.append(AuditEvent(
                 action="merge", reviewer=reviewer.name, initials=reviewer.initials,
+                user_id=reviewer.user_id,
                 target=keep_id, detail=f"absorbed {absorb_id}: {reason}"))
             self._write(review)
             return review
@@ -480,6 +513,7 @@ class ReviewStore:
                 review.decisions.pop(fid, None)
             review.audit.append(AuditEvent(
                 action="unmerge", reviewer=reviewer.name, initials=reviewer.initials,
+                user_id=reviewer.user_id,
                 target=kept_id, detail=f"separated {finding_id}: {reason}"))
             self._write(review)
             return review

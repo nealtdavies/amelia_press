@@ -296,4 +296,7 @@ class Job(BaseModel):
     error: str | None = None
     series: str | None = None
     transmission_date: date | None = None
+    company_id: str | None = None  # whose it is; nobody else can see it
+    episode_id: str | None = None  # None for a one-off programme sent straight to the API
+    free_test: bool = False
     own_brands: list[str] = Field(default_factory=list)  # the channel's and producer's: not flagged as branding

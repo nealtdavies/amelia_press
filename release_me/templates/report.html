@@ -16,7 +16,8 @@
       <div>
         <div class="side-label">Workspace</div>
         <nav class="nav" aria-label="Workspace">
-          <a href="{{ urls.upload }}" aria-label="Upload a programme">{{ icon("cloud-upload", 16) }}<span>Upload</span></a>
+          <a href="{{ urls.home }}" aria-label="Projects">{{ icon("clipboard-list", 16) }}<span>Projects</span></a>
+          {% if urls.episode %}<a href="{{ urls.episode }}" aria-label="Episode">{{ icon("film", 16) }}<span>Episode</span></a>{% endif %}
           <a class="active" href="#" aria-current="page" aria-label="Video review">{{ icon("scan-line", 16) }}<span>Video review</span></a>
           {% if report.series %}<a href="/series?name={{ report.series|urlencode }}" aria-label="Series totals">{{ icon("layout-grid", 16) }}<span>Series</span></a>{% endif %}
           {% if urls.redactions %}<a href="{{ urls.redactions }}.csv" aria-label="Blur list">{{ icon("file-check", 16) }}<span>Blur list</span></a>{% endif %}
@@ -27,11 +28,11 @@
 
     <main>
       <div class="top">
-        <div class="crumb"><a href="{{ urls.upload }}">Projects</a> {{ icon("chevron-right", 15) }}
+        <div class="crumb"><a href="{{ urls.home }}">Projects</a> {{ icon("chevron-right", 15) }}
           {% if report.series %}<a href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a> {{ icon("chevron-right", 15) }}{% endif %}
           <strong>{{ report.title }}</strong></div>
         <div class="topright">
-          <a class="primary" href="{{ urls.upload }}">{{ icon("cloud-upload") }} Upload video</a>
+          {% if urls.episode %}<a class="secondary" href="{{ urls.episode }}">{{ icon("film") }} Episode and forms</a>{% endif %}
           <button type="button" class="avatar" id="avatar" aria-label="Set reviewer">?</button>
         </div>
       </div>

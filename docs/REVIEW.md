@@ -63,15 +63,16 @@ confirmation: *"I have reviewed all N findings in X, and I am happy with it."*
 * The review is **complete** when every category is signed.
 * Each sign-off records the SHA-256 of the exact `report.json` it covers. If the analysis is
   ever re-run the digest changes and the sign-offs show as stale and must be redone.
+  The same happens if a change to the project's scan settings alters what the category lists.
 * Findings the scan rated cleared are not individually clicked. The sign-off is the reviewer's
   confirmation of them, and the PDF says so ("rated cleared by the scan and confirmed at
   sign-off").
 
-### Limit: reviewer identity
+### Who signed
 
-There are no accounts yet (roadmap Phase 1). The reviewer's name and initials are **typed**, kept in
-that browser, and recorded as given. They are not an authenticated identity, and both the page and
-the PDF say so. Do not treat a sign-off as non-repudiable until login exists.
+Every decision and signature carries the name and permanent id of the signed-in account, whatever the page sends. The
+reviewer types only their initials. Reviews made before accounts existed keep the name that was typed at the time. See
+[ACCOUNTS.md](ACCOUNTS.md).
 
 ## Review copy (proxy video)
 
