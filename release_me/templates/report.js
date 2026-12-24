@@ -358,7 +358,9 @@
       if (!who) return;
       try { await post(path, { ...body, reviewer: who }); reloadAt(hash, text); } catch (e) { error.textContent = e.message; }
     };
-    const here = () => (state.view === "signoff" ? `#signoff/${state.cat}` : `#${people[0].finding_id}`);
+    const here = (id = people[0].finding_id) => (state.view === "signoff" ? `#signoff/${state.cat}` : `#${id}`);
+    // The scan can find one person twice. A name stays on the list once used: picking it again joins the two.
+    const holder = (id) => findings.find(f => f.attributes.named_by && f.release_match.release_id === id);
     if (named) {
       return h("div", { class: "who" }, h("button", { type: "button", class: "quiet link", on: { click: () =>
         send("unname", { finding_id: people[0].finding_id }, here(), `${people[0].label}: name taken off.`) } }, `This is not ${people[0].label}`), error);
@@ -369,14 +371,16 @@
     }
     const pick = h("select", { class: "field", "aria-label": n === 1 ? "Who is this?" : `Who are these ${n}?` },
       h("option", { value: "" }, n === 1 ? "Who is this?" : `All ${n} are the same person:`),
-      data.released.map(r => h("option", { value: r.id }, [r.name, r.about, r.signed ? "" : "release NOT signed"].filter(Boolean).join(", "))));
+      data.released.map(r => h("option", { value: r.id }, [r.name, r.about, r.signed ? "" : "release NOT signed", holder(r.id) ? "already picked" : ""].filter(Boolean).join(", "))));
     const save = h("button", { type: "button", class: "btn main", hidden: true, on: { click: () => {
       const chosen = data.released.find(r => r.id === pick.value);
       if (!chosen) return;
+      const same = holder(chosen.id);
       const all = inCat(state.cat), at = all.indexOf(people[0]);
       const next = [...all.slice(at + 1), ...all.slice(0, at)].find(x => statusOf(x) === "open" && !people.includes(x));
       send("names", { finding_ids: people.map(f => f.finding_id), release_id: chosen.id },
-        state.view === "watch" && next && !ageUnsure(people[0]) ? `#${next.finding_id}` : here(), `Named ${chosen.name}.`);
+        state.view === "watch" && next && !ageUnsure(people[0]) ? `#${next.finding_id}` : here(same && same.finding_id),
+        same ? `Joined with the other ${chosen.name}.` : `Named ${chosen.name}.`);
     } } }, "Save the name");
     const box = h("div", { class: "who" }, h("div", { class: "pair" }, pick, save), error);
     pick.addEventListener("change", () => {

@@ -93,7 +93,8 @@ name to a face this way itself.
 * **A name never settles an age question.** Someone whose age needs checking stays to be checked unless the release
   states 18 or over. Someone who looks like a child stays under Children until a person clears them. A release that
   states under 18 moves the person to Children.
-* Several pictures given one name become one person (see below). People given different names cannot be joined.
+* A name stays on the list once used, marked "already picked". The scan can find one person twice: picking the same name
+  again joins the two into one person (see below), as does giving one name to several pictures at once. People given different names cannot be joined.
 * It is recorded with who said so, can be taken off again, and is blocked while the category is signed. The page and the
   PDF say that the reviewer named the person, not the scan.
 
