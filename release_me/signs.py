@@ -178,7 +178,8 @@ def read_names(
             signs.append(sign)
         sign.appearances += item.appearances
         sign.boxes += item.boxes
-        sign.shots |= shots_at((a.start_s for a in item.appearances), starts)
+        # every sighting, as for a brand: one long appearance can run across several camera shots
+        sign.shots |= shots_at([*(a.start_s for a in item.appearances), *(b.t_s for b in item.boxes)], starts)
     repeated = sorted((s for s in signs if len(s.shots) >= min_shots), key=lambda s: -len(s.shots))
     others = _note_beside_brands(repeated, [b for b in brands if not is_own_brand(b.label, own_brands)], starts)
     fewer = sorted((s for s in signs if len(s.shots) < min_shots), key=lambda s: min(s.shots, default=0))

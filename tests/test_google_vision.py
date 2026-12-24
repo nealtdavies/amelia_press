@@ -121,7 +121,7 @@ def test_logos_that_cannot_be_confirmed_become_one_finding_that_says_what_is_wri
     assert [i.label for i in items] == ["Acme", "Unclear logos to identify (2)"]
     assert calls == [3]
     assert items[1].attributes["grouped"] == "2" and len(items[1].boxes) == 2
-    assert items[1].evidence[0].detail == '0:00: might be Marmite (73%); the lettering reads "OHA"'
+    assert items[1].evidence[0].detail == '0:00: the lettering reads "OHA"'  # the unreliable name is not repeated
 
 
 def test_a_high_score_does_not_keep_a_name_the_lettering_contradicts(tmp_path: Path) -> None:

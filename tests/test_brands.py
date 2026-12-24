@@ -71,6 +71,12 @@ def test_a_sign_has_one_outline_for_each_moment_round_all_of_its_lines() -> None
     assert [(b.t_s, b.x, b.y, b.w, b.h) for b in sign.boxes] == [(0, 0.2, 0.1, 0.45, 0.25), (3, 0.2, 0.1, 0.3, 0.1)]
 
 
+def test_a_name_held_on_screen_across_a_cut_counts_as_two_shots() -> None:
+    shop = _item("Vinnies", 0)  # one appearance, which runs on into the next shot
+    shop.boxes = [Box(t_s=t, x=0.2, y=0.1, w=0.3, h=0.1) for t in (0, 3)]
+    assert [f.label for f in repeated_names([shop], STARTS, 2)] == ["Vinnies"]
+
+
 def test_wording_that_never_appears_together_is_not_chained_into_one_row() -> None:
     # A is seen with B and B with C, but A never with C: 33 unrelated readings once became one row this way.
     starts = [float(i) for i in range(12)]

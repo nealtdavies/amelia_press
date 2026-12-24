@@ -486,9 +486,11 @@ class GoogleLogoProvider(_VisionProvider):
             confidence=min(1.0, max(e.score for e in logos)),
             appearances=appearance_ranges([p for e in logos for p in e.positions], frames),
             boxes=[b for e in logos for b in e.boxes], attributes={"grouped": str(n), "brand_kind": "unidentified"},
+            # The names that could not be relied on are not repeated: this goes into a signed document, and
+            # they are mostly wrong (a Union Jack heart was offered as a political party).
             evidence=[Evidence(kind="logo_model", detail=(
-                f"{_clock(frames[min(e.positions)].timestamp_s)}: might be {e.label} ({e.score:.0%})"
-                + (f"; the lettering reads \"{e.lettering}\"" if e.lettering else "; no readable lettering")))
+                f"{_clock(frames[min(e.positions)].timestamp_s)}: "
+                + (f"the lettering reads \"{e.lettering}\"" if e.lettering else "no readable lettering")))
                 for e in logos])
 
 

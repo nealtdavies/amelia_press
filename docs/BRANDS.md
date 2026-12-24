@@ -39,6 +39,10 @@ Google gives a name and a score, and either can be wrong, so the lettering on ea
 | Only part of the name, score under 0.80 | The part read leads: "Boss (possibly Boss Audio)" was the Hugo Boss shop |
 | An unclear logo carrying a brand's name that is already reported | Counted with that brand |
 
+An unclear logo's row gives the time and what is written on it, not the name the service offered. On eight test
+programmes most of those names were wrong, including a political party for a Union Jack heart, and the row is
+printed in the signed report.
+
 Looking the close-up up online was tried on 53 close-ups from six programmes and is not used: it named the brand on two,
 both already known, and otherwise answered "darkness", "Text messaging" or "French fries".
 
@@ -120,6 +124,24 @@ in the part of each programme measured:
 Each of these rows now keeps where the wording is on screen (24 December 2026; all 50 such rows on the four
 programmes), so the reviewer is shown it. Some are not business names, such as a name plate, a slogan on a
 T-shirt or a list of house rules: the picture lets the reviewer dismiss them at a glance.
+
+## Scorecard
+
+Every logo, sign, picture and place row on eight programmes, as the reviewer's card shows it, marked on 24
+December 2026. The marking is one reading by eye, not an independent audit. **97 rows, about 19 wrong:**
+
+| Fault | About | Why it is still there |
+|---|---|---|
+| The programme's own graphics read as signs (map place names, a wishlist card) | 4 | Own graphics are only recognised while the title is on screen |
+| A brand already listed, listed again | 4 | The second copy is too small to read |
+| Wording that is no business (name plate, house rules, slogan) | 5 | Text reading cannot tell a business name from other words |
+| Marks that are no logo (mug flower, window catch, lanyard), or a wrong place | 6 | The service's own judgement |
+
+Run the same marking again after a change, on the same programmes, to see whether it helped.
+
+The same day, a sign's shots began to be counted from every sighting, as a brand's are. A name held on screen
+across a cut was counted once before and so left out. On the eight programmes this added one row (a product name on
+show in several shots) and removed none.
 
 ## Programmes not used for tuning
 
