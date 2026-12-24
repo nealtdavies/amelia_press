@@ -30,7 +30,7 @@ audd = ["audd>=1.5,<2"]
 include = ["release_me*"]
 
 [tool.setuptools.package-data]
-release_me = ["templates/*.html", "templates/*.css", "templates/*.js"]
+release_me = ["templates/*.html", "templates/*.css", "templates/*.js", "assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

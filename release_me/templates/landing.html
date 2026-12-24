@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% block kind %}landing{% endblock %}
+{% block body %}
+<header class="hero">
+  <nav class="bar" aria-label="Main">
+    {{ logo() }}
+    <a class="wide" href="#how">How it works</a><a class="wide" href="#price">Price</a><a class="wide" href="#private">Privacy</a>
+    <a class="push" href="/sign-in">Sign in</a><a class="btn main wide" href="/sign-in">Start free</a>
+  </nav>
+  <div class="pitch">
+    <h1>Know before you broadcast.</h1>
+    <div>
+      <p>Release Me checks your programme from start to finish and shows you what still needs permission.</p>
+      <div class="actions"><a class="btn main" href="/sign-in">{% if free_minutes %}Test {{ free_minutes }} minutes free{% else %}Start{% endif %}</a><a class="btn" href="#how">How it works</a></div>
+    </div>
+  </div>
+  <div class="art"><img src="/assets/frames.webp" alt="" width="2560" height="835" fetchpriority="high">
+    <video id="art" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video></div>
+  <button type="button" class="still" id="still" hidden>Pause</button>
+</header>
+<main>
+  <section class="finds" aria-label="What it looks for">
+    <h2 class="sr">What it looks for</h2>
+    <ul><li>People without a release.</li><li>Possible children.</li><li>Logos and shop names.</li><li>Artwork and photographs.</li><li>Recognisable places.</li></ul>
+  </section>
+  <section id="how" class="split">
+    <h2>From master to sign-off.</h2>
+    <ol>
+      <li><h3>Drop in the master</h3><p>Add your release forms with it. Release Me reads them and matches names to faces.</p></li>
+      <li><h3>Answer one question at a time</h3><p>You see the shot, why it was picked out and what to do next. Clear it or mark it for action.</p></li>
+      <li><h3>Sign off and download</h3><p>Initial each category. The finished report has every decision, who made it and when.</p></li>
+    </ol>
+  </section>
+  <section id="price" class="split">
+    <h2>{{ price(block_price, currency)|replace(".00", "") }} {% if block_minutes == 1 %}a minute{% else %}for every {{ block_minutes }} minutes{% endif %}.</h2>
+    <div><p class="lead">A 45-minute programme costs {{ price(example_price, currency)|replace(".00", "") }}. You pay per scan.</p>
+      {% if free_minutes %}<p class="lead">Your company's first test, up to {{ free_minutes }} minutes, is free.</p>{% endif %}</div>
+  </section>
+  <section id="private" class="split">
+    <h2>Your programme stays yours.</h2>
+    <ul class="facts">
+      <li>Only your company's team can open your projects.</li>
+      <li>Faces are matched on our own servers.</li>
+      <li>When a picture goes to an outside service to check for logos or places, the faces we find are covered first unless the person is clearly an adult.</li>
+      <li>Delete an episode and its report and release forms go too.</li>
+    </ul>
+  </section>
+  <section class="last"><p class="display">Find it before the audience does.</p><a class="btn main" href="/sign-in">{% if free_minutes %}Test {{ free_minutes }} minutes free{% else %}Start{% endif %}</a></section>
+</main>
+<footer class="foot"><span>Release Me</span><span>The scan finds things to check. A person always makes the decision.</span></footer>
+{% endblock %}
+{% block script %}<script>
+(() => {
+  const art = document.getElementById("art"), still = document.getElementById("still");
+  const light = matchMedia("(max-width: 760px)").matches || (navigator.connection && navigator.connection.saveData);
+  if (light || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  art.addEventListener("playing", () => { art.classList.add("on"); still.hidden = false; }, { once: true });
+  art.src = "/assets/frames.mp4";
+  art.play().catch(() => {});  // a browser that refuses keeps the still picture
+  still.addEventListener("click", () => {
+    if (art.paused) { art.play(); still.textContent = "Pause"; } else { art.pause(); still.textContent = "Play"; }
+  });
+})();
+</script>{% endblock %}

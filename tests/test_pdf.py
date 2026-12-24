@@ -50,7 +50,7 @@ def test_unsigned_review_is_marked_draft_on_every_page(tmp_path: Path) -> None:
     store, report = _setup(tmp_path, [_finding("F1")])
     html = render_pdf_html(report, store.state(report), WHEN)
     assert "DRAFT: review incomplete" in html and "FINAL" not in html.replace("FINAL: every", "")
-    assert "0 of 7 categories signed" in html
+    assert "0 of 8 categories signed" in html
 
 
 def test_fully_signed_review_is_marked_final_and_shows_who_signed(tmp_path: Path) -> None:
@@ -70,7 +70,9 @@ def test_fully_signed_review_is_marked_final_and_shows_who_signed(tmp_path: Path
 def test_outstanding_findings_are_listed(tmp_path: Path) -> None:
     store, report = _setup(tmp_path, [_finding("F1", clearance=ClearanceStatus.UNCLEARED)])
     html = render_pdf_html(report, store.state(report), WHEN)
-    assert "<h2>Outstanding</h2>" in html and "Action required" in html
+    assert "<h2>Outstanding</h2>" in html and "<td>To check</td></tr></tbody>" in html
+    store.decide(report, "F1", Decision.ACTION_REQUIRED, "Blur it", ALEX)
+    assert "<td>Needs action</td></tr></tbody>" in render_pdf_html(report, store.state(report), WHEN)
 
 
 def test_untrusted_text_is_escaped(tmp_path: Path) -> None:

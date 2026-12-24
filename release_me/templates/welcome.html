@@ -1,10 +1,11 @@
 {% extends "front.html" %}
 {% block content %}
-  <h1>Welcome, {{ user.name }}</h1>
-  <p>Everything you upload belongs to your company, and only its team can see it. If a colleague already uses Release Me, ask them for an invitation link instead.</p>
-  <form class="site-form" method="post" action="/welcome">
+  <h1>Hello, {{ user.name }}</h1>
+  <p class="lead">What you upload belongs to your company, and only its team can see it.</p>
+  <form method="post" action="/welcome">
     <label for="company">Your company's name</label>
-    <input id="company" name="company" maxlength="100" required autocomplete="organization">
-    <div class="buttons"><button class="primary">Continue</button></div>
+    <input class="field" id="company" name="company" maxlength="100" required autofocus autocomplete="organization">
+    <p class="hint">Does a colleague already use Release Me? Ask them for an invitation link instead.</p>
+    <div class="actions"><button class="btn main">Continue</button></div>
   </form>
 {% endblock %}

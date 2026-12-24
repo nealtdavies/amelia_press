@@ -1,4 +1,4 @@
-"""Render a Report to a self-contained interactive HTML page."""
+"""Render a Report to an interactive HTML page: one question at a time, with the full list one tap away."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from markupsafe import Markup
 from .icons import ICONS, svg
 from .models import Report
 from .redaction import build_redaction_list
-from .review import CATEGORY_LABELS, ReviewState, static_state
+from .review import CATEGORY_LABELS, Category, ReviewState, static_state
 from .rules import RULES
 from .series import SeriesReport
 from .summary import key_points, split_notices, visits
@@ -54,6 +54,12 @@ def _rules_cited(rule_ids: set[str]) -> list[dict[str, str]]:
             for rid, r in RULES.items() if rid in wanted]
 
 
+def _not_checked(category: Category, notices: list[str]) -> str | None:
+    """The notice saying a whole category was not looked at, so an empty list is never taken for a clear one."""
+    opening = {Category.AUDIO: "Music was NOT", Category.FACTS: "Facts stated in the programme were NOT"}.get(category)
+    return next((n for n in notices if opening and n.startswith(opening)), None)
+
+
 def render_html(
     report: Report,
     frame_url_prefix: str | None = None,
@@ -66,12 +72,16 @@ def render_html(
     home_url: str = "/",
     episode_url: str | None = None,
     signed_in_as: str | None = None,
+    show_cost: bool = False,
 ) -> str:
     """The interactive report page.
 
     With ``review`` and ``review_url`` the reviewer can decide, sign off and download the PDF.
     Without them the page is read-only (an empty review stands in so the layout is the same).
+    ``show_cost`` adds what the scan cost us to run: for our own eyes, never a customer's.
     """
+    if not show_cost:
+        report = report.model_copy(update={"cost": None})
     cited = {fl.rule_id for f in report.findings for fl in f.flags}
     rules_cited = _rules_cited(cited)
     review_enabled = review is not None and review_url is not None
@@ -84,7 +94,8 @@ def render_html(
         "review_enabled": review_enabled,
         "signed_in_as": signed_in_as,
         "rules": {r["rule_id"]: r for r in rules_cited},
-        "categories": [{"id": c.value, "label": label} for c, label in CATEGORY_LABELS.items()],
+        "categories": [{"id": c.value, "label": label, "not_checked": _not_checked(c, report.notices)}
+                       for c, label in CATEGORY_LABELS.items()],
         "icons": ICONS,
         "key_points": [p.model_dump(mode="json") for p in key_points(report)],
         "visits": {f.finding_id: [[a.start_s, a.end_s] for a in visits(f)] for f in report.findings},
@@ -94,7 +105,7 @@ def render_html(
     width, height = report.media.width, report.media.height
     return _env.get_template("report.html").render(
         report=report, page=page, urls=urls, review_enabled=review_enabled,
-        css=_asset("report.css"), js=_asset("report.js"),
+        title=report.title, css=_asset("brand.css"), page_css=_asset("report.css"), js=_asset("report.js"),
         redaction_rows=len(build_redaction_list(report).rows),
         rules_cited=rules_cited, gaps=gaps, scan_notes=scan_notes,
         duration_text=_length_text(report.media.duration_s),
@@ -106,5 +117,6 @@ def render_html(
 def render_series_html(series: SeriesReport) -> str:
     cited = {fl.rule_id for b in series.brands for fl in b.flags}
     return _env.get_template("series.html").render(
-        series=series, rules_cited=_rules_cited(cited)
+        series=series, rules_cited=_rules_cited(cited), title=series.series,
+        css=_asset("brand.css"), page_css=_asset("site.css")
     )

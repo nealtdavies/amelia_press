@@ -90,7 +90,8 @@ def test_report_includes_cost_within_budget(sample_video: Path, sample_releases:
     assert report.cost is not None
     assert 0 < report.cost.total_usd <= 6.0
     assert report.frames_unique <= report.frames_sampled
-    assert "Processing cost" in render_html(report)
+    assert "Processing cost" in render_html(report, show_cost=True)
+    assert "Processing cost" not in (page := render_html(report)) and "total_usd" not in page  # not for customers
 
 
 def test_tight_budget_trims_paid_stages(sample_video: Path, sample_releases: Path,

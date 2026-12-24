@@ -1,34 +1,16 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Release Me · {{ title }}</title>
-<style>{{ css }}{{ site_css }}</style>
-</head>
-<body>
-<div id="rm">
-  <div class="app">
-    <aside class="side">
-      <div class="brand"><span class="brand-mark">{{ icon("shield-check", 20) }}</span><span>Release<em>Me</em></span></div>
-      <div>
-        <div class="side-label">Workspace</div>
-        <nav class="nav" aria-label="Workspace">
-          {% for id, url, name, ic in [("projects", "/", "Projects", "clipboard-list"), ("team", "/team", "Team", "users")] %}
-          <a href="{{ url }}" aria-label="{{ name }}"{% if active == id %} class="active"{% endif %}>{{ icon(ic, 16) }}<span>{{ name }}</span></a>
-          {% endfor %}
-        </nav>
-      </div>
-      <div class="side-note"><div class="who"><span>{{ company.name }}</span>
-        {% if can_sign_out %}<form method="post" action="/sign-out"><button class="signout">Sign out</button></form>{% endif %}</div></div>
-    </aside>
-    <main>
-      <div class="top"><div class="crumb">{% block crumb %}<strong>{{ title }}</strong>{% endblock %}</div>
-        <div class="topright mini">{{ user.name }}</div></div>
-      <div class="mainpad">{% block content %}{% endblock %}</div>
-    </main>
-  </div>
-</div>
-{% block script %}{% endblock %}
-</body>
-</html>
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% block body %}
+<nav class="bar" aria-label="Main">
+  {{ logo() }}
+  <a href="/"{% if active == "projects" %} aria-current="page"{% endif %}>Projects</a>
+  <a href="/team"{% if active == "team" %} aria-current="page"{% endif %}>Team</a>
+  <button type="button" class="push" popovertarget="you">{{ user.name }}</button>
+</nav>
+<div popover id="you" class="menu"><strong>{{ user.name }}</strong><span class="dim">{{ company.name }}</span>
+  {% if can_sign_out %}<form method="post" action="/sign-out"><button class="btn">Sign out</button></form>{% endif %}</div>
+<main class="page">{% block content %}{% endblock %}</main>
+{% endblock %}
+{% block script %}<script>
+{{ site_js }}
+</script>{% endblock %}

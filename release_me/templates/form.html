@@ -1,51 +1,36 @@
 {% extends "site.html" %}
-{% block crumb %}<a href="/">Projects</a> {{ icon("chevron-right", 15) }} <a href="/projects/{{ project.project_id }}">{{ project.name }}</a> {{ icon("chevron-right", 15) }} <strong>{{ file.filename }}</strong>{% endblock %}
 {% block content %}
 {% set v = file.draft or record %}
-<h1>{% if is_form %}Check this form{% else %}{{ file.filename }}{% endif %}</h1>
-<div class="meta"><span>Added by {{ file.uploaded_by }}</span>{% if file.confirmed_by and is_form %}<span>·</span><span>Checked by {{ file.confirmed_by }}</span>{% endif %}<span>·</span>
-  <span>{{ "This episode" if file.episode_id else "The whole series" }}</span></div>
+<a class="back" href="{{ back }}">{{ project.name }}</a>
+<div class="head"><h1>{% if is_form %}Check this form{% else %}{{ file.filename }}{% endif %}</h1></div>
+<p class="lead">{% if is_form and file.draft and file.draft.problem %}{{ file.draft.problem }}{% elif is_form and file.draft %}This was read automatically and can be wrong. Compare it with the form, then confirm.{% elif is_form %}Checked by {{ file.confirmed_by }}. Correct anything that is wrong and confirm again.{% else %}Added by {{ file.uploaded_by }}.{% endif %}</p>
 {% if is_form %}
-<div class="cols">
-  <section class="panel pad">
+<div class="compare">
+  <div>
     {% for n in range(1, pages + 1) %}<img class="original" src="/forms/{{ file.file_id }}/pages/{{ n }}" alt="The form, page {{ n }} of {{ pages }}">
-    {% else %}<div class="callout warn" style="margin-top:0">This file cannot be shown here. Open the original instead.</div>{% endfor %}
-    <p class="note" style="margin:10px 0 0"><a href="/forms/{{ file.file_id }}/original" target="_blank" rel="noopener" style="text-decoration:underline">Open the original</a></p>
-  </section>
-  <section class="panel pad">
-    <h2 class="title">What it says</h2>
-    <p class="note">{% if file.draft and file.draft.problem %}{{ file.draft.problem }}{% elif file.draft %}This was read automatically and can be wrong. Compare it with the form, then confirm.{% else %}Correct anything that is wrong and confirm again.{% endif %}</p>
-    <form class="site-form" method="post" action="/forms/{{ file.file_id }}">
-      <label for="release_type">What it releases</label>
-      <select id="release_type" name="release_type">{% for id, name in types.items() %}<option value="{{ id }}"{% if v and v.release_type == id %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
-      <label for="name">Name of the person, place or item</label>
-      <input id="name" name="name" maxlength="120" required value="{{ (file.draft.name if file.draft else record.full_name) if v else '' }}">
-      <div id="person">
-        <label for="profession">Role or job (optional)</label><input id="profession" name="profession" maxlength="120" value="{{ (v.profession or '') if v else '' }}">
-        <label for="age">Age (optional)</label><input id="age" name="age" inputmode="numeric" maxlength="3" value="{{ v.age if v and v.age is not none else '' }}">
-        <label class="tick"><input type="checkbox" name="is_minor" value="true"{% if v and v.is_minor %} checked{% endif %}><span>This person is under 18</span></label>
-        <label for="guardian">Parent or guardian who signed (for under 18s)</label><input id="guardian" name="guardian" maxlength="120" value="{{ (file.draft.guardian if file.draft else record.consent_by or '') if v else '' }}">
-      </div>
-      <label class="tick"><input type="checkbox" name="signed" value="true"{% if record and record.signed %} checked{% endif %}><span>I have looked at the form and it is signed</span></label>
-      <div class="buttons"><button class="primary">{{ icon("circle-check") }} Confirm</button><a class="secondary" href="{{ back }}">Later</a></div>
-    </form>
-  </section>
+    {% else %}<p class="hot">This file cannot be shown here. Open the original instead.</p>{% endfor %}
+    <p class="hint">Counts for {{ "this episode" if file.episode_id else "the whole series" }}. Added by {{ file.uploaded_by }}. <a class="link" href="/forms/{{ file.file_id }}/original" target="_blank" rel="noopener">Open the original</a></p>
+  </div>
+  <form method="post" action="/forms/{{ file.file_id }}">
+    <label for="release_type">What it releases</label>
+    <select class="field" id="release_type" name="release_type">{% for id, name in types.items() %}<option value="{{ id }}"{% if v and v.release_type == id %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+    <label for="name">Name of the person, place or item</label>
+    <input class="field" id="name" name="name" maxlength="120" required value="{{ (file.draft.name if file.draft else record.full_name) if v else '' }}">
+    <div id="person">
+      <label for="profession">Role or job (optional)</label><input class="field" id="profession" name="profession" maxlength="120" value="{{ (v.profession or '') if v else '' }}">
+      <label for="age">Age (optional)</label><input class="field" id="age" name="age" inputmode="numeric" maxlength="3" value="{{ v.age if v and v.age is not none else '' }}">
+      <label class="tick"><input type="checkbox" name="is_minor" value="true"{% if v and v.is_minor %} checked{% endif %}><span>This person is under 18</span></label>
+      <label for="guardian">Parent or guardian who signed (for under 18s)</label><input class="field" id="guardian" name="guardian" maxlength="120" value="{{ (file.draft.guardian if file.draft else record.consent_by or '') if v else '' }}">
+    </div>
+    <label class="tick"><input type="checkbox" name="signed" value="true"{% if record and record.signed %} checked{% endif %}><span>I have looked at the form and it is signed</span></label>
+    <div class="actions"><button class="btn main">Confirm</button><a class="btn" href="{{ back }}">Later</a></div>
+  </form>
 </div>
 {% else %}
-<section class="panel pad" style="margin-top:18px"><ul class="rows">
-  {% for r in file.records %}<li><div class="grow"><strong>{{ r.full_name }}</strong><span class="mini">{{ types.get(r.release_type, r.release_type) }} · {{ r.release_id }}{% if r.profession %} · {{ r.profession }}{% endif %}</span></div>
-    <span class="pill {{ 'green' if r.signed else 'red' }}">{{ "Signed" if r.signed else "Not signed" }}</span></li>{% endfor %}
-</ul></section>
+<ul class="rows">
+  {% for r in file.records %}<li><div><span><strong>{{ r.full_name }}</strong><span class="dim">{{ types.get(r.release_type, r.release_type) }}, {{ r.release_id }}{% if r.profession %}, {{ r.profession }}{% endif %}</span></span>
+    <span class="state">{% if r.signed %}Signed{% else %}<b class="hot">Not signed</b>{% endif %}</span></div></li>{% endfor %}
+</ul>
 {% endif %}
-<form method="post" action="/forms/{{ file.file_id }}/delete"><button class="plain">Remove this file</button></form>
-{% endblock %}
-{% block script %}
-<script>
-(() => {
-  const type = document.getElementById("release_type"), person = document.getElementById("person");
-  if (!type) return;
-  const show = () => { person.hidden = type.value !== "contributor"; };
-  type.addEventListener("change", show); show();
-})();
-</script>
+<div class="foot"><form method="post" action="/forms/{{ file.file_id }}/delete" data-confirm="Remove this file? This cannot be undone."><button class="quiet link">Remove this file</button></form></div>
 {% endblock %}

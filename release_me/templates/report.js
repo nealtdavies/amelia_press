@@ -1,30 +1,43 @@
-/* Release Me report page. Renders the findings, drives the player and records the reviewer's
-   decisions and sign-offs through the review API. All text goes in via textContent: nothing
-   from the report (titles, evidence, source URLs) is ever parsed as HTML. */
+/* The review screen. Shows one finding at a time, drives the player and records the reviewer's decisions and
+   sign-offs through the review API. All text goes in via textContent: nothing from the report (titles, evidence,
+   source URLs) is ever parsed as HTML. */
 (() => {
   "use strict";
 
   const data = JSON.parse(document.getElementById("report-data").textContent);
   const { report, rules, urls, icons } = data;
-  const CATS = data.categories; // [{id, label}] in display order
-  const CAT_ICON = { logos: "tag", unidentified: "badge-question-mark", people: "users", children: "baby", artwork: "image",
-                     audio: "audio-lines", other: "shield-alert" };
-  const BUCKET_RANK = { action_required: 0, needs_review: 1, cleared: 2 };
-  const BUCKET_TEXT = { action_required: "Action required", needs_review: "Needs review", cleared: "Cleared" };
-  const BUCKET_CLASS = { action_required: "action", needs_review: "review", cleared: "clear" };
-  const SCAN_TEXT = { uncleared: "Uncleared", needs_review: "Needs review",
-                      likely_cleared: "Likely cleared", not_required: "Not required" };
-  const SCAN_REASON = { uncleared: "No release on file", needs_review: "Check by eye",
-                        likely_cleared: "Matches a release", not_required: "No clearance needed" };
+  const CATS = data.categories; // [{id, label, not_checked}] in display order
+  // What one finding is called, how it is asked about, and the reasons a reviewer gives most often.
+  // A reason is only ever a shortcut for typing it: the reviewer picks it and it is recorded as their note.
+  const KIND = {
+    people: { one: "Person", clear: ["Signed release held", "Cannot be recognised", "Passer-by in a public place"],
+              act: ["Get a signed release", "Blur the face"] },
+    children: { one: "Possible child", clear: ["Parent or guardian has signed", "This is an adult", "Cannot be recognised"],
+                act: ["Get a parent or guardian's consent", "Blur the face"] },
+    logos: { one: "Logo", clear: ["Permission held", "Brief and editorially justified", "Not a brand"],
+             act: ["Blur or cover it", "Get permission"] },
+    unidentified: { one: "Unidentified logo", clear: ["Not a logo", "Cannot be made out", "Permission held"],
+                    act: ["Blur or cover it", "Find out whose it is"] },
+    artwork: { one: "Artwork", clear: ["Permission held", "Incidental, in the background", "Made for the programme"],
+               act: ["Get permission", "Find out who made it", "Blur or cover it"] },
+    places: { one: "Place", clear: ["Location release held", "Filmed from a public place", "This is somewhere else"],
+              act: ["Get a location release", "Confirm where this is"] },
+    audio: { one: "Music", clear: ["Licensed", "On the cue sheet"], act: ["Get a licence", "Replace it"] },
+    facts: { one: "Fact", clear: ["Checked by the production", "Opinion, not a fact"],
+             act: ["Check it with the producer", "Correct or remove it"] },
+  };
+  const FILTERS = [["all", "All"], ["open", "To check"], ["act", "Needs action"], ["cleared", "Cleared"]];
   const TIMES_SHOWN = 8;
+  const LONG_LABEL = 44; // a name longer than this is shown under a general question, not inside it
   const BOX_WINDOW_S = 1.0; // a detection is drawn while playback is within this of its sample time
-  const PAGE_SIZE = 40;
+  const MARK_REACH_PX = 14; // a click this close to a mark on the line opens it
+  const SEEK_STEP_S = 5;
+  const TOAST_MS = 7000;
   const IDENTITY_KEY = "release-me-reviewer";
   const SELECT_KEY = `release-me-selected-${report.job_id}`;
 
   let review = data.review;
   const reviewEnabled = data.review_enabled;
-  const state = { cat: "all", status: "all", q: "", selected: null, showBoxes: true, limit: PAGE_SIZE, t: 0, visibleIds: new Set(), point: null };
   const duration = report.media.duration_s || 0;
   const findings = report.findings;
   const byId = new Map(findings.map(f => [f.finding_id, f]));
@@ -38,13 +51,9 @@
     const t = Math.max(0, Math.floor(s));
     return `${pad(Math.floor(t / 3600))}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}`;
   };
-  const tickLabel = (s) => {
-    const t = Math.round(s);
-    return t >= 3600 ? `${Math.floor(t / 3600)}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}`
-                    : `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
-  };
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
   function h(tag, props = {}, ...kids) {
     const node = document.createElement(tag);
@@ -78,27 +87,41 @@
     const n = f.attributes.thumbnail_frame;
     return urls.frames && /^\d+$/.test(n || "") ? urls.frames + n : null;
   };
-  const bucketOf = (f) => review.buckets[f.finding_id];
   const catOf = (f) => review.categories[f.finding_id];
+  // "open" is waiting for a person; "act" is a person's decision that something still has to be done.
+  const statusOf = (f) => {
+    return { cleared: "cleared", action_required: "act", needs_review: "open" }[review.buckets[f.finding_id]];
+  };
+  const statusText = (f) => {
+    const last = review.decisions[f.finding_id];
+    if (last) return last.decision === "cleared" ? `Cleared, ${last.initials}` : "Needs action";
+    return statusOf(f) === "cleared" ? "Nothing needed" : "To check";
+  };
+  // Where the player opens: the scan's clearest view of it, which is often not the first moment it is seen.
+  const clearestOf = (f) => report.frame_times[f.attributes.thumbnail_frame] ?? startOf(f);
   const startOf = (f) => (f.appearances.length ? f.appearances[0].start_s : 0);
   const screenTime = (f) => f.appearances.reduce((sum, a) => sum + a.end_s - a.start_s, 0);
   const visitsOf = (f) => data.visits[f.finding_id] || [];
   // A face has no confidence of its own: only a match to a release does.
-  const showsConfidence = (f) => f.finding_type !== "person" || Boolean(f.release_match);
-  const seconds = (s) => (s >= 90 ? `${Math.round(s / 60)} min` : s < 1 ? "under a second" : `${Math.round(s)} s`);
-  function seenText(f) {
-    const n = visitsOf(f).length;
-    if (!n) return "No timecode";
-    return `On screen ${seconds(screenTime(f))} · ${n === 1 ? "once" : `${n} separate times`} · first at ${tc(startOf(f))}`;
-  }
-  const catLabel = (id) => CATS.find(c => c.id === id).label;
-  const overviewRow = (id) => review.overview.categories.find(c => c.category === id);
-  const isSigned = (id) => Boolean(overviewRow(id).signoff);
+  const confidenceOf = (f) => (f.finding_type === "person" ? (f.release_match ? f.release_match.confidence : 0) : f.confidence);
+  const seconds = (s) => (s >= 90 ? `${Math.round(s / 60)} minutes` : s < 1 ? "under a second" : plural(Math.round(s), "second"));
+  const rowOf = (id) => review.overview.categories.find(c => c.category === id);
+  const isSigned = (id) => Boolean(rowOf(id).signoff);
+  const labelOf = (id) => CATS.find(c => c.id === id).label;
+  const SEVERITY_RANK = { high: 0, warn: 1, info: 2 };
+  const isGroup = (f) => Number(f.attributes.grouped) > 1; // many small things in one row: asked about last
+  const urgency = (f) => Math.min(1.5, ...f.flags.map(x => SEVERITY_RANK[x.severity]));
 
-  function topFlag(f) {
-    const order = { high: 0, warn: 1, info: 2 };
-    return [...f.flags].sort((a, b) => order[a.severity] - order[b.severity])[0];
-  }
+  // One fixed order for the whole visit, so "3 of 12" always means the same finding.
+  const catRank = new Map(CATS.map((c, i) => [c.id, i]));
+  const order = [...findings].sort((a, b) => catRank.get(catOf(a)) - catRank.get(catOf(b))
+    || (statusOf(a) === "cleared") - (statusOf(b) === "cleared") || isGroup(a) - isGroup(b)
+    || urgency(a) - urgency(b) || screenTime(b) - screenTime(a));
+  const inCat = (id) => order.filter(f => catOf(f) === id);
+
+  const firstOpen = order.find(f => statusOf(f) === "open") || order[0];
+  const state = { cat: firstOpen ? catOf(firstOpen) : CATS[0].id, selected: null, t: 0, showBoxes: true,
+                  asking: null, filter: "all", q: "", point: null };
 
   // ---------------------------------------------------------------- reviewer identity
   function savedReviewer() {
@@ -153,20 +176,20 @@
         let control;
         if (f.type === "checkbox") {
           control = h("input", { type: "checkbox", id });
-          form.append(h("label", { class: "check", for: id }, control, f.label));
+          form.append(h("label", { class: "tick", for: id }, control, f.label));
         } else {
           control = f.type === "textarea"
-            ? h("textarea", { id, value: f.value || "", maxLength: f.maxLength || 2000 })
-            : h("input", { type: "text", id, value: f.value || "", maxLength: f.maxLength || 80,
+            ? h("textarea", { class: "field", id, value: f.value || "", maxLength: f.maxLength || 2000 })
+            : h("input", { type: "text", class: "field", id, value: f.value || "", maxLength: f.maxLength || 80,
                            autocomplete: f.autocomplete || "off" });
           form.append(h("label", { for: id }, f.label), control);
         }
         inputs[f.name] = control;
       }
-      const error = h("div", { class: "form-error", role: "alert" });
+      const error = h("div", { class: "error", role: "alert" });
       let result = null;
-      const cancel = h("button", { type: "button", class: "secondary", on: { click: () => dlg.close() } }, "Cancel");
-      form.append(error, h("div", { class: "actions" }, cancel, h("button", { type: "submit", class: "primary" }, submit)));
+      const cancel = h("button", { type: "button", class: "btn", on: { click: () => dlg.close() } }, "Cancel");
+      form.append(error, h("div", { class: "actions" }, h("button", { type: "submit", class: "btn main" }, submit), cancel));
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const values = {};
@@ -201,121 +224,288 @@
     throw new Error(message);
   }
 
-  // ---------------------------------------------------------------- filtering
-  function visible() {
-    const q = state.q.toLowerCase();
-    const only = state.point === null ? null : new Set(data.key_points[state.point].finding_ids);
-    return findings.filter(f => (!only || only.has(f.finding_id)) &&
-      (state.cat === "all" || catOf(f) === state.cat)
-      && (state.status === "all" || bucketOf(f) === state.status)
-      && (!q || `${f.label} ${f.finding_type} ${JSON.stringify(f.attributes)}`.toLowerCase().includes(q)));
-  }
-  const SEVERITY_RANK = { high: 0, warn: 1, info: 2 };
-  const severityOf = (f) => { const flag = topFlag(f); return flag ? SEVERITY_RANK[flag.severity] : 1; };
-  const byQueue = (a, b) => BUCKET_RANK[bucketOf(a)] - BUCKET_RANK[bucketOf(b)] || severityOf(a) - severityOf(b)
-    || screenTime(b) - screenTime(a);
-  const byStart = (a, b) => startOf(a) - startOf(b);
-
-  // ---------------------------------------------------------------- render: header, tiles, tabs
-  function renderKeyPoints() {
-    const list = $("#keypoints");
-    list.replaceChildren();
-    if (!data.key_points.length) list.append(h("li", { class: "mini" }, "Nothing in this programme needs attention from the scan."));
-    data.key_points.forEach((p, i) => list.append(h("li", {}, h("button", {
-      type: "button", class: `keypoint ${p.severity}`, "aria-pressed": String(state.point === i),
-      on: { click: () => {
-        state.point = state.point === i ? null : i;
-        state.cat = "all"; state.status = "all"; state.limit = PAGE_SIZE;
-        renderAll();
-      } },
-    }, h("span", { class: "kdot" }), h("span", {}, p.text)))));
-  }
-
-  function renderPills() {
-    const pill = $("#review-pill");
-    if (!reviewEnabled) { pill.hidden = true; return; }
-    const signed = review.overview.categories.filter(c => c.signoff && !c.signoff_stale).length;
-    const done = review.overview.complete;
-    pill.className = `pill ${done ? "green" : "amber"}`;
-    pill.replaceChildren(icon(done ? "check-check" : "pen-line"),
-      done ? "Review complete" : `Review: ${signed} of ${CATS.length} signed`);
-    $("#pdf-label").textContent = done ? "Download PDF" : "Download draft PDF";
-  }
-
-  function renderAvatar() {
-    const who = savedReviewer();
-    const avatar = $("#avatar");
-    avatar.textContent = who ? who.initials.toUpperCase() : "?";
-    avatar.setAttribute("aria-label", who ? `Reviewer ${who.name}. Change reviewer` : "Set reviewer");
-  }
-
-  function renderMetrics() {
-    const o = review.overview;
-    const counts = { all: o.total, action_required: o.action_required, needs_review: o.needs_review, cleared: o.cleared };
-    document.querySelectorAll(".metric").forEach((m) => {
-      m.querySelector(".metric-num").textContent = counts[m.dataset.status];
-      m.classList.toggle("selected", m.dataset.status === state.status);
-      m.setAttribute("aria-pressed", String(m.dataset.status === state.status));
-    });
-  }
-
-  function renderTabs() {
-    const tabs = $("#tabs");
-    tabs.replaceChildren();
-    const make = (id, label, ic, count, signed) => {
-      const active = state.cat === id;
-      tabs.append(h("button", {
-        class: `cat${active ? " active" : ""}`, role: "tab", "aria-selected": String(active),
-        on: { click: () => { state.cat = id; state.point = null; state.limit = PAGE_SIZE; renderAll(); } },
-      }, icon(ic), label, count !== null ? h("span", { class: "catcount" }, count) : null,
-      signed ? h("span", { class: "signed", title: "Signed off" }, icon("circle-check")) : null));
-    };
-    make("all", "All findings", "layers", null, false);
-    for (const c of CATS) {
-      const row = overviewRow(c.id);
-      make(c.id, c.label, CAT_ICON[c.id], row.total, Boolean(row.signoff) && !row.signoff_stale);
-    }
-  }
-
-  // ---------------------------------------------------------------- render: timeline
-  function renderTimeline() {
-    const lanes = $("#lanes");
-    lanes.replaceChildren(h("div", { class: "needle", id: "needle" }));
-    const list = visible();
-    state.visibleIds = new Set(list.map(f => f.finding_id));
-    const shown = CATS.filter(c => list.some(f => catOf(f) === c.id));
-    for (const c of shown) {
-      const track = h("div", { class: "track", on: { click: (e) => {
-        if (e.target !== track) return;
-        const r = track.getBoundingClientRect();
-        seek(((e.clientX - r.left) / r.width) * duration);
-      } } });
-      for (const f of list.filter(x => catOf(x) === c.id)) {
-        for (const a of f.appearances) {
-          const mark = h("button", {
-            type: "button",
-            class: `mark cat-${c.id}${bucketOf(f) === "cleared" ? " done" : ""}${state.selected === f.finding_id ? " sel" : ""}`,
-            "aria-label": `${f.label}, ${tc(a.start_s)}`,
-            on: { click: (e) => { e.stopPropagation(); select(f.finding_id, a.start_s); } },
-          });
-          mark.style.left = `${(a.start_s / duration) * 100}%`;
-          mark.style.width = `${Math.max(((a.end_s - a.start_s) / duration) * 100, 0)}%`;
-          track.append(mark);
-        }
+  // ---------------------------------------------------------------- the question
+  // Every question is one the two answers "It's cleared" and "Needs action" both fit.
+  function questionFor(f) {
+    const cat = catOf(f), a = f.attributes, name = f.label;
+    const many = isGroup(f);
+    const short = name.length <= LONG_LABEL;
+    const anyone = `Is ${name.replace(/^(?:unidentified|incidental) person/i, "person")} cleared to appear?`;
+    switch (cat) {
+      case "children":
+        return [many || !short ? "Are these children cleared to appear?" : anyone,
+          "They may be under 18. Check their age, whether they can be recognised, and whether a parent or guardian has agreed. "
+          + "The scan cannot tell anyone's age for certain."];
+      case "people":
+        if (many) return ["Can any of these people be recognised?", `${name}. Check whether any of them needs a release.`];
+        if (f.clearance === "not_required") return [short ? anyone : "Is this person cleared to appear?",
+          "They are only incidental, so consent is not normally required. Confirm it if you agree."];
+        if (f.release_match) return [`Is this ${f.release_match.full_name}?`,
+          "The face matches the name on a release form. Check it by eye, then clear it."];
+        return [short ? anyone : "Is this person cleared to appear?", "No release form on file matches them."];
+      case "logos":
+        if (a.brand_kind === "sign") return [short ? `Is \u201c${name}\u201d cleared to show?` : "Is this wording cleared to show?",
+          `${short ? "" : `${name}. `}This wording is in more than one camera shot. If it is a business or product name, `
+          + "decide whether it is justified or cover it in some shots."];
+        return [short ? `Is ${name} cleared to show?` : "Is this logo cleared to show?",
+          `${short ? "" : `${name}. `}Blur or cover it before delivery, or clear it and say why it is justified.`];
+      case "unidentified":
+        return [many ? "Are these logos cleared to show?" : "Is this badge or logo cleared to show?",
+          `${name}. Nothing in the scan could name ${many ? "them" : "it"}. If it is not a logo at all, clear it.`];
+      case "artwork":
+        return [many ? "Are these pictures cleared to show?" : "Is this artwork cleared to show?",
+          `${name}. Find out who made ${many ? "them" : "it"} and whether you have permission.`];
+      case "places": {
+        const place = name.replace(/^Possibly /, "").replace(/ \(\d+%\)$/, ""); // the score has its own bar
+        return [short ? `Is this ${place}?` : "Is this place cleared to show?",
+          `${short ? "" : `${name}. `}This is a suggestion from the picture, not a fact. Check it against your records and make sure you have permission to show it.`];
       }
-      lanes.append(h("div", { class: "lane" }, h("span", { class: "lane-text" }, c.label), track));
+      case "audio":
+        return [short ? `Is \u201c${name}\u201d licensed?` : "Is this music licensed?", short ? "Check it against your cue sheet and licences." : name];
+      default:
+        return ["Is this right?", `\u201c${name}\u201d`];
     }
-    $("#timeline-label").textContent = `${list.length} finding${list.length === 1 ? "" : "s"}`;
+  }
+
+  function renderAsk() {
+    const box = $("#resolution");
+    const f = state.selected ? byId.get(state.selected) : null;
+    if (!f) { box.replaceChildren(...categorySummary()); return; }
+    const cat = catOf(f), all = inCat(cat), at = all.indexOf(f), status = statusOf(f);
+    const [question, copy] = questionFor(f);
+    const last = review.decisions[f.finding_id];
+    const sure = confidenceOf(f);
+    const step = (dir, name, label) => h("button", { type: "button", class: "step", "aria-label": label,
+      disabled: dir < 0 && at === 0, on: { click: () => walk(dir) } }, icon(name));
+    const parts = [
+      h("div", { class: "kick" }, h("span", { class: status === "cleared" ? "dim" : "hot" },
+        all.length > 1 ? `${KIND[cat].one}, ${at + 1} of ${all.length}` : KIND[cat].one),
+      step(-1, "chevron-left", "Previous"), step(1, "chevron-right", "Next")),
+      h("h2", { tabIndex: -1 }, question), h("p", { class: "copy" }, copy),
+    ];
+    if (sure > 0) {
+      const bar = h("i");
+      bar.style.width = `${Math.round(sure * 100)}%`;
+      parts.push(h("div", { class: "sure" }, h("div", {}, bar), h("span", { class: "dim" }, `${Math.round(sure * 100)}% sure`)));
+    }
+    if (last) {
+      parts.push(h("p", { class: "decided" }, h("b", {}, last.decision === "cleared" ? "Cleared" : "Needs action"),
+        ` by ${last.reviewer}, ${when(last.decided_at)}.`, last.note ? ` \u201c${last.note}\u201d` : null));
+    }
+    if (!reviewEnabled) parts.push(h("div", { class: "answers" }, h("p", { class: "dim" }, `${statusText(f)}. This copy is for reading only.`)));
+    else if (isSigned(cat)) {
+      parts.push(h("div", { class: "answers" }, h("p", { class: "dim" }, `${labelOf(cat)} is signed off.`),
+        h("button", { type: "button", class: "btn", on: { click: () => reopen(rowOf(cat)) } }, "Re-open to change it")));
+    } else parts.push(state.asking ? reasonForm(f) : answerButtons(f));
+    box.replaceChildren(...parts);
+  }
+
+  function answerButtons(f) {
+    const answer = (decision, label, main) => h("button", { type: "button", class: `btn${main ? " main" : ""}`,
+      on: { click: () => {
+        if (decision === "cleared" && !review.clear_needs_note.includes(f.finding_id)) { decide(f, decision, ""); return; }
+        state.asking = decision;
+        renderAsk();
+        $("#resolution .reasons button").focus();
+      } } }, label);
+    return h("div", { class: "answers" }, answer("cleared", "It\u2019s cleared", true), answer("action_required", "Needs action", false),
+      h("button", { type: "button", class: "quiet", on: { click: () => walk(1) } }, "Skip for now"));
+  }
+
+  function reasonForm(f) {
+    const clearing = state.asking === "cleared";
+    const kind = KIND[catOf(f)];
+    const note = h("textarea", { class: "field", id: "note", maxLength: 2000, "aria-label": "Your reason",
+      placeholder: "Or write your own" });
+    const error = h("p", { class: "error", role: "alert" });
+    const send = (text) => {
+      if (!text.trim()) { error.textContent = "Choose a reason or write one. It goes in the report."; return; }
+      decide(f, clearing ? "cleared" : "action_required", text.trim(), error);
+    };
+    return h("div", { class: "answers why-so" }, h("h3", {}, clearing ? "Why is it cleared?" : "What needs doing?"),
+      h("div", { class: "reasons" }, (clearing ? kind.clear : kind.act).map(text =>
+        h("button", { type: "button", class: "btn", on: { click: () => send(text) } }, text))),
+      note, error,
+      h("div", { class: "pair" }, h("button", { type: "button", class: "btn main", on: { click: () => send(note.value) } }, "Save"),
+        h("button", { type: "button", class: "btn", on: { click: () => { state.asking = null; renderAsk(); } } }, "Back")));
+  }
+
+  async function decide(f, decision, note, error) {
+    const who = await ensureReviewer();
+    if (!who) return;
+    try {
+      review = await post("decisions", { finding_id: f.finding_id, decision, note, reviewer: who });
+    } catch (e) {
+      if (error) error.textContent = e.message; else await tell("Not saved", e.message);
+      return;
+    }
+    toast(`${f.label.length > LONG_LABEL ? KIND[catOf(f)].one : f.label}: ${decision === "cleared" ? "cleared" : "needs action"}.`,
+      "Change it", () => select(f.finding_id));
+    const all = inCat(catOf(f)), at = all.indexOf(f);
+    const next = [...all.slice(at + 1), ...all.slice(0, at)].find(x => statusOf(x) === "open");
+    if (next) select(next.finding_id); else showCategory(catOf(f));
+  }
+
+  // Shown when nothing in the category is waiting: what is left to do about it, and where to go next.
+  function categorySummary() {
+    const cat = CATS.find(c => c.id === state.cat), row = rowOf(cat.id), all = inCat(cat.id);
+    const open = all.filter(f => statusOf(f) === "open"), act = all.filter(f => statusOf(f) === "act");
+    const signed = row.signoff && !row.signoff_stale;
+    const go = (label, main, run) => h("button", { type: "button", class: `btn${main ? " main" : ""}`, on: { click: run } }, label);
+    const elsewhere = CATS.find(c => c.id !== cat.id && inCat(c.id).some(f => statusOf(f) === "open"))
+      || CATS.find(c => c.id !== cat.id && !(rowOf(c.id).signoff && !rowOf(c.id).signoff_stale));
+    let title, copy;
+    const buttons = [];
+    const complete = reviewEnabled && review.overview.complete;
+    if (open.length) {
+      title = `${plural(open.length, "thing")} still to check.`;
+      copy = `You skipped ${open.length === 1 ? "it" : "them"} in ${cat.label}.`;
+      buttons.push(go("Go back to it", true, () => select(open[0].finding_id)));
+    } else if (act.length) {
+      title = `${act.length === 1 ? "One thing needs" : `${act.length} things need`} action.`;
+      copy = `Everything in ${cat.label} has been checked. Clear what you marked once it is sorted, then sign off.`;
+      buttons.push(go("Show me", true, () => select(act[0].finding_id)));
+    } else if (!all.length && cat.not_checked) {
+      title = `${cat.label} ${cat.id === "facts" ? "were" : "was"}n\u2019t checked.`;
+      copy = `${cat.not_checked} You need to check ${cat.id === "facts" ? "them" : "it"} yourself before signing.`;
+    } else {
+      title = all.length ? `${cat.label}: all checked.` : `Nothing found in ${cat.label}.`;
+      copy = signed ? `Signed off by ${row.signoff.reviewer}, ${when(row.signoff.signed_at)}.`
+        : reviewEnabled ? "Sign it off when you are happy with it." : "";
+    }
+    if (complete) {
+      title = "Every category is signed off.";
+      copy = "The PDF is now the final report.";
+      buttons.push(h("a", { class: "btn main", href: urls.pdf }, "Download the PDF"));
+    } else {
+      if (reviewEnabled && row.signable) buttons.push(go(`Sign off ${cat.label}`, true, () => signOff(row)));
+      else if (reviewEnabled && row.signoff_stale) buttons.push(go("Re-open and sign again", true, () => reopen(row)));
+      if (elsewhere) buttons.push(go(`Next: ${elsewhere.label}`, !buttons.length, () => openCategory(elsewhere.id)));
+    }
+    return [h("div", { class: "kick" }, h("span", { class: open.length || act.length ? "hot" : "dim" }, complete ? report.title : cat.label)),
+      h("h2", { tabIndex: -1 }, title), h("p", { class: "copy" }, copy), h("div", { class: "answers" }, buttons)];
+  }
+
+  // ---------------------------------------------------------------- the evidence
+  function safeLink(url) {
+    if (url && /^https?:\/\//i.test(url)) {
+      return [" ", h("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" }, "Source")];
+    }
+    return url ? [" ", h("code", {}, url)] : [];
+  }
+
+  function renderDetail() {
+    const box = $("#detail");
+    const f = state.selected ? byId.get(state.selected) : null;
+    box.hidden = !f;
+    if (!f) { box.replaceChildren(); return; }
+    const block = (title, ...kids) => h("div", {}, h("h3", {}, title), ...kids);
+    const flagItem = x => h("li", {}, x.message, h("span", { class: "dim" }, rules[x.rule_id]
+      ? `${x.rule_id}, ${rules[x.rule_id].title}. ${rules[x.rule_id].source}` : x.rule_id));
+    const flags = [...f.flags].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+    const main = flags.filter(x => x.severity !== "info"), notes = flags.filter(x => x.severity === "info");
+    const parts = [];
+    if (main.length) parts.push(block("Why it was picked out", h("ul", {}, main.map(flagItem))));
+
+    const seen = visitsOf(f);
+    const chip = ([from, to]) => h("button", { type: "button", class: "time num", on: { click: () => seek(from) } },
+      Math.floor(to) > Math.floor(from) ? `${tc(from)} \u2013 ${tc(to)}` : tc(from));
+    parts.push(block("When it is seen",
+      h("p", { class: "dim" }, seen.length ? `${seconds(screenTime(f))} on screen, ${seen.length === 1 ? "once" : `${seen.length} separate times`}.` : "No timecode."),
+      h("div", { class: "times" }, seen.slice(0, TIMES_SHOWN).map(chip)),
+      seen.length > TIMES_SHOWN ? h("details", {}, h("summary", { class: "quiet" }, `${seen.length - TIMES_SHOWN} more times`),
+        h("div", { class: "times" }, seen.slice(TIMES_SHOWN).map(chip))) : null));
+
+    const ev = [...f.evidence, ...(f.release_match ? f.release_match.evidence : [])];
+    if (ev.length || f.release_match) {
+      parts.push(block("What the scan found",
+        f.release_match ? h("p", {}, `Matches the release for ${f.release_match.full_name} (${f.release_match.release_id}), ${Math.round(f.release_match.confidence * 100)}%.`) : null,
+        h("ul", {}, ev.map(e => h("li", {}, e.detail, safeLink(e.source_url)))),
+        f.alternative_matches.length ? h("p", { class: "dim" }, `It could also be ${f.alternative_matches.map(m =>
+          `${m.full_name} (${m.release_id}, ${Math.round(m.confidence * 100)}%)`).join(", ")}.`) : null));
+    }
+    const merge = reviewEnabled ? mergeControls(f) : null;
+    if (merge) parts.push(merge);
+    const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
+    if (notes.length || attrs.length) {
+      parts.push(h("details", { class: "tech" }, h("summary", { class: "quiet" }, "Technical details"),
+        notes.length ? h("ul", {}, notes.map(flagItem)) : null,
+        h("dl", { class: "kv" }, attrs.map(([k, v]) => [h("dt", {}, k.replaceAll("_", " ")), h("dd", {}, v)]))));
+    }
+    box.replaceChildren(...parts);
+  }
+
+  // Two person findings the reviewer says are one person. The server merges them and records why;
+  // the page is then reloaded so every list, count and mark shows the merged view.
+  function mergeControls(f) {
+    if (f.finding_type !== "person" || isSigned(catOf(f))) return null;
+    const error = h("p", { class: "error", role: "alert" });
+    const run = async (path, body) => {
+      error.textContent = "";
+      const who = await ensureReviewer();
+      if (!who) return;
+      try {
+        await post(path, { ...body, reviewer: who });
+        try { sessionStorage.setItem(SELECT_KEY, f.finding_id); } catch { /* private mode */ }
+        location.reload();
+      } catch (e) { error.textContent = e.message; }
+    };
+    const others = order.filter(g => g.finding_type === "person" && g !== f && !isSigned(catOf(g)));
+    const from = (f.attributes.merged_from || "").split(",").map(x => x.trim()).filter(Boolean);
+    if (!others.length && !from.length) return null;
+    const box = h("details", { class: "merge" }, h("summary", { class: "quiet" }, "Is this the same person as someone else?"));
+    if (others.length) {
+      const pick = h("select", { class: "field", "aria-label": "The other person" }, h("option", { value: "" }, "Choose the other person"),
+        others.map(g => h("option", { value: g.finding_id }, `${g.label}, ${tc(startOf(g))}`)));
+      const why = h("input", { class: "field", type: "text", maxLength: 2000, "aria-label": "Reason", placeholder: "How can you tell?" });
+      box.append(pick, why, h("div", { class: "actions" }, h("button", { type: "button", class: "btn", on: { click: () => {
+        if (!pick.value) { error.textContent = "Choose the other person first."; return; }
+        run("merges", { keep_id: f.finding_id, absorb_id: pick.value, reason: why.value });
+      } } }, "Join them")));
+    }
+    if (from.length) {
+      box.open = true;
+      box.append(h("p", {}, "Joined from: ", from.map((id, i) => [i ? ", " : "", id, " ",
+        h("button", { type: "button", class: "quiet link", on: { click: async () => {
+          const reason = await ask({ title: "Separate these people", intro: "They will be two findings again, and both need a fresh decision.",
+            fields: [{ name: "reason", label: "Why are they different people?", type: "textarea" }], submit: "Separate",
+            validate: (v) => (v.reason ? "" : "Give a reason.") });
+          if (reason) run("unmerge", { finding_id: id, reason: reason.reason });
+        } } }, "separate")])));
+    }
+    box.append(error, h("p", { class: "dim" }, "Joining keeps every flag from both and clears both decisions. It can be undone."));
+    return box;
+  }
+
+  // ---------------------------------------------------------------- the line, tabs and player
+  function renderLine() {
+    const line = $("#line");
+    line.classList.toggle("done", !order.some(f => statusOf(f) === "open"));
+    const at = (t) => `${(100 * clamp(t, 0, duration)) / (duration || 1)}%`;
+    const mark = (kind, from, to) => {
+      const i = h("i", { class: kind });
+      i.style.left = at(from);
+      if (to > from) i.style.width = `max(3px, ${(100 * (to - from)) / (duration || 1)}%)`;
+      return i;
+    };
+    const f = state.selected ? byId.get(state.selected) : null;
+    line.replaceChildren(
+      ...order.filter(x => x !== f && x.appearances.length && statusOf(x) !== "open").map(x => mark("ok", startOf(x))),
+      ...order.filter(x => x !== f && x.appearances.length && statusOf(x) === "open").map(x => mark("", startOf(x))),
+      ...(f ? visitsOf(f).map(([from, to]) => mark("sel", from, to)) : []), h("b", { id: "needle" }));
     renderTime();
   }
 
-  function renderTicks() {
-    const ticks = $("#ticks");
-    ticks.replaceChildren();
-    for (let i = 0; i <= 4; i++) ticks.append(h("span", {}, tickLabel((duration * i) / 4)));
+  function renderTabs() {
+    $("#tabs").replaceChildren(...CATS.map((c) => {
+      const open = inCat(c.id).filter(f => statusOf(f) !== "cleared").length;
+      const row = rowOf(c.id), signed = row.signoff && !row.signoff_stale;
+      return h("button", { type: "button", "aria-pressed": String(state.cat === c.id), on: { click: () => openCategory(c.id) } },
+        c.label, open ? h("sup", {}, open, h("span", { class: "sr" }, " to deal with")) : null,
+        signed ? h("span", { class: "tickmark", title: "Signed off" }, icon("check"), h("span", { class: "sr" }, "signed off")) : null);
+    }));
   }
 
-  // ---------------------------------------------------------------- render: player state
   const allBoxes = findings.flatMap(f => f.boxes.map(b => ({ t: b.t_s, x: b.x, y: b.y, w: b.w, h: b.h, fid: f.finding_id })))
     .sort((a, b) => a.t - b.t);
   function lowerBound(t) {
@@ -327,264 +517,151 @@
   function renderTime() {
     const t = clamp(state.t, 0, duration || 0);
     const needle = $("#needle");
-    if (needle) needle.style.setProperty("--p", duration ? t / duration : 0);
+    if (needle) needle.style.left = `${duration ? (100 * t) / duration : 0}%`;
     $("#tc-now").textContent = tc(t);
+    $("#line").setAttribute("aria-valuenow", Math.round(t));
+    $("#line").setAttribute("aria-valuetext", tc(t));
     if (!video) return;
-    const layer = $("#boxes");
-    layer.replaceChildren();
-    const ids = state.showBoxes ? state.visibleIds : new Set(state.selected ? [state.selected] : []);
+    const drawn = [];
     for (let i = lowerBound(t - BOX_WINDOW_S); i < allBoxes.length && allBoxes[i].t <= t + BOX_WINDOW_S; i++) {
-      const b = allBoxes[i];
-      if (!ids.has(b.fid)) continue;
-      const f = byId.get(b.fid);
-      const el = h("div", { class: `bbox cat-${catOf(f)}${b.fid === state.selected ? " sel" : ""}` }, h("span", {}, f.label));
+      const b = allBoxes[i], mine = b.fid === state.selected;
+      if (!mine && !state.showBoxes) continue;
+      const el = h("div", { class: `bbox${mine ? " sel" : ""}` }, h("span", {}, byId.get(b.fid).label));
       Object.assign(el.style, { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
-      layer.append(el);
+      drawn.push(el);
     }
+    $("#boxes").replaceChildren(...drawn);
   }
 
-  function renderSelectedNote() {
-    const f = state.selected ? byId.get(state.selected) : null;
-    $("#sel-title").textContent = f ? f.label : "Nothing selected";
-    $("#sel-meta").textContent = f
-      ? `${catLabel(catOf(f))} · ${seenText(f)}`
-      : "Select a marker or a finding to review";
-    if (still && f && frameUrl(f)) {
-      still.src = frameUrl(f);
-      still.alt = `Frame for ${f.label}`;
-    }
+  function seek(t) {
+    state.t = clamp(t, 0, duration || 0);
+    if (video && Number.isFinite(state.t)) video.currentTime = state.t;
+    renderTime();
   }
 
-  // ---------------------------------------------------------------- render: findings list
+  function wirePlayer() {
+    const line = $("#line");
+    line.addEventListener("click", (e) => {
+      const r = line.getBoundingClientRect(), x = e.clientX - r.left;
+      const px = (f) => Math.abs((startOf(f) / (duration || 1)) * r.width - x);
+      const near = order.filter(f => f.appearances.length && statusOf(f) !== "cleared").sort((a, b) => px(a) - px(b))[0];
+      if (near && px(near) <= MARK_REACH_PX) select(near.finding_id); else seek((x / r.width) * duration);
+    });
+    line.addEventListener("keydown", (e) => {
+      const move = { ArrowLeft: -SEEK_STEP_S, ArrowDown: -SEEK_STEP_S, ArrowRight: SEEK_STEP_S, ArrowUp: SEEK_STEP_S }[e.key];
+      if (move) { e.preventDefault(); seek(state.t + move); }
+      else if (e.key === "Home" || e.key === "End") { e.preventDefault(); seek(e.key === "Home" ? 0 : duration); }
+    });
+    if (!video) return;
+    const play = $("#play");
+    const flip = () => (video.paused ? video.play().catch(() => {}) : video.pause());
+    const syncIcon = () => play.replaceChildren(icon(video.paused ? "play" : "pause"));
+    play.addEventListener("click", flip);
+    video.addEventListener("click", flip);
+    let raf = 0;
+    const tick = () => { state.t = video.currentTime; renderTime(); if (!video.paused) raf = requestAnimationFrame(tick); };
+    video.addEventListener("play", () => { syncIcon(); cancelAnimationFrame(raf); tick(); });
+    video.addEventListener("pause", () => { syncIcon(); cancelAnimationFrame(raf); state.t = video.currentTime; renderTime(); });
+    video.addEventListener("seeked", () => { state.t = video.currentTime; renderTime(); });
+    video.addEventListener("error", () => {
+      $("#frame-note").hidden = false;
+      $("#frame-note").textContent = "The review copy could not be played in this browser.";
+    });
+    $("#detections").addEventListener("change", (e) => { state.showBoxes = e.target.checked; renderTime(); });
+    syncIcon();
+  }
+
+  // ---------------------------------------------------------------- moving about
+  function select(id, focus = true) {
+    const f = byId.get(id);
+    Object.assign(state, { selected: id, cat: catOf(f), asking: null });
+    if (f.appearances.length) seek(clearestOf(f));
+    if (still && frameUrl(f)) { still.src = frameUrl(f); still.alt = `Frame for ${f.label}`; }
+    renderAll();
+    if (focus) $("#resolution h2").focus({ preventScroll: true });
+  }
+  function showCategory(id) {
+    Object.assign(state, { selected: null, cat: id, asking: null });
+    renderAll();
+    $("#resolution h2").focus({ preventScroll: true });
+  }
+  function openCategory(id) {
+    const all = inCat(id), next = all.find(f => statusOf(f) === "open");
+    if (next || (all.length && (!reviewEnabled || isSigned(id)))) select((next || all[0]).finding_id); else showCategory(id);
+  }
+  function walk(dir) {
+    const all = inCat(state.cat), at = all.findIndex(f => f.finding_id === state.selected) + dir;
+    if (all[at]) select(all[at].finding_id); else if (dir > 0) showCategory(state.cat);
+  }
+
+  let toastTimer = 0;
+  function toast(text, action, run) {
+    const box = $("#toast");
+    clearTimeout(toastTimer);
+    box.replaceChildren(h("span", {}, text), h("button", { type: "button", class: "link", on: { click: () => { box.hidden = true; run(); } } }, action));
+    box.hidden = false;
+    toastTimer = setTimeout(() => { box.hidden = true; }, TOAST_MS);
+  }
+  const tell = (title, text) => ask({ title, intro: text, fields: [], submit: "OK" });
+
+  // ---------------------------------------------------------------- the full list
   function renderList() {
-    const list = visible().sort(byQueue);
-    const box = $("#findings");
-    box.replaceChildren();
-    if (!list.length) box.append(h("div", { class: "empty" }, "No findings match the current filters."));
-    for (const f of list.slice(0, state.limit)) {
-      const b = bucketOf(f);
-      const flag = topFlag(f);
-      const decided = review.decisions[f.finding_id];
-      const status = decided && b === "cleared" ? `Cleared · ${decided.initials}` : BUCKET_TEXT[b];
-      box.append(h("button", {
-        type: "button", class: `finding${state.selected === f.finding_id ? " active" : ""}`,
-        "aria-pressed": String(state.selected === f.finding_id),
-        on: { click: () => select(f.finding_id) },
-      },
-      h("span", { class: `findingtype cat-${catOf(f)}` }, icon(CAT_ICON[catOf(f)])),
-      h("span", { class: "ftext" },
-        h("div", { class: "ftitle" }, f.label),
-        h("div", { class: "fmeta" }, catLabel(catOf(f)), "·",
-          flag && rules[flag.rule_id] ? rules[flag.rule_id].title : SCAN_REASON[f.clearance],
-          h("span", { class: "ftime" }, tc(startOf(f)))),
-        h("div", { class: `fstatus ${BUCKET_CLASS[b]}` }, h("span", { class: "sdot" }), status))));
-    }
-    const more = list.length > state.limit;
-    $("#showing").textContent = `Showing ${Math.min(list.length, state.limit)} of ${list.length} finding${list.length === 1 ? "" : "s"}`;
-    const btn = $("#more");
-    btn.hidden = !more;
-    $("#count").textContent = `${list.length} item${list.length === 1 ? "" : "s"}`;
+    if (!$("#list").open) return;
+    const only = state.point === null ? null : new Set(data.key_points[state.point].finding_ids);
+    const q = state.q.toLowerCase();
+    const pool = order.filter(f => (!only || only.has(f.finding_id))
+      && (!q || `${f.label} ${labelOf(catOf(f))} ${JSON.stringify(f.attributes)}`.toLowerCase().includes(q)));
+    $("#filters").replaceChildren(...FILTERS.map(([id, label]) => h("button", { type: "button", "aria-pressed": String(state.filter === id),
+      on: { click: () => { state.filter = id; renderList(); } } },
+    `${label} ${pool.filter(f => id === "all" || statusOf(f) === id).length}`)));
+    const point = $("#point");
+    point.hidden = !only;
+    if (only) point.replaceChildren(data.key_points[state.point].text, " ", h("button", { type: "button", class: "quiet link",
+      on: { click: () => { state.point = null; renderList(); } } }, "Show everything"));
+    const shown = pool.filter(f => state.filter === "all" || statusOf(f) === state.filter);
+    $("#findings").replaceChildren(...(shown.length ? CATS.flatMap((c) => {
+      const rows = shown.filter(f => catOf(f) === c.id);
+      return rows.length ? [h("h3", {}, c.label), h("ul", {}, rows.map(f => h("li", {}, h("button", { type: "button",
+        "aria-pressed": String(state.selected === f.finding_id), on: { click: () => { $("#list").close(); select(f.finding_id); scrollTo({ top: 0 }); } } },
+      h("span", {}, f.label, h("span", { class: "dim num" }, f.appearances.length ? tc(startOf(f)) : "No timecode")),
+      h("span", { class: statusOf(f) === "cleared" ? "dim" : statusOf(f) === "act" ? "hot" : "" }, statusText(f))))))] : [];
+    }) : [h("p", { class: "dim" }, "Nothing matches.")]));
+  }
+  function openList(point = null) {
+    Object.assign(state, { point, filter: "all", q: "" });
+    $("#search").value = "";
+    $("#list").showModal();
+    renderList();
   }
 
-  // ---------------------------------------------------------------- render: detail and decision
-  function actionCopy(f) {
-    if (catOf(f) === "children") {
-      return ["Confirm the age, context and identifiability",
-        "A reviewer should confirm the age, context, identifiability and whether guardian permission is required. "
-        + "No age or legal requirement is established by the scan."];
-    }
-    if (catOf(f) === "logos" && f.clearance === "needs_review" && !f.attributes.grouped) {
-      return f.attributes.brand_kind === "sign"
-        ? ["Check for undue prominence",
-          "This wording is in more than one camera shot. If it is a business or product name, decide whether it is "
-          + "justified, or cover it in some shots. If it is ordinary wording, clear it with a note."]
-        : ["Cover it or clear it",
-          "Blur or cover this brand before delivery, or clear it with a note saying why it is justified."];
-    }
-    if (f.finding_type === "location" && f.clearance === "needs_review") {
-      return ["Confirm where this was filmed",
-        "This is a suggestion from the picture, not a fact. The percentage is Google's own score for the match. "
-        + "Check it against the production's records, then clear it or mark it for action."];
-    }
-    if (catOf(f) === "unidentified" && f.clearance === "needs_review") {
-      return ["Work out whose badge this is",
-        "Nothing in the scan could name it. If it is a brand, cover it or clear it with a note. If it is not a badge "
-        + "or logo at all, clear it."];
-    }
-    return {
-      uncleared: ["No clearance found",
-        "Obtain a release or licence, or remove or obscure this before delivery. The scan does not establish a legal requirement."],
-      needs_review: ["Confirm the match and editorial justification",
-        "The scan found some supporting evidence but not enough to clear this on its own. A reviewer decides."],
-      likely_cleared: ["Confirm and clear",
-        "The scan found supporting evidence. Check it, then clear the finding or mark it for action."],
-      not_required: ["Confirm nothing is needed",
-        "The scan found nothing that needs clearance. A reviewer confirms."],
-    }[f.clearance];
+  function renderKeyPoints() {
+    $("#keypoints").replaceChildren(...(data.key_points.length ? data.key_points.map((p, i) => h("li", {}, p.finding_ids.length
+      ? h("button", { type: "button", on: { click: () => openList(i) } }, p.text) : p.text))
+      : [h("li", {}, "The scan found nothing in this programme that needs attention.")]));
   }
 
-  function safeLink(url) {
-    if (url && /^https?:\/\//i.test(url)) {
-      return [" ", h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, "source")];
-    }
-    return url ? [" ", h("code", {}, url)] : [];
-  }
-
-  function renderDetail() {
-    const box = $("#resolution");
-    box.replaceChildren();
-    const f = state.selected ? byId.get(state.selected) : null;
-    if (!f) {
-      box.append(h("div", { class: "resolution-label" }, "RECOMMENDED ACTION"),
-        h("p", {}, "Select a finding to see the evidence and the next step."));
-      $("#detail").replaceChildren();
-      return;
-    }
-    const [title, copy] = actionCopy(f);
-    box.append(h("div", { class: "resolution-label" }, "RECOMMENDED ACTION"), h("h3", {}, title),
-      h("p", {}, copy, ` Scan rating: ${SCAN_TEXT[f.clearance]}${
-        showsConfidence(f) ? `, ${Math.round(f.confidence * 100)}% confidence` : ""}.`));
-    if (reviewEnabled) box.append(...[decisionControls(f), mergeControls(f)].filter(Boolean));
-
-    const d = h("div", {});
-    if (frameUrl(f)) d.append(h("img", { src: frameUrl(f), alt: `Frame for ${f.label}`, loading: "lazy" }));
-    const flagItem = x => h("li", {}, h("span", { class: `badge ${x.severity}` }, x.rule_id), x.message,
-      rules[x.rule_id] ? h("span", { class: "clause" }, `${rules[x.rule_id].title} · ${rules[x.rule_id].source}`) : null);
-    const flags = [...f.flags].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-    const main = flags.filter(x => x.severity !== "info");
-    if (main.length) d.append(h("h4", {}, "Why it is flagged"), h("ul", { class: "flaglist" }, main.map(flagItem)));
-    const chip = ([from, to]) => h("button", { type: "button", class: "timechip", on: { click: () => seek(from) } },
-      Math.floor(to) > Math.floor(from) ? `${tc(from)} – ${tc(to)}` : tc(from));
-    const seen = visitsOf(f);
-    d.append(h("h4", {}, "When it is seen"), h("p", {}, seenText(f)),
-      h("div", { class: "times" }, seen.slice(0, TIMES_SHOWN).map(chip)));
-    if (seen.length > TIMES_SHOWN) {
-      d.append(h("details", {}, h("summary", {}, `${seen.length - TIMES_SHOWN} more times`),
-        h("div", { class: "times" }, seen.slice(TIMES_SHOWN).map(chip))));
-    }
-    if (f.release_match) {
-      d.append(h("h4", {}, "Release match"),
-        h("div", {}, `${f.release_match.full_name} (${f.release_match.release_id}) · ${Math.round(f.release_match.confidence * 100)}%`));
-    }
-    const ev = [...f.evidence, ...(f.release_match ? f.release_match.evidence : [])];
-    if (ev.length) d.append(h("h4", {}, "Evidence"), h("ul", {}, ev.map(e => h("li", {}, e.detail, safeLink(e.source_url)))));
-    if (f.alternative_matches.length) {
-      d.append(h("h4", {}, "Alternative matches"), h("ul", {}, f.alternative_matches.map(m =>
-        h("li", {}, `${m.full_name} (${m.release_id}) — ${Math.round(m.confidence * 100)}%`))));
-    }
-    const notes = flags.filter(x => x.severity === "info");
-    const attrs = Object.entries(f.attributes).filter(([k]) => k !== "thumbnail_frame");
-    if (notes.length || attrs.length) {
-      const dl = h("dl", { class: "kv" });
-      attrs.forEach(([k, v]) => dl.append(h("dt", {}, k.replaceAll("_", " ")), h("dd", {}, v)));
-      d.append(h("details", {}, h("summary", {}, "Technical details"),
-        notes.length ? h("ul", { class: "flaglist" }, notes.map(flagItem)) : null, dl));
-    }
-    $("#detail").replaceChildren(d);
-  }
-
-  function decisionControls(f) {
-    const cat = catOf(f);
-    const wrap = h("div", {});
-    if (isSigned(cat)) {
-      wrap.append(h("p", {}, `${catLabel(cat)} is signed off. Re-open it in the sign-off section to change this decision.`));
-    } else {
-      const needsNote = review.clear_needs_note.includes(f.finding_id);
-      const note = h("textarea", { id: "note", maxLength: 2000, "aria-label": "Reviewer note",
-        placeholder: needsNote ? "A note is required to clear this finding." : "Note (optional when clearing)" });
-      const error = h("div", { class: "form-error", role: "alert" });
-      const submit = async (decision) => {
-        error.textContent = "";
-        const who = await ensureReviewer();
-        if (!who) return;
-        try {
-          review = await post("decisions", { finding_id: f.finding_id, decision, note: note.value, reviewer: who });
-          renderAll();
-        } catch (e) { error.textContent = e.message; }
-      };
-      wrap.append(note, h("div", { class: "decision-buttons" },
-        h("button", { type: "button", class: "secondary", on: { click: () => submit("cleared") } }, icon("circle-check"), "Clear finding"),
-        h("button", { type: "button", class: "secondary warn", on: { click: () => submit("action_required") } }, icon("circle-alert"), "Action required")),
-      error);
-    }
-    const last = review.decisions[f.finding_id];
-    if (last) {
-      wrap.append(h("div", { class: "decided" }, h("strong", {}, last.decision === "cleared" ? "Cleared" : "Marked action required"),
-        ` by ${last.reviewer} (${last.initials}) · ${when(last.decided_at)}`, last.note ? h("div", {}, `“${last.note}”`) : null));
-    }
-    return wrap;
-  }
-
-  // Two person findings the reviewer says are one person. The server merges them and records why;
-  // the page is then reloaded so every list, count and the player markers show the merged view.
-  function mergeControls(f) {
-    if (f.finding_type !== "person" || isSigned(catOf(f))) return null;
-    const wrap = h("div", { class: "merge" }, h("h4", {}, "Is this the same person as another finding?"));
-    const error = h("div", { class: "form-error", role: "alert" });
-    const reload = () => {
-      try { sessionStorage.setItem(SELECT_KEY, f.finding_id); } catch { /* private mode */ }
-      location.reload();
-    };
-    const run = async (path, body) => {
-      error.textContent = "";
-      const who = await ensureReviewer();
-      if (!who) return;
-      try { review = await post(path, { ...body, reviewer: who }); reload(); } catch (e) { error.textContent = e.message; }
-    };
-    const others = findings.filter(g => g.finding_type === "person" && g.finding_id !== f.finding_id && !isSigned(catOf(g)));
-    if (others.length) {
-      const pick = h("select", { "aria-label": "Merge with" }, h("option", { value: "" }, "Choose another person…"),
-        others.sort(byStart).map(g => h("option", { value: g.finding_id }, `${g.label} · ${tc(startOf(g))} · ${BUCKET_TEXT[bucketOf(g)]}`)));
-      const why = h("input", { type: "text", maxLength: 2000, "aria-label": "Reason", placeholder: "Why are they the same person?" });
-      wrap.append(h("div", { class: "merge-row" }, pick, why,
-        h("button", { type: "button", class: "secondary", on: { click: () => {
-          if (!pick.value) { error.textContent = "Choose which finding to merge into this one."; return; }
-          run("merges", { keep_id: f.finding_id, absorb_id: pick.value, reason: why.value });
-        } } }, "Merge")));
-    }
-    const from = (f.attributes.merged_from || "").split(",").map(x => x.trim()).filter(Boolean);
-    if (from.length) {
-      wrap.append(h("div", { class: "merged-from" }, "Merged from: ", from.map(id =>
-        h("span", { class: "merged-chip" }, id, " ",
-          h("button", { type: "button", class: "linklike", on: { click: async () => {
-            const reason = await ask({ title: "Separate these findings", intro: "They will be two findings again, and both need a fresh decision.",
-              fields: [{ name: "reason", label: "Why are they different people?", type: "textarea" }], submit: "Separate",
-              validate: (v) => (v.reason ? "" : "Give a reason.") });
-            if (reason) run("unmerge", { finding_id: id, reason: reason.reason });
-          } } }, "separate")))));
-    }
-    wrap.append(error, h("div", { class: "mini" }, "Merging keeps every flag from both, takes the stricter clearance, and clears both decisions. It can be undone."));
-    return wrap;
-  }
-
-  // ---------------------------------------------------------------- render: sign-off and audit
+  // ---------------------------------------------------------------- sign-off, top bar and audit
   function renderSignoff() {
     if (!reviewEnabled) return;
-    const box = $("#signoff");
-    box.replaceChildren();
     const o = review.overview;
     const signed = o.categories.filter(c => c.signoff && !c.signoff_stale).length;
-    box.append(h("div", { class: "panelhead" }, h("div", {}, h("h2", {}, "Reviewer sign-off"),
-      h("div", { class: "mini" }, "Initial and sign each category once you are happy with it")),
-      h("span", { class: `pill ${o.complete ? "green" : "amber"}` }, `${signed} of ${CATS.length} signed`)));
-    if (o.complete) box.append(h("div", { class: "done-banner" }, "Every category is signed off. The PDF is now the final report."));
-    for (const c of o.categories) {
-      const open = c.action_required + c.needs_review;
-      const info = c.signoff
-        ? h("div", { class: c.signoff_stale ? "signed-by stale" : "signed-by" },
-            c.signoff_stale ? "Signed before this list of findings changed. Re-open and sign again."
-              : `Signed ${c.signoff.initials} · ${c.signoff.reviewer} · ${when(c.signoff.signed_at)}`)
-        : h("div", { class: "counts" }, open ? `${open} still to resolve` : "Ready to sign");
-      const button = c.signoff
-        ? h("button", { type: "button", class: "secondary", on: { click: () => reopen(c) } }, icon("rotate-ccw"), "Re-open")
-        : h("button", { type: "button", class: "primary", disabled: !c.signable, on: { click: () => signOff(c) },
-            title: c.signable ? "" : `Resolve ${open} finding${open === 1 ? "" : "s"} first` }, icon("pen-line"), "Sign off");
-      box.append(h("div", { class: "signrow" },
-        h("span", { class: `findingtype cat-${c.category}` }, icon(CAT_ICON[c.category])),
-        h("div", {}, h("strong", {}, c.label), h("div", { class: "counts" },
-          `${c.total} finding${c.total === 1 ? "" : "s"} · ${c.action_required} action · ${c.needs_review} to review · ${c.cleared} cleared`), info),
-        h("div", { class: "signbtns" }, button)));
-    }
+    $("#review-pill").textContent = `${signed} of ${CATS.length} signed off`;
+    $("#to-signoff").hidden = o.complete;
+    $("#pdf-label").textContent = o.complete ? "Download PDF" : "Draft PDF";
+    $("#signoff").replaceChildren(h("div", { class: "signhead" }, h("h2", {}, o.complete ? "Signed off" : "Sign off"),
+      h("p", { class: "dim" }, o.complete ? "Every category is signed off. The PDF is now the final report."
+        : "Initial each category when you are happy with it. When all of them are done, the PDF becomes the final report."),
+      o.complete ? h("a", { class: "btn main", href: urls.pdf }, "Download the PDF") : null),
+    h("ul", { class: "signrows" }, o.categories.map((c) => {
+      const left = c.action_required + c.needs_review;
+      const say = c.signoff_stale ? h("span", { class: "hot" }, "This list changed after it was signed.")
+        : c.signoff ? `${c.signoff.initials}, ${when(c.signoff.signed_at)}`
+          : left ? h("button", { type: "button", class: "hot", on: { click: () => { openCategory(c.category); scrollTo({ top: 0 }); } } }, `${left} to deal with`)
+            : c.total ? "Ready to sign" : CATS.find(x => x.id === c.category).not_checked ? "Not checked by the scan" : "Nothing found";
+      return h("li", {}, h("strong", {}, c.label), h("span", { class: "dim" }, say),
+        c.signoff ? h("button", { type: "button", class: "btn", "aria-label": `Re-open ${c.label}`, on: { click: () => reopen(c) } }, "Re-open")
+          : h("button", { type: "button", class: "btn", disabled: !c.signable, "aria-label": `Sign off ${c.label}`, on: { click: () => signOff(c) } }, "Sign off"));
+    })));
   }
 
   async function signOff(c) {
@@ -616,93 +693,56 @@
   }
 
   async function act(path, body) {
-    try { review = await post(path, body); renderAll(); }
-    catch (e) { await ask({ title: "Not done", intro: e.message, fields: [], submit: "OK" }); }
+    try { review = await post(path, body); renderAll(); } catch (e) { await tell("Not done", e.message); }
   }
 
   function renderAudit() {
     if (!reviewEnabled) return;
-    const body = $("#audit-body");
-    body.replaceChildren();
-    $("#audit-count").textContent = `${review.audit.length} event${review.audit.length === 1 ? "" : "s"}`;
-    if (!review.audit.length) { body.append(h("div", { class: "empty" }, "Nothing recorded yet.")); return; }
-    body.append(h("table", {}, h("thead", {}, h("tr", {}, ["When", "Who", "Action", "Target", "Detail"].map(x => h("th", {}, x)))),
+    $("#audit-count").textContent = String(review.audit.length);
+    $("#audit-body").replaceChildren(review.audit.length ? h("table", {},
+      h("thead", {}, h("tr", {}, ["When", "Who", "Action", "Target", "Detail"].map(x => h("th", {}, x)))),
       h("tbody", {}, [...review.audit].reverse().map(e => h("tr", {}, h("td", {}, when(e.at)),
-        h("td", {}, `${e.reviewer} (${e.initials})`), h("td", {}, e.action), h("td", {}, e.target), h("td", {}, e.detail))))));
+        h("td", {}, `${e.reviewer} (${e.initials})`), h("td", {}, e.action), h("td", {}, e.target), h("td", {}, e.detail)))))
+      : h("p", { class: "dim" }, "Nothing recorded yet."));
   }
 
-  // ---------------------------------------------------------------- selection and playback
-  function select(id, atTime) {
-    state.selected = id;
-    const f = byId.get(id);
-    seek(atTime !== undefined ? atTime : startOf(f));
-    renderList(); renderTimeline(); renderSelectedNote(); renderDetail();
-  }
-
-  function seek(t) {
-    state.t = clamp(t, 0, duration || 0);
-    if (video && Number.isFinite(state.t)) video.currentTime = state.t;
-    renderTime();
-  }
-
-  function step(dir) {
-    const list = visible().sort(byStart);
-    const t = state.t;
-    const target = dir > 0 ? list.find(f => startOf(f) > t + 0.05) : [...list].reverse().find(f => startOf(f) < t - 0.05);
-    if (target) select(target.finding_id);
-  }
-
-  function wirePlayer() {
-    $("#prev").addEventListener("click", () => step(-1));
-    $("#next").addEventListener("click", () => step(1));
-    if (!video) return;
-    const playBtn = $("#play");
-    const syncIcon = () => playBtn.replaceChildren(icon(video.paused ? "play" : "pause"));
-    playBtn.addEventListener("click", () => (video.paused ? video.play() : video.pause()));
-    let raf = 0;
-    const tick = () => { state.t = video.currentTime; renderTime(); if (!video.paused) raf = requestAnimationFrame(tick); };
-    video.addEventListener("play", () => { syncIcon(); cancelAnimationFrame(raf); tick(); });
-    video.addEventListener("pause", () => { syncIcon(); cancelAnimationFrame(raf); state.t = video.currentTime; renderTime(); });
-    video.addEventListener("seeked", () => { state.t = video.currentTime; renderTime(); });
-    video.addEventListener("error", () => {
-      $("#frame-note").hidden = false;
-      $("#frame-note").textContent = "The review copy could not be played in this browser.";
-    });
-    syncIcon();
+  function renderAvatar() {
+    const who = savedReviewer();
+    const avatar = $("#avatar");
+    avatar.hidden = !reviewEnabled;
+    avatar.textContent = who ? who.initials.toUpperCase() : "Add initials";
+    avatar.setAttribute("aria-label", who ? `Reviewing as ${who.name}. Change` : "Set your initials");
   }
 
   // ---------------------------------------------------------------- wiring and first render
   function renderAll() {
-    renderPills(); renderKeyPoints(); renderMetrics(); renderTabs(); renderTimeline(); renderList();
-    renderSelectedNote(); renderDetail(); renderSignoff(); renderAudit();
+    renderAsk(); renderDetail(); renderLine(); renderTabs(); renderList(); renderSignoff(); renderAudit();
   }
 
-  document.querySelectorAll(".metric").forEach(m => m.addEventListener("click", () => {
-    state.status = state.status === m.dataset.status ? "all" : m.dataset.status;
-    state.point = null; state.limit = PAGE_SIZE; renderAll();
-  }));
-  $("#search").addEventListener("input", (e) => { state.q = e.target.value; state.limit = PAGE_SIZE; renderTimeline(); renderList(); });
-  $("#more").addEventListener("click", () => { state.limit += PAGE_SIZE; renderList(); });
-  const detections = $("#detections");
-  if (detections) detections.addEventListener("change", (e) => { state.showBoxes = e.target.checked; renderTime(); });
+  $("#open-list").addEventListener("click", () => openList());
+  $("#close-list").addEventListener("click", () => $("#list").close());
+  $("#list").addEventListener("click", (e) => { if (e.target === $("#list")) $("#list").close(); }); // the backdrop
+  $("#search").addEventListener("input", (e) => { state.q = e.target.value; renderList(); });
   $("#export").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
     const a = h("a", { href: URL.createObjectURL(blob), download: `release-me-${report.job_id}.json` });
     a.click(); URL.revokeObjectURL(a.href);
   });
   $("#avatar").addEventListener("click", async () => {
-    const v = await ask({ title: "Reviewer", intro: "Recorded against every decision and sign-off made in this browser.",
+    const v = await ask({ title: "Your initials", intro: "Recorded against every decision and sign-off made in this browser.",
       fields: identityFields(), submit: "Save", validate: identityProblem });
     if (v) saveReviewer(withName(v));
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, textarea, select, button, a, summary, dialog, [role=slider]") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === " " && video) { e.preventDefault(); $("#play").click(); }
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") walk(e.key === "ArrowRight" ? 1 : -1);
+  });
 
-  renderTicks();
   wirePlayer();
   renderAvatar();
-  renderAll();
-  try {
-    const saved = sessionStorage.getItem(SELECT_KEY);
-    sessionStorage.removeItem(SELECT_KEY);
-    if (saved && byId.has(saved)) select(saved);
-  } catch { /* private mode */ }
+  renderKeyPoints();
+  let saved = null;
+  try { saved = sessionStorage.getItem(SELECT_KEY); sessionStorage.removeItem(SELECT_KEY); } catch { /* private mode */ }
+  if (saved && byId.has(saved)) select(saved, false); else if (firstOpen && (statusOf(firstOpen) === "open" || !reviewEnabled)) select(firstOpen.finding_id, false); else renderAll();
 })();

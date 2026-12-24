@@ -50,8 +50,8 @@ def _setup(tmp_path: Path, findings: list[Finding]) -> tuple[ReviewStore, Report
     (FindingType.LOGO, (), Category.LOGOS),
     (FindingType.ARTWORK, (), Category.ARTWORK),
     (FindingType.MUSIC, (), Category.AUDIO),
-    (FindingType.LOCATION, (), Category.OTHER),
-    (FindingType.FACT, (), Category.OTHER),
+    (FindingType.LOCATION, (), Category.PLACES),
+    (FindingType.FACT, (), Category.FACTS),
     (FindingType.PERSON, (), Category.PEOPLE),
     (FindingType.PERSON, (("CHD-08", Severity.INFO),), Category.PEOPLE),  # info flag only
     (FindingType.PERSON, (("HSE-01", Severity.HIGH),), Category.CHILDREN),
@@ -64,6 +64,8 @@ def test_every_finding_lands_in_exactly_one_category(ftype, flags, expected) -> 
 def test_buckets_follow_scan_rating_until_reviewer_decides(tmp_path: Path) -> None:
     store, report = _setup(tmp_path, [_finding("F1", clearance=ClearanceStatus.UNCLEARED)])
     finding = report.findings[0]
+    assert bucket_of(finding, store.load("j1")).value == "needs_review"
+    store.decide(report, "F1", Decision.ACTION_REQUIRED, "Chase the form.", ALEX)  # only a person says so
     assert bucket_of(finding, store.load("j1")).value == "action_required"
     store.decide(report, "F1", Decision.CLEARED, "Release found in paperwork.", ALEX)
     assert bucket_of(finding, store.load("j1")).value == "cleared"
@@ -162,10 +164,11 @@ def test_sign_off_goes_stale_if_the_report_changes(tmp_path: Path) -> None:
     store, report = _setup(tmp_path, [_finding("F1", FindingType.LOGO,
                                                ClearanceStatus.LIKELY_CLEARED)])
     store.sign_off(report, Category.LOGOS, ALEX, confirm=True)
-    assert not store.overview(report).categories[0].signoff_stale
+    logos = list(Category).index(Category.LOGOS)
+    assert not store.overview(report).categories[logos].signoff_stale
     report.title = "Re-run"
     store._jobs.save_report(report)  # analysis re-run: different bytes, different digest
-    row = store.overview(report).categories[0]
+    row = store.overview(report).categories[logos]
     assert row.signoff_stale and not store.overview(report).complete
 
 
@@ -177,7 +180,7 @@ def test_overview_counts_add_up(tmp_path: Path) -> None:
         _finding("F4", FindingType.MUSIC, ClearanceStatus.NOT_REQUIRED),
     ])
     o = store.overview(report)
-    assert (o.total, o.action_required, o.needs_review, o.cleared) == (4, 1, 1, 2)
+    assert (o.total, o.action_required, o.needs_review, o.cleared) == (4, 0, 2, 2)
     assert sum(r.total for r in o.categories) == o.total
     assert [r.category for r in o.categories] == list(Category)
 
@@ -206,5 +209,5 @@ def test_state_exposes_server_side_categories_buckets_and_note_rules(tmp_path: P
     state = store.state(report)
     assert state.categories == {"F1": Category.CHILDREN, "F2": Category.LOGOS, "F3": Category.AUDIO}
     assert {k: v.value for k, v in state.buckets.items()} == {
-        "F1": "action_required", "F2": "cleared", "F3": "cleared"}
+        "F1": "needs_review", "F2": "cleared", "F3": "cleared"}
     assert state.clear_needs_note == ["F1", "F3"]  # F2 is scan-cleared with no high flag

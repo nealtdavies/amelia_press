@@ -11,7 +11,9 @@ the rest of the application keeps working.
 
 from __future__ import annotations
 
+from base64 import b64encode
 from datetime import datetime
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +30,11 @@ _env = Environment(
     autoescape=select_autoescape(["html"]),
 )
 
-_BUCKET_TEXT = {Bucket.ACTION_REQUIRED: "Action required", Bucket.NEEDS_REVIEW: "Needs review",
+# The site's typeface, carried inside the PDF so it looks the same everywhere: (data, the letters it covers).
+_FONTS = [(b64encode(resources.files("release_me").joinpath("assets", name).read_bytes()).decode(), letters)
+          for name, letters in (("mona-sans.woff2", "U+0000-00FF, U+2000-206F, U+20AC, U+2122"),
+                                ("mona-sans-ext.woff2", "U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF"))]
+_BUCKET_TEXT = {Bucket.ACTION_REQUIRED: "Needs action", Bucket.NEEDS_REVIEW: "To check",
                 Bucket.CLEARED: "Cleared"}
 _SCAN_TEXT = {"uncleared": "Uncleared", "needs_review": "Needs review",
               "likely_cleared": "Likely cleared", "not_required": "Not required"}
@@ -124,7 +130,7 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
                     "Names typed without signing in are not an authenticated identity." if signed else ""),
         duration=_hms(report.media.duration_s),
         generated=_stamp(generated_at), analysed=_stamp(report.generated_at),
-        stamp=_stamp,
+        stamp=_stamp, fonts=_FONTS,
     )
 
 

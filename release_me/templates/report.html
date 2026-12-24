@@ -1,181 +1,91 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Release Me · {{ report.title }}</title>
-<style>
-{{ css }}
-</style>
-</head>
-<body>
-<div id="rm">
-  <div class="app">
-    <aside class="side">
-      <div class="brand"><span class="brand-mark">{{ icon("shield-check", 20) }}</span><span>Release<em>Me</em></span></div>
-      <div>
-        <div class="side-label">Workspace</div>
-        <nav class="nav" aria-label="Workspace">
-          <a href="{{ urls.home }}" aria-label="Projects">{{ icon("clipboard-list", 16) }}<span>Projects</span></a>
-          {% if urls.episode %}<a href="{{ urls.episode }}" aria-label="Episode">{{ icon("film", 16) }}<span>Episode</span></a>{% endif %}
-          <a class="active" href="#" aria-current="page" aria-label="Video review">{{ icon("scan-line", 16) }}<span>Video review</span></a>
-          {% if report.series %}<a href="/series?name={{ report.series|urlencode }}" aria-label="Series totals">{{ icon("layout-grid", 16) }}<span>Series</span></a>{% endif %}
-          {% if urls.redactions %}<a href="{{ urls.redactions }}.csv" aria-label="Blur list">{{ icon("file-check", 16) }}<span>Blur list</span></a>{% endif %}
-        </nav>
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% block kind %}review{% endblock %}
+{% block body %}
+<nav class="bar" aria-label="Main">
+  {{ logo(urls.home) }}
+  <a class="wide" href="{{ urls.home }}">Projects</a>
+  {% if urls.episode %}<a class="crumb" href="{{ urls.episode }}">{{ report.series or "Episode and forms" }}</a>
+  {% elif report.series %}<a class="crumb" href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a>{% endif %}
+  <b class="crumb">{{ report.title }}</b>
+  <span class="push wide" id="review-pill"></span>
+  {% if urls.pdf %}<a class="wide" id="pdf-link" href="{{ urls.pdf }}"><span id="pdf-label">Download PDF</span></a>{% endif %}
+  <button type="button" id="avatar">Your initials</button>
+  {% if review_enabled %}<a class="btn wide" id="to-signoff" href="#signoff">Sign off</a>{% endif %}
+</nav>
+<main>
+  <h1 class="sr">{{ report.title }}</h1>
+  <div class="stage">
+    <div class="player">
+      <div class="frame" style="--ar: {{ aspect }}">
+        {% if urls.proxy %}<video id="player" src="{{ urls.proxy }}" preload="metadata" playsinline aria-label="Programme review copy"></video>
+        {% elif urls.frames %}<img id="still" src="{{ urls.frames }}0" alt="First sampled frame">{% endif %}
+        <div class="boxes" id="boxes" aria-hidden="true"></div>
+        {% if urls.proxy %}<button type="button" class="chip" id="play" aria-label="Play or pause"></button>{% endif %}
+        <span class="chip clock num"><span id="tc-now">00:00:00</span><span>/ {{ timecode_total }}</span></span>
+        {% if urls.proxy %}<label class="chip toggle"><input type="checkbox" class="sr" checked id="detections"><span>Outlines</span></label>{% endif %}
       </div>
-      <div class="side-note"><span class="dot"></span><span>Analysis: {{ report.provider_set }}</span></div>
-    </aside>
-
-    <main>
-      <div class="top">
-        <div class="crumb"><a href="{{ urls.home }}">Projects</a> {{ icon("chevron-right", 15) }}
-          {% if report.series %}<a href="/series?name={{ report.series|urlencode }}">{{ report.series }}</a> {{ icon("chevron-right", 15) }}{% endif %}
-          <strong>{{ report.title }}</strong></div>
-        <div class="topright">
-          {% if urls.episode %}<a class="secondary" href="{{ urls.episode }}">{{ icon("film") }} Episode and forms</a>{% endif %}
-          <button type="button" class="avatar" id="avatar" aria-label="Set reviewer">?</button>
-        </div>
-      </div>
-
-      <div class="mainpad">
-        <div class="headrow">
-          <div>
-            <div class="eyebrow">{{ icon("film") }}
-              {% if report.series %}{{ report.series }}{% else %}Single programme{% endif %}
-              {% if report.transmission_date %} &nbsp;/&nbsp; TX {{ report.transmission_date.isoformat() }}{% endif %}</div>
-            <h1>{{ report.title }}</h1>
-            <div class="meta">
-              <span>{{ duration_text }}</span><span>·</span>
-              {% if report.media.width %}<span>{{ report.media.width }}×{{ report.media.height }}</span><span>·</span>{% endif %}
-              <span>{{ report.frames_unique }} of {{ report.frames_sampled }} sampled frames analysed</span><span>·</span>
-              <span>Generated {{ report.generated_at.strftime("%Y-%m-%d %H:%M UTC") }}</span><span>·</span>
-              <span>Job {{ report.job_id }}</span><span>·</span>
-              <span>Blur list: {{ redaction_rows }} item{{ "" if redaction_rows == 1 else "s" }}</span>
-            </div>
-          </div>
-          <div class="headright">
-            <span class="pill green">{{ icon("circle-check") }} Scan complete</span>
-            <span class="pill amber" id="review-pill" {% if not review_enabled %}hidden{% endif %}></span>
-            {% if urls.pdf %}<a class="secondary" id="pdf-link" href="{{ urls.pdf }}">{{ icon("file-down") }} <span id="pdf-label">Download PDF</span></a>{% endif %}
-            <button type="button" class="secondary" id="export">{{ icon("download") }} JSON</button>
-          </div>
-        </div>
-
-        <div class="keyrow">
-          <section class="panel keypoints" aria-label="Key points"><h2>Key points</h2><ul id="keypoints"></ul></section>
-          <section class="panel coverage" aria-label="Scan coverage">
-            {% if gaps %}<h2>Not covered by this scan</h2>
-            <ul>{% for notice in gaps %}<li>{{ notice }}</li>{% endfor %}</ul>{% endif %}
-            {% if scan_notes %}<details><summary>How this scan was done ({{ scan_notes|length }})</summary>
-            <ul>{% for notice in scan_notes %}<li>{{ notice }}</li>{% endfor %}</ul></details>{% endif %}
-          </section>
-        </div>
-
-        <div class="metrics" aria-label="Review status">
-          <button type="button" class="metric selected" data-status="all"><span class="metric-label">Total findings</span><span class="metric-main"><span class="metric-icon">{{ icon("scan") }}</span><span class="metric-num">0</span></span></button>
-          <button type="button" class="metric" data-status="action_required"><span class="metric-label">Action required</span><span class="metric-main"><span class="metric-icon red">{{ icon("circle-alert") }}</span><span class="metric-num">0</span></span></button>
-          <button type="button" class="metric" data-status="needs_review"><span class="metric-label">Needs review</span><span class="metric-main"><span class="metric-icon amber">{{ icon("eye") }}</span><span class="metric-num">0</span></span></button>
-          <button type="button" class="metric" data-status="cleared"><span class="metric-label">Reviewed / cleared</span><span class="metric-main"><span class="metric-icon green">{{ icon("check-check") }}</span><span class="metric-num">0</span></span></button>
-        </div>
-
-        <div class="categorytabs" id="tabs" role="tablist" aria-label="Compliance categories"></div>
-
-        <div class="review-grid">
-          <div class="panel">
-            <div class="panelhead">
-              <h2>Video review</h2>
-              {% if urls.proxy %}<label class="toggle"><input type="checkbox" checked id="detections"> Show detections</label>{% endif %}
-            </div>
-            <div class="viewer">
-              <div class="frame" style="--ar: {{ aspect }}">
-                {% if urls.proxy %}<video id="player" src="{{ urls.proxy }}" preload="metadata" playsinline aria-label="Programme review copy"></video>
-                {% elif urls.frames %}<img id="still" src="{{ urls.frames }}0" alt="First sampled frame">{% endif %}
-                <div class="boxes" id="boxes" aria-hidden="true"></div>
-                <div class="frametop"><span class="frame-label">{{ icon("scan-line", 11) }} AI review</span><span>{% if urls.proxy %}Review copy{% else %}Still frame{% endif %}</span></div>
-                <div class="frame-note" id="frame-note" {% if urls.proxy %}hidden{% endif %}>{% if not urls.proxy %}No review copy was kept for this job. Showing sampled frames only.{% endif %}</div>
-              </div>
-              <div class="player-controls">
-                <div class="player-control-left">
-                  {% if urls.proxy %}<button type="button" id="play" aria-label="Play or pause"></button>{% endif %}
-                  <button type="button" id="prev" aria-label="Previous finding">{{ icon("skip-back") }}</button>
-                  <button type="button" id="next" aria-label="Next finding">{{ icon("skip-forward") }}</button>
-                  <span class="timecode"><span id="tc-now">00:00:00</span> / {{ timecode_total }}</span>
-                </div>
-                <div class="player-control-right"><span style="font-size:10px">{% if report.media.fps %}{{ "%g"|format(report.media.fps|round(2)) }}fps{% endif %}</span>{{ icon("film") }}</div>
-              </div>
-              <div class="timeline" aria-label="Compliance finding timeline">
-                <div class="ticklabels" id="ticks"></div>
-                <div class="lanes" id="lanes"></div>
-              </div>
-              <div class="timeline-footer"><span>{{ icon("mouse-pointer-click") }} Select a marker to review</span><span id="timeline-label"></span></div>
-            </div>
-            <div class="selected-note"><div class="noticeicon">{{ icon("scan-eye") }}</div>
-              <div><strong id="sel-title">Nothing selected</strong><span class="mini" id="sel-meta"></span></div></div>
-          </div>
-
-          <div class="panel">
-            <div class="panelhead queuehead"><div><h2>Findings to review</h2><div class="mini">Select a finding to see the evidence and next steps</div></div><span class="pill blue" id="count"></span></div>
-            <div class="searchrow"><input id="search" type="search" placeholder="Search findings…" aria-label="Search findings"></div>
-            <div class="findings" id="findings" aria-live="polite"></div>
-            <div class="queuefooter"><span id="showing"></span><button type="button" class="textbutton" id="more">Show more</button></div>
-            <div class="resolution" id="resolution"></div>
-            <div class="detail" id="detail"></div>
-          </div>
-        </div>
-
-        {% if review_enabled %}<div class="panel section" id="signoff" aria-label="Reviewer sign-off"></div>{% endif %}
-
-        {% if rules_cited %}
-        <details class="panel section">
-          <summary>Rules cited in this report <span class="mini">{{ rules_cited|length }} rule{{ "" if rules_cited|length == 1 else "s" }}</span></summary>
-          <div class="body rules"><p class="mini">Flags are review prompts. Editorial justification is a human decision.</p>
-            <dl>{% for r in rules_cited %}<dt>{{ r.rule_id }}</dt><dd>{{ r.title }}: {{ r.source }}<br><q>{{ r.clause }}</q></dd>{% endfor %}</dl></div>
-        </details>
-        {% endif %}
-
-        {% if report.cost %}
-        <details class="panel section">
-          <summary>Processing cost <span class="mini">estimated, list prices · ${{ "%.2f"|format(report.cost.total_usd) }}</span></summary>
-          <div class="body">
-            <p class="mini">{{ report.frames_sampled }} frames sampled · {{ report.frames_unique }} unique · budget ${{ "%.2f"|format(report.cost.budget_usd) }}{% if report.cost.outside_budget_usd %} · fact checks ${{ "%.2f"|format(report.cost.outside_budget_usd) }}, outside the budget (HSE-03){% endif %}</p>
-            <table>
-              <thead><tr><th>Item</th><th>Quantity</th><th class="num">Cost (USD)</th></tr></thead>
-              <tbody>
-              {% for l in report.cost.lines %}
-                <tr><td>{{ l.description }}{% if not l.verified %} <span class="badge warn">quote needed</span>{% endif %}</td>
-                    <td>{{ l.quantity }} {{ l.unit }}</td><td class="num">${{ "%.4f"|format(l.usd) }}</td></tr>
-              {% endfor %}
-                <tr><th>Total</th><th></th><th class="num">${{ "%.2f"|format(report.cost.total_usd) }}</th></tr>
-              </tbody>
-            </table>
-          </div>
-        </details>
-        {% endif %}
-
-        {% if report.unmatched_releases %}
-        <details class="panel section">
-          <summary>Releases on file not matched to anyone on screen <span class="mini">{{ report.unmatched_releases|length }}</span></summary>
-          <div class="body"><ul>{% for r in report.unmatched_releases %}<li>{{ r.release_id }} · {{ r.full_name }}{% if r.profession %} · {{ r.profession }}{% endif %}</li>{% endfor %}</ul></div>
-        </details>
-        {% endif %}
-
-        {% if review_enabled %}
-        <details class="panel section">
-          <summary>Audit trail <span class="mini" id="audit-count"></span></summary>
-          <div class="body" id="audit-body"></div>
-        </details>
-        {% endif %}
-
-        <div class="footer"><span>{{ icon("info") }} AI-assisted screening · human approval required</span><span>Providers: {{ report.provider_set }}</span></div>
-      </div>
-    </main>
+      <p class="note dim" id="frame-note" {% if urls.proxy %}hidden{% endif %}>{% if not urls.proxy %}No review copy was kept for this job. Showing sampled frames only.{% endif %}</p>
+    </div>
+    <section class="ask" id="resolution" aria-label="What to decide"></section>
   </div>
-  <dialog id="dlg" aria-modal="true"></dialog>
-</div>
 
-<script id="report-data" type="application/json">{{ page|tojson }}</script>
+  <div class="line" id="line" role="slider" tabindex="0" aria-label="Programme timeline" aria-valuemin="0" aria-valuemax="{{ report.media.duration_s|round|int }}" aria-valuenow="0"></div>
+  <div class="ends num" aria-hidden="true"><span>00:00:00</span><span>{{ timecode_total }}</span></div>
+  <div class="tabrow"><div class="tabs" id="tabs" role="group" aria-label="Categories"></div>
+    <button type="button" class="btn" id="open-list">Full list</button></div>
+
+  <section class="why" id="detail" aria-label="Evidence"></section>
+
+  <section class="glance">
+    <div><h2>At a glance</h2><ul id="keypoints"></ul></div>
+    {% if gaps %}<div><h2>Not covered by this scan</h2><ul class="gaps">{% for notice in gaps %}<li>{{ notice }}</li>{% endfor %}</ul></div>{% endif %}
+  </section>
+
+  {% if review_enabled %}<section id="signoff" aria-label="Reviewer sign-off"></section>{% endif %}
+
+  <section class="more">
+    <h2 class="sr">Behind this report</h2>
+    <details><summary>How this scan was done{% if scan_notes %} <span class="dim">{{ scan_notes|length }} note{{ "" if scan_notes|length == 1 else "s" }}</span>{% endif %}</summary><div>
+      <dl class="kv">
+        {% if report.transmission_date %}<dt>Transmission</dt><dd>{{ report.transmission_date.isoformat() }}</dd>{% endif %}
+        <dt>Length</dt><dd>{{ duration_text }}{% if report.media.width %}, {{ report.media.width }}×{{ report.media.height }}{% endif %}{% if report.media.fps %}, {{ "%g"|format(report.media.fps|round(2)) }} frames a second{% endif %}</dd>
+        <dt>Looked at</dt><dd>{{ report.frames_unique }} of {{ report.frames_sampled }} sampled frames analysed</dd>
+        <dt>Made</dt><dd>{{ report.generated_at.strftime("%Y-%m-%d %H:%M UTC") }}</dd>
+        <dt>Analysis</dt><dd>{{ report.provider_set }}</dd><dt>Job</dt><dd>{{ report.job_id }}</dd>
+      </dl>
+      {% if scan_notes %}<ul class="notes">{% for notice in scan_notes %}<li>{{ notice }}</li>{% endfor %}</ul>{% endif %}
+      <button type="button" class="quiet link" id="export">Download the data (JSON)</button></div></details>
+    {% if urls.redactions %}<details><summary>Blur list <span class="dim">{{ redaction_rows }} item{{ "" if redaction_rows == 1 else "s" }}</span></summary><div>
+      <p>Everything that may need covering, with its times and position on screen, for your online editor.</p>
+      <a class="btn" href="{{ urls.redactions }}.csv">Download the blur list</a></div></details>{% endif %}
+    {% if report.unmatched_releases %}<details><summary>Release forms that matched nobody on screen <span class="dim">{{ report.unmatched_releases|length }}</span></summary><div>
+      <ul class="notes">{% for r in report.unmatched_releases %}<li>{{ r.full_name }}{% if r.profession %}, {{ r.profession }}{% endif %} <span class="dim">{{ r.release_id }}</span></li>{% endfor %}</ul></div></details>{% endif %}
+    {% if rules_cited %}<details><summary>Rules cited in this report <span class="dim">{{ rules_cited|length }}</span></summary><div>
+      <p>Flags are prompts for a reviewer. Editorial justification is a human decision.</p>
+      <dl class="rules">{% for r in rules_cited %}<dt>{{ r.rule_id }}</dt><dd>{{ r.title }}: {{ r.source }}<br><q class="dim">{{ r.clause }}</q></dd>{% endfor %}</dl></div></details>{% endif %}
+    {% if report.cost %}<details><summary>Processing cost, shown to developers only <span class="dim">about ${{ "%.2f"|format(report.cost.total_usd) }}</span></summary><div>
+      <p>Estimated from list prices. {{ report.frames_sampled }} frames sampled, {{ report.frames_unique }} unique, budget ${{ "%.2f"|format(report.cost.budget_usd) }}{% if report.cost.outside_budget_usd %}, fact checks ${{ "%.2f"|format(report.cost.outside_budget_usd) }} outside the budget (HSE-03){% endif %}.</p>
+      <table><thead><tr><th>Item</th><th>Quantity</th><th class="num">Cost (USD)</th></tr></thead><tbody>
+      {% for l in report.cost.lines %}<tr><td>{{ l.description }}{% if not l.verified %} <span class="hot">quote needed</span>{% endif %}</td><td>{{ l.quantity }} {{ l.unit }}</td><td class="num">${{ "%.4f"|format(l.usd) }}</td></tr>{% endfor %}
+      </tbody></table></div></details>{% endif %}
+    {% if review_enabled %}<details><summary>Audit trail <span class="dim" id="audit-count"></span></summary><div id="audit-body"></div></details>{% endif %}
+  </section>
+  <p class="foot dim">The scan finds things to check. A person always makes the decision.</p>
+</main>
+
+<dialog class="panel" id="list" aria-label="Everything found">
+  <button type="button" class="close" id="close-list" aria-label="Close">{{ icon("x") }}</button>
+  <h2>Everything found</h2>
+  <div class="filters" id="filters" role="group" aria-label="Show"></div>
+  <p class="point" id="point" hidden></p>
+  <input class="field" id="search" type="search" placeholder="Search" aria-label="Search everything found">
+  <div id="findings" aria-live="polite"></div>
+</dialog>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+{% endblock %}
+{% block script %}<script id="report-data" type="application/json">{{ page|tojson }}</script>
 <script>
 {{ js }}
-</script>
-</body>
-</html>
+</script>{% endblock %}

@@ -38,7 +38,7 @@ def _data(html: str) -> dict:
     return json.loads(match.group(1))
 
 
-@pytest.mark.parametrize("name", ["report.css", "report.js"])
+@pytest.mark.parametrize("name", ["brand.css", "site.css", "site.js", "report.css", "report.js"])
 def test_assets_ship_with_the_package_and_cannot_break_out_of_their_tag(name: str) -> None:
     text = resources.files("release_me").joinpath("templates", name).read_text("utf-8")
     assert text.strip()
@@ -46,22 +46,27 @@ def test_assets_ship_with_the_package_and_cannot_break_out_of_their_tag(name: st
 
 
 def _icon_names(js: str, html: str) -> set[str]:
-    """Every icon name the page can ask for: icon("x"), icon(a ? "x" : "y"), CAT_ICON, make(...)."""
+    """Every icon name the page can ask for: icon("x"), icon(a ? "x" : "y"), step(1, "x", ...)."""
     names: set[str] = set()
     for argument in re.findall(r"icon\(([^()]*)\)", js + html):
         names |= set(re.findall(r'"([a-z0-9-]+)"', argument))
-    category_icons = re.search(r"CAT_ICON = \{(.*?)\};", js, re.S).group(1)
-    names |= set(re.findall(r':\s*"([a-z0-9-]+)"', category_icons))
-    names |= set(re.findall(r'make\("[a-z]+", "[^"]*", "([a-z0-9-]+)"', js))
-    return names
+    return names | set(re.findall(r'step\(-?1, "([a-z0-9-]+)"', js))
 
 
-def test_every_icon_the_page_uses_is_defined() -> None:
+def test_every_icon_the_site_uses_is_defined_and_none_is_left_over() -> None:
     templates = resources.files("release_me").joinpath("templates")
-    used = _icon_names(templates.joinpath("report.js").read_text("utf-8"),
-                       templates.joinpath("report.html").read_text("utf-8"))
-    assert len(used) >= 20, "icon scan found too few names; the scan itself is broken"
-    assert used <= set(ICONS), sorted(used - set(ICONS))
+    pages = "".join(t.read_text("utf-8") for t in templates.iterdir() if t.name.endswith(".html"))
+    assert _icon_names(templates.joinpath("report.js").read_text("utf-8"), pages) == set(ICONS)
+
+
+def test_a_category_the_scan_never_looked_at_is_not_shown_as_clear() -> None:
+    report = _report()
+    notices = ["Music was NOT identified: no music recognition service is connected.",
+               "Facts stated in the programme were NOT checked: no fact-checking service is connected (HSE-03)."]
+    page = _data(render_html(report.model_copy(update={"notices": notices})))
+    missed = {c["id"]: c["not_checked"] for c in page["categories"]}
+    assert missed.pop("audio") == notices[0] and missed.pop("facts") == notices[1] and not any(missed.values())
+    assert not any(c["not_checked"] for c in _data(render_html(report))["categories"])
 
 
 def test_read_only_page_has_no_review_controls() -> None:
@@ -69,7 +74,7 @@ def test_read_only_page_has_no_review_controls() -> None:
     data = _data(page)
     assert data["review_enabled"] is False
     assert 'id="signoff"' not in page and 'id="pdf-link"' not in page
-    assert data["review"]["buckets"] == {"F1": "action_required"}
+    assert data["review"]["buckets"] == {"F1": "needs_review"}
     assert data["review"]["categories"] == {"F1": "children"}  # server decides, page doesn't
 
 

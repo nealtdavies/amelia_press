@@ -26,14 +26,13 @@ from .pages import render_page
 from .projects import Episode, Project, ProjectStore, ReleaseFile, parse_brands
 from .providers.base import ProviderSet
 from .releases import ReleaseParseError, parse_releases
+from .review import ReviewStore
+from .standing import Standing, standing
 from .storage import JobStore
 from .uploads import MAX_FORM_BYTES, extension, save_upload
 
 RELEASE_TYPES = {"contributor": "Person", "location": "Location", "material": "Artwork, logo or archive",
                  "music": "Music"}
-STATUS_TEXT = {None: ("No video yet", "blue"), JobStatus.AWAITING_PAYMENT: ("Ready to scan", "amber"),
-               JobStatus.QUEUED: ("Waiting to start", "blue"), JobStatus.PROCESSING: ("Scanning", "blue"),
-               JobStatus.COMPLETE: ("Report ready", "green"), JobStatus.FAILED: ("Scan failed", "red")}
 BUSY = (JobStatus.QUEUED, JobStatus.PROCESSING)
 FormText = Annotated[str, Form(max_length=2000)]
 _MEDIA = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -52,7 +51,7 @@ def _back(path: str) -> RedirectResponse:
 
 
 def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, projects: ProjectStore,
-                providers: ProviderSet) -> APIRouter:
+                reviews: ReviewStore, providers: ProviderSet) -> APIRouter:
     router = APIRouter(default_response_class=HTMLResponse)
 
     def page(template: str, user: User, title: str, active: str = "projects", **values: Any) -> str:
@@ -62,6 +61,12 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
 
     def job_of(episode: Episode) -> Job | None:
         return jobs.get(episode.job_id) if episode.job_id else None
+
+    def standing_of(job: Job | None) -> Standing:
+        report = jobs.load_report(job.job_id) if job is not None and job.status is JobStatus.COMPLETE else None
+        if report is None:
+            return standing(job)
+        return standing(job, reviews.effective(report), reviews.state(report))
 
     def owner(user: User) -> User:
         if user.role is not Role.OWNER:
@@ -126,15 +131,14 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
     @router.get("/projects/{project_id}")
     def project_page(project_id: str, user: Member) -> str:
         project = projects.project(project_id, user.company_id)
-        rows, any_ready = [], False
-        for episode in projects.episodes(project):
-            job = job_of(episode)
-            any_ready |= job is not None and job.status is JobStatus.COMPLETE
-            rows.append({"episode": episode, "status": STATUS_TEXT[job.status if job else None],
-                         "forms": len(projects.files(project_id, episode.episode_id))})
+        episodes = [(e, job := job_of(e), standing_of(job)) for e in projects.episodes(project)]
+        upcoming = [e.transmission_date for e, _, now in episodes
+                    if not now.signed_off and e.transmission_date and e.transmission_date >= date.today()]
+        rows = [{"episode": e, "job": job, "standing": now} for e, job, now in episodes]
         return page("project.html", user, project.name, project=project, rows=rows, choices=LEVEL_CHOICES,
                     files=projects.files(project_id, None), forms_url=f"/projects/{project_id}/forms",
-                    any_ready=any_ready)
+                    any_ready=any(job is not None and job.status is JobStatus.COMPLETE for _, job, _ in episodes),
+                    waiting=sum(now.needs_you for _, _, now in episodes), next_day=min(upcoming, default=None))
 
     @router.post("/projects/{project_id}/settings")
     def change_settings(project_id: str, user: Member, logos: Annotated[Level, Form()],
@@ -160,7 +164,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
         project, episode = projects.episode(episode_id, user.company_id)
         job = job_of(episode)
         return page("episode.html", user, episode.title, project=project, episode=episode, job=job,
-                    status=STATUS_TEXT[job.status if job else None], busy=job is not None and job.status in BUSY,
+                    standing=standing_of(job), busy=job is not None and job.status in BUSY,
                     can_upload=job is None or job.status in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED),
                     files=projects.files(project.project_id, episode_id), forms_url=f"/episodes/{episode_id}/forms",
                     series_files=projects.files(project.project_id, None))

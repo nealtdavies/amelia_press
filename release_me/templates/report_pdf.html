@@ -4,55 +4,57 @@
 <meta charset="utf-8">
 <title>Release Me · {{ report.title }} · {{ "FINAL" if final else "DRAFT" }}</title>
 <style>
-  @page {
+{% for data, letters in fonts %}  @font-face { font-family: "Mona Sans"; src: url(data:font/woff2;base64,{{ data }}) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; unicode-range: {{ letters }}; }
+{% endfor %}  @page {
     size: A4; margin: 20mm 16mm 20mm 16mm;
-    @top-left { content: "{{ 'FINAL' if final else 'DRAFT: review incomplete' }}"; font: 700 8pt Carlito, Arial, sans-serif; color: {{ '#18785d' if final else '#a66613' }}; }
-    @top-right { content: "Release Me"; font: 8pt Carlito, Arial, sans-serif; color: #64748b; }
-    @bottom-left { content: "Job {{ report.job_id }}"; font: 7.5pt Carlito, Arial, sans-serif; color: #64748b; }
-    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt Carlito, Arial, sans-serif; color: #64748b; }
+    @top-left { content: "{{ 'FINAL' if final else 'DRAFT: review incomplete' }}"; font: 700 8pt "Mona Sans", Carlito, Arial, sans-serif; color: {{ '#111112' if final else '#c2321a' }}; }
+    @top-right { content: "Release Me"; font: 8pt "Mona Sans", Carlito, Arial, sans-serif; color: #66656a; }
+    @bottom-left { content: "Job {{ report.job_id }}"; font: 7.5pt "Mona Sans", Carlito, Arial, sans-serif; color: #66656a; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt "Mona Sans", Carlito, Arial, sans-serif; color: #66656a; }
   }
   * { box-sizing: border-box; }
-  body { font: 9.5pt/1.4 Carlito, "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #17263a; margin: 0; }
+  body { font: 9pt/1.45 "Mona Sans", Carlito, "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #111112; margin: 0; }
   h1 { font-size: 22pt; margin: 2pt 0 4pt; letter-spacing: -.4pt; }
-  h2 { font-size: 13pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.2pt solid #087e80; break-after: avoid; }
+  h2 { font-size: 13pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.2pt solid #111112; break-after: avoid; }
   h3 { font-size: 10pt; margin: 10pt 0 3pt; break-after: avoid; }
   p { margin: 3pt 0; }
-  .muted { color: #64748b; }
+  .logo { display: block; height: 14pt; margin-bottom: 16pt; }
+  .muted { color: #66656a; }
   .small { font-size: 8pt; }
-  .eyebrow { color: #64748b; font-size: 9pt; }
+  .eyebrow { color: #66656a; font-size: 9pt; }
   .status { display: inline-block; padding: 3pt 8pt; border-radius: 4pt; font-weight: 700; font-size: 9pt; margin: 6pt 0; }
-  .status.final { background: #e7f6ee; color: #18785d; }
-  .status.draft { background: #fff3dc; color: #a66613; }
+  .status.final { background: #ececea; color: #111112; }
+  .status.draft { background: #fdeeea; color: #c2321a; }
   .keypoints { list-style: none; margin: 0; padding: 0; }
-  .keypoints li { border-left: 3pt solid #8a93a0; padding: 2pt 8pt; margin: 3pt 0; }
-  .keypoints li.high { border-color: #b4232c; }
-  .keypoints li.warn { border-color: #a66613; }
-  .notice { background: #fff3dc; color: #7a4a0a; border-left: 3pt solid #a66613; padding: 4pt 8pt; margin: 4pt 0; font-size: 8.5pt; }
+  .keypoints li { border-left: 3pt solid #b9b8b4; padding: 2pt 8pt; margin: 3pt 0; }
+  .keypoints li.high { border-color: #c2321a; }
+  .keypoints li.warn { border-color: #c2321a; }
+  .notice { background: #fdeeea; color: #3a3a3c; border-left: 3pt solid #c2321a; padding: 4pt 8pt; margin: 4pt 0; font-size: 8.5pt; }
   table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; }
-  th, td { text-align: left; vertical-align: top; padding: 4pt 5pt; border-bottom: .5pt solid #d5dbe5; }
-  th { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4pt; color: #64748b; background: #f3f5f9; }
+  th, td { text-align: left; vertical-align: top; padding: 4pt 5pt; border-bottom: .5pt solid #dcdbd8; }
+  th { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4pt; color: #66656a; background: #f5f4f2; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 7.5pt; }
-  .st-action_required { color: #bc3f49; font-weight: 700; }
-  .st-needs_review { color: #a66613; font-weight: 700; }
-  .st-cleared { color: #18785d; font-weight: 700; }
+  .st-action_required { color: #c2321a; font-weight: 700; }
+  .st-needs_review { color: #c2321a; font-weight: 700; }
+  .st-cleared { color: #111112; font-weight: 700; }
   .flag { font-size: 8pt; margin-top: 2pt; }
-  .flag b { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; padding: 0 3pt; border-radius: 2pt; background: #eef1f6; }
-  .flag.high b { background: #fcebec; color: #bc3f49; }
-  .flag.warn b { background: #fff3dc; color: #a66613; }
-  .decision { margin-top: 3pt; font-size: 8pt; padding: 3pt 5pt; background: #f7f9fc; border-left: 2pt solid #087e80; }
-  .signbox { border: .8pt solid #17263a; border-radius: 3pt; padding: 6pt 8pt; margin: 5pt 0; break-inside: avoid; }
+  .flag b { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; padding: 0 3pt; border-radius: 2pt; background: #ececea; }
+  .flag.high b { background: #fdeeea; color: #c2321a; }
+  .flag.warn b { background: #fdeeea; color: #c2321a; }
+  .decision { margin-top: 3pt; font-size: 8pt; padding: 3pt 5pt; background: #f5f4f2; border-left: 2pt solid #111112; }
+  .signbox { border: .8pt solid #111112; border-radius: 3pt; padding: 6pt 8pt; margin: 5pt 0; break-inside: avoid; }
   .signbox .who { font-size: 12pt; font-weight: 700; }
-  .signbox.unsigned { border-style: dashed; border-color: #9aa6b6; color: #64748b; }
+  .signbox.unsigned { border-style: dashed; border-color: #b9b8b4; color: #66656a; }
   .shot { margin-top: 4pt; break-inside: avoid; }
-  .shot img { display: block; width: 64mm; border: .5pt solid #9aa6b6; }
-  .shot .cap, .examples figcaption { font-size: 7pt; color: #64748b; margin-top: 1.5pt; }
+  .shot img { display: block; width: 64mm; border: .5pt solid #b9b8b4; }
+  .shot .cap, .examples figcaption { font-size: 7pt; color: #66656a; margin-top: 1.5pt; }
   .examples { display: flex; flex-wrap: wrap; gap: 6pt; margin-top: 5pt; }
   .examples figure { margin: 0; width: 46mm; }
-  .examples img { display: block; width: 100%; border: .5pt solid #9aa6b6; }
-  .initials { display: inline-block; min-width: 26pt; text-align: center; border: .8pt solid #17263a; border-radius: 2pt; padding: 1pt 4pt; font-weight: 700; margin-right: 6pt; }
+  .examples img { display: block; width: 100%; border: .5pt solid #b9b8b4; }
+  .initials { display: inline-block; min-width: 26pt; text-align: center; border: .8pt solid #111112; border-radius: 2pt; padding: 1pt 4pt; font-weight: 700; margin-right: 6pt; }
   dl.rules dt { font-weight: 700; font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; margin-top: 5pt; }
   dl.rules dd { margin: 1pt 0 0; font-size: 8.5pt; }
   .digest { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; word-break: break-all; }
@@ -60,6 +62,7 @@
 </head>
 <body>
 
+<svg class="logo" viewBox="0 0 20 18" width="15.5pt" height="14pt"><path fill="#111112" d="M0 4h3v14H0zM5.5 4h3v14h-3zM16.5 4h3v14h-3z"/><path fill="#ff4a2e" d="M11 0h3v18h-3z"/></svg>
 <div class="eyebrow">{% if report.series %}{{ report.series }}{% else %}Single programme{% endif %}{% if report.transmission_date %} · TX {{ report.transmission_date.isoformat() }}{% endif %}</div>
 <h1>{{ report.title }}</h1>
 <div class="muted">Clearance review report</div>
@@ -82,13 +85,13 @@
 
 <h2>Summary</h2>
 <table>
-  <thead><tr><th>Category</th><th class="num">Findings</th><th class="num">Action required</th><th class="num">Needs review</th><th class="num">Cleared</th><th>Sign-off</th></tr></thead>
+  <thead><tr><th>Category</th><th class="num">Findings</th><th class="num">To check</th><th class="num">Needs action</th><th class="num">Cleared</th><th>Sign-off</th></tr></thead>
   <tbody>
   {% for c in overview.categories %}
-    <tr><td><b>{{ c.label }}</b></td><td class="num">{{ c.total }}</td><td class="num">{{ c.action_required }}</td><td class="num">{{ c.needs_review }}</td><td class="num">{{ c.cleared }}</td>
+    <tr><td><b>{{ c.label }}</b></td><td class="num">{{ c.total }}</td><td class="num">{{ c.needs_review }}</td><td class="num">{{ c.action_required }}</td><td class="num">{{ c.cleared }}</td>
       <td>{% if c.signoff and not c.signoff_stale %}<b>{{ c.signoff.initials }}</b> · {{ stamp(c.signoff.signed_at) }}{% elif c.signoff %}To be signed again: the list of findings changed{% else %}Not signed{% endif %}</td></tr>
   {% endfor %}
-    <tr><th>Total</th><th class="num">{{ overview.total }}</th><th class="num">{{ overview.action_required }}</th><th class="num">{{ overview.needs_review }}</th><th class="num">{{ overview.cleared }}</th><th></th></tr>
+    <tr><th>Total</th><th class="num">{{ overview.total }}</th><th class="num">{{ overview.needs_review }}</th><th class="num">{{ overview.action_required }}</th><th class="num">{{ overview.cleared }}</th><th></th></tr>
   </tbody>
 </table>
 

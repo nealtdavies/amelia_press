@@ -126,4 +126,4 @@ def test_the_upload_page_states_the_rules(tmp_path: Path) -> None:
     client = _client(tmp_path)
     project = client.post("/projects", data={"name": "Series 1"}).url.path
     page = client.post(f"{project}/episodes", data={"title": "Episode 1"}).text
-    assert "Up to 3 hours" in page and "10 recommended" in page
+    assert "Up to 3 hours" in page and "10 Mbps is recommended" in page

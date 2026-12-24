@@ -1,85 +1,22 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Release Me · Series · {{ series.series }}</title>
-<style>
-  :root { --bg: #f6f7f9; --panel: #fff; --ink: #1b1f24; --muted: #5b6573; --line: #e2e5ea;
-          --warn: #8a5a00; --warn-bg: #fdf1d8; --bad: #a3242e; --bad-bg: #fbe4e6; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--ink); }
-  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 20px 32px; }
-  header h1 { margin: 0 0 4px; font-size: 20px; }
-  .meta { color: var(--muted); font-size: 13px; }
-  main { padding: 24px 32px; max-width: 1280px; margin: 0 auto; }
-  table { width: 100%; border-collapse: collapse; background: var(--panel);
-          border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 24px; }
-  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #fafbfc; }
-  td.num { font-variant-numeric: tabular-nums; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px;
-           font-weight: 600; font-family: ui-monospace, monospace; margin-right: 6px; }
-  .sev-high { color: var(--bad); background: var(--bad-bg); }
-  .sev-warn { color: var(--warn); background: var(--warn-bg); }
-  .sev-info { color: #4b5563; background: #eceef1; }
-  ul { margin: 0; padding-left: 18px; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
-  dt { font-weight: 600; font-family: ui-monospace, monospace; }
-  dd { margin: 0; }
-  q { color: var(--muted); }
-</style>
-</head>
-<body>
-<header>
-  <h1>Series: {{ series.series }}</h1>
-  <div class="meta">{{ series.episodes|length }} completed episode(s) ·
-    Generated {{ series.generated_at.strftime("%Y-%m-%d %H:%M UTC") }}</div>
-</header>
-<main>
-  <h3>Brands and products across the series</h3>
-  <table>
-    <thead><tr><th>Brand / product</th><th>Episodes</th><th>Appearances</th>
-      <th>Screen time</th><th>Spoken</th><th>Flags</th></tr></thead>
-    <tbody>
-    {% for b in series.brands %}
-      <tr>
-        <td>{{ b.label }}</td>
-        <td class="num">{{ b.episodes|length }} / {{ series.episodes|length }}</td>
-        <td class="num">{{ b.appearances }}</td>
-        <td class="num">{{ "%.1f"|format(b.screen_time_s) }} s</td>
-        <td class="num">{{ b.spoken_mentions }}</td>
-        <td>{% if b.flags %}<ul>{% for fl in b.flags %}<li><span class="badge sev-{{ fl.severity.value }}">{{ fl.rule_id }}</span>{{ fl.message }}</li>{% endfor %}</ul>{% else %}—{% endif %}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="6" class="meta">No brands or products detected in this series.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-
-  <h3>Episodes</h3>
-  <table>
-    <thead><tr><th>Title</th><th>Transmission date</th><th>Report</th></tr></thead>
-    <tbody>
-    {% for e in series.episodes %}
-      <tr><td>{{ e.title }}</td>
-          <td>{{ e.transmission_date.isoformat() if e.transmission_date else "—" }}</td>
-          <td><a href="/jobs/{{ e.job_id }}/report">Open</a></td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-
-  {% if rules_cited %}
-  <h3>Rules cited</h3>
-  <dl>
-  {% for r in rules_cited %}
-    <dt>{{ r.rule_id }}</dt><dd>{{ r.title }}: {{ r.source }}<br><q>{{ r.clause }}</q></dd>
-  {% endfor %}
-  </dl>
-  {% endif %}
-  <p class="meta">Totals use Release Me review thresholds; the guidelines set no numeric limits.
-    Editorial justification is a human decision.</p>
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% block body %}
+<nav class="bar" aria-label="Main">{{ logo() }}<a href="/">Projects</a></nav>
+<main class="page">
+  <div class="head"><h1>{{ series.series }}</h1></div>
+  <p class="lead">Brands across {{ series.episodes|length }} finished episode{{ "" if series.episodes|length == 1 else "s" }}.</p>
+  <ul class="rows">
+  {% for b in series.brands %}
+    <li><div><span><strong>{{ b.label }}</strong>
+        <span class="dim">In {{ b.episodes|length }} of {{ series.episodes|length }} episodes, {{ b.appearances }} appearance{{ "" if b.appearances == 1 else "s" }}, {{ "%.0f"|format(b.screen_time_s) }} seconds on screen{% if b.spoken_mentions %}, said {{ b.spoken_mentions }} time{{ "" if b.spoken_mentions == 1 else "s" }}{% endif %}</span></span>
+      <span class="flags">{% for fl in b.flags %}<span{% if fl.severity.value != "info" %} class="hot"{% endif %}>{{ fl.message }} <span class="dim">{{ fl.rule_id }}</span></span>{% endfor %}</span></div></li>
+  {% else %}<li class="dim">No brands or products were found in this series.</li>{% endfor %}
+  </ul>
+  <section class="block"><div class="blockhead"><h2>Episodes</h2></div><ul class="rows">
+    {% for e in series.episodes %}<li><a href="/jobs/{{ e.job_id }}/report"><strong>{{ e.title }}</strong><span class="state dim">{{ e.transmission_date.isoformat() if e.transmission_date else "No date" }}</span></a></li>{% endfor %}
+  </ul></section>
+  {% if rules_cited %}<details class="byhand"><summary class="quiet">The rules behind these flags</summary>
+    <dl class="rules">{% for r in rules_cited %}<dt>{{ r.rule_id }}</dt><dd>{{ r.title }}: {{ r.source }}<br><q class="dim">{{ r.clause }}</q></dd>{% endfor %}</dl></details>{% endif %}
+  <div class="foot"><span class="dim">These totals use Release Me's own review thresholds, because the guidelines set no numbers. A person decides what is justified. Made {{ series.generated_at.strftime("%Y-%m-%d %H:%M UTC") }}.</span></div>
 </main>
-</body>
-</html>
+{% endblock %}

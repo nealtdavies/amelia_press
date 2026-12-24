@@ -98,7 +98,7 @@ def test_the_page_and_the_pdf_lead_with_key_points_and_fold_method_notes_away() 
     report.notices = ["Music was NOT identified: no service.", "Flags are not treated as branding."]
     page = render_html(report)
     assert page.index("Not covered by this scan") < page.index("Music was NOT identified")
-    assert page.index("How this scan was done (1)") < page.index("Flags are not treated as branding.")
+    assert page.index("1 note</span>") < page.index("Flags are not treated as branding.")
     pdf = render_pdf_html(report, static_state(report), datetime(2026, 1, 1, tzinfo=UTC))
     assert pdf.index("Key points") < pdf.index("1 person on screen has no signed release") < pdf.index("Summary")
     assert pdf.index("Limits of this report") < pdf.index("Flags are not treated as branding.")

@@ -25,6 +25,7 @@ from .db import Database
 from .intake import IntakeError, assess_quality, check_duration
 from .listing import ScanLevels
 from .models import Job, JobStatus, QualityStatus, ReleaseRecord, Report, utcnow
+from .pages import install_assets
 from .pdf import PdfUnavailable, render_pdf
 from .pipeline import run_pipeline
 from .projects import ProjectStore
@@ -74,12 +75,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     reviews = ReviewStore(store, _levels_of)
     billing = get_billing_gateway(settings)
+    show_cost = settings.auth_mode == "dev"  # what a scan costs us to run is not the customer's business
     providers = get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
     # The generated API pages are for developers: they would list every route to anyone who found them.
     app = FastAPI(title="Release Me", version="0.5.0",
                   openapi_url="/openapi.json" if settings.auth_mode == "dev" else None)
+    install_assets(app)
     auth.install(app, settings, accounts)
-    app.include_router(site_router(settings, store, accounts, projects, providers))
+    app.include_router(site_router(settings, store, accounts, projects, reviews, providers))
 
     def _job_or_404(job_id: str, user: User) -> Job:
         """The job, if it belongs to this person's company. Anyone else's looks as if it did not exist."""
@@ -250,7 +253,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/report")
     def get_report(job_id: str, user: Member) -> Report:
         """Everything the scan found, whatever the project's scan settings list."""
-        return _report_or_404(job_id, user)
+        report = _report_or_404(job_id, user)
+        return report if show_cost else report.model_copy(update={"cost": None})
 
     @app.get("/api/jobs/{job_id}/report.pdf")
     def get_report_pdf(job_id: str, user: Member) -> Response:
@@ -364,7 +368,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             review=reviews.state(raw), review_url=f"{base}/review",
             proxy_url=f"{base}/proxy" if has_proxy else None,
             pdf_url=f"{base}/report.pdf",
-            signed_in_as=None if settings.auth_mode == "dev" else user.name,
+            signed_in_as=None if settings.auth_mode == "dev" else user.name, show_cost=show_cost,
             episode_url=f"/episodes/{job.episode_id}" if job.episode_id else None,
         )
 

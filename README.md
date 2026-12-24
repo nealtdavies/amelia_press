@@ -5,7 +5,7 @@ release paperwork, and get an interactive report of every **person, logo, artwor
 item, location and music cue**, with timecodes, confidence scores, evidence and
 clearance status.
 
-> **Status: v0.5.** Sign-in, projects, release-form reading, scan settings and the free test are in
+> **Status: v0.6.** Sign-in, projects, release-form reading, scan settings and the free test are in
 > ([`docs/ACCOUNTS.md`](docs/ACCOUNTS.md)); payment is still a stand-in that approves everything. The full pipeline runs end to end. Local face analysis (OpenCV) is
 > implemented, and so are the Google ones (`google` provider set); by default the paid analysers are **mocks**. Each job is held to a **cost budget** of $6 per
 > 45 minutes, scaled up for longer programmes (up to 3 hours); about $3.76 per 45 min; fact checks run on top for every fact found ($0.085 each). Findings are flagged against **BBC Editorial Guidelines s15 (brands)
@@ -32,6 +32,12 @@ RELEASE_ME_AUTH_MODE=dev .venv/bin/uvicorn release_me.api:app --reload
 ```
 
 Configuration is via environment variables, listed in [`.env.example`](.env.example).
+
+### The look
+
+`release_me/templates/brand.css` holds the shared styles and `release_me/assets/` the typeface and artwork. The typeface is
+[Mona Sans](https://github.com/github/mona-sans), SIL Open Font License 1.1, unmodified, with its licence beside it. The
+artwork was rendered for this project. Icons are from [Lucide](https://lucide.dev), ISC licence.
 
 ### Local face analysis
 

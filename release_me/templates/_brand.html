@@ -1,0 +1,2 @@
+{% macro logo(home="/") %}<a class="logo" href="{{ home }}" aria-label="Release Me, home"><i aria-hidden="true"><u></u><u></u><u></u><u></u></i><span class="name">Release Me</span></a>{% endmacro %}
+{% macro line(standing) %}<div class="line {{ standing.line }}" aria-hidden="true">{% for m in standing.marks %}<i style="left:{{ m }}%"></i>{% endfor %}</div>{% endmacro %}

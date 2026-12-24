@@ -1,8 +1,8 @@
 {% extends "front.html" %}
 {% block content %}
   <h1>Join {{ invited_to.name }}</h1>
-  {% if user.company_id == invited_to.company_id %}<p>You are already in this company.</p><a class="provider" href="/">Go to projects</a>
-  {% elif user.company_id %}<div class="callout warn">You are signed in as {{ user.name }}, who already belongs to another company.</div>
-  {% else %}<p>You will see all of {{ invited_to.name }}'s projects, and your sign-offs will carry your name: {{ user.name }}.</p>
-  <form method="post" action="/join/{{ token }}"><button class="primary">Join</button></form>{% endif %}
+  {% if user.company_id == invited_to.company_id %}<p class="lead">You are already in this company.</p><div class="choices"><a class="btn main" href="/">Go to projects</a></div>
+  {% elif user.company_id %}<p class="lead" role="alert">You are signed in as {{ user.name }}, who already belongs to another company.</p>
+  {% else %}<p class="lead">You will see all of {{ invited_to.name }}'s projects. Your sign-offs will carry your name: {{ user.name }}.</p>
+  <form class="choices" method="post" action="/join/{{ token }}"><button class="btn main">Join</button></form>{% endif %}
 {% endblock %}

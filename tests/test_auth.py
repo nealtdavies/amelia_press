@@ -141,7 +141,9 @@ def test_signing_out_and_being_removed_both_end_access_at_once(client, provider,
     client.post("/welcome", data={"company": "Acme"})
     assert client.get("/", follow_redirects=False).status_code == 200
     client.post("/sign-out")
-    assert client.get("/", follow_redirects=False).headers["location"] == "/sign-in?next=%2F"
+    assert client.get("/team", follow_redirects=False).headers["location"] == "/sign-in?next=%2Fteam"
+    front = client.get("/")
+    assert front.status_code == 200 and "£1 a minute" in front.text and "Acme" not in front.text
 
 
 def test_the_session_cookie_is_hidden_from_scripts_and_cannot_be_edited(client, provider) -> None:
@@ -162,7 +164,9 @@ def test_a_secure_site_marks_its_cookie_secure_and_insists_on_https(tmp_path: Pa
 
 
 def test_every_route_needs_a_sign_in_except_the_ones_listed_here(client) -> None:
-    open_to_all = {"/healthz", "/sign-in", "/sign-out", "/auth/{provider}", "/auth/{provider}/callback", "/favicon.ico"}
+    # A visitor sees the front page at "/", with nothing of anyone's on it (checked above).
+    open_to_all = {"/", "/healthz", "/assets/{name}", "/sign-in", "/sign-out", "/auth/{provider}",
+                   "/auth/{provider}/callback", "/favicon.ico"}
 
     def flatten(routes, prefix=""):
         for r in routes:
@@ -234,7 +238,7 @@ def test_secrets_are_not_shown_when_the_settings_are_printed(tmp_path: Path) -> 
 
 def test_without_client_ids_the_page_says_so_and_nobody_gets_in(tmp_path: Path) -> None:
     client = TestClient(create_app(_settings(tmp_path, google_client_id="", microsoft_client_id="")))
-    assert "not been set up" in client.get("/").text and client.get("/auth/google").status_code == 404
+    assert "not been set up" in client.get("/sign-in").text and client.get("/auth/google").status_code == 404
 
 
 # ---- companies and invitations

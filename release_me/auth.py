@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .accounts import AccountError, AccountStore, Identity, User
+from .billing import quote_pence
 from .config import Settings
 from .pages import render_page
 
@@ -176,7 +177,7 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore) -> None:
     @router.post("/sign-out")
     def sign_out(request: Request) -> Response:
         request.session.clear()
-        return RedirectResponse("/sign-in", 303)
+        return RedirectResponse("/", 303)
 
     app.include_router(router)
 
@@ -187,6 +188,12 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore) -> None:
     async def _sign_in_first(request: Request, exc: Exception) -> Response:
         if not _wants_page(request):
             return JSONResponse({"detail": "Sign in first"}, 401)
+        if request.url.path == "/" and request.method == "GET":
+            return HTMLResponse(render_page(
+                "landing.html", title="Know before you broadcast", free_minutes=settings.free_test_minutes,
+                block_minutes=settings.block_minutes, block_price=settings.price_per_block_pence,
+                example_price=quote_pence(45 * 60, settings.block_minutes, settings.price_per_block_pence),
+                currency=settings.currency))
         here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse(f"/sign-in?next={quote(here, safe='')}", 303)
 

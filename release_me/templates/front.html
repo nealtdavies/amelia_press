@@ -1,15 +1,8 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Release Me · {{ title }}</title>
-<style>{{ css }}{{ site_css }}</style>
-</head>
-<body>
-<main id="rm" class="front">
-  <div class="brand"><span class="brand-mark">{{ icon("shield-check", 20) }}</span><span>Release<em>Me</em></span></div>
-  {% block content %}{% endblock %}
-</main>
-</body>
-</html>
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% block kind %}door{% endblock %}
+{% block body %}
+<nav class="bar" aria-label="Main">{{ logo() }}</nav>
+<main class="card">{% block content %}{% endblock %}</main>
+<img class="art" src="/assets/frames.webp" alt="" width="2560" height="835">
+{% endblock %}

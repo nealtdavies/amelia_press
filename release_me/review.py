@@ -41,25 +41,27 @@ NOTE_MAX_CHARS = 2000
 
 
 class Category(str, Enum):
-    """The seven sections a reviewer signs off. Order is the order shown."""
+    """The eight sections a reviewer signs off. Order is the order shown."""
 
-    LOGOS = "logos"
-    UNIDENTIFIED = "unidentified"
     PEOPLE = "people"
     CHILDREN = "children"
+    LOGOS = "logos"
+    UNIDENTIFIED = "unidentified"
     ARTWORK = "artwork"
+    PLACES = "places"
     AUDIO = "audio"
-    OTHER = "other"
+    FACTS = "facts"
 
 
 CATEGORY_LABELS: dict[Category, str] = {
-    Category.LOGOS: "Brands",
-    Category.UNIDENTIFIED: "Unidentified logos",
     Category.PEOPLE: "People",
     Category.CHILDREN: "Children",
+    Category.LOGOS: "Logos",
+    Category.UNIDENTIFIED: "Unidentified logos",
     Category.ARTWORK: "Artwork",
-    Category.AUDIO: "Audio",
-    Category.OTHER: "Other",
+    Category.PLACES: "Places",
+    Category.AUDIO: "Music",
+    Category.FACTS: "Facts",
 }
 
 # Rule ids that mean "the face alone suggests an under-18" (HSE-01, CHD-01).
@@ -83,8 +85,10 @@ def category_of(finding: Finding) -> Category:
     return {
         FindingType.LOGO: Category.LOGOS,
         FindingType.ARTWORK: Category.ARTWORK,
+        FindingType.LOCATION: Category.PLACES,
         FindingType.MUSIC: Category.AUDIO,
-    }.get(kind, Category.OTHER)
+        FindingType.FACT: Category.FACTS,
+    }[kind]
 
 
 class Decision(str, Enum):
@@ -269,12 +273,11 @@ def _is_stale(signoff: CategorySignOff, members: list[Finding], digest: str) -> 
 
 
 def bucket_of(finding: Finding, review: Review) -> Bucket:
+    """Only a person can say something needs action. Until then, whatever the scan did not clear is to be checked."""
     decided = review.decisions.get(finding.finding_id)
     if decided is not None:
         return Bucket.CLEARED if decided.decision is Decision.CLEARED else Bucket.ACTION_REQUIRED
-    if finding.clearance is ClearanceStatus.UNCLEARED:
-        return Bucket.ACTION_REQUIRED
-    if finding.clearance is ClearanceStatus.NEEDS_REVIEW:
+    if finding.clearance in (ClearanceStatus.UNCLEARED, ClearanceStatus.NEEDS_REVIEW):
         return Bucket.NEEDS_REVIEW
     return Bucket.CLEARED  # likely_cleared / not_required, confirmed by the sign-off
 

@@ -6,29 +6,46 @@ report, what is recorded, and what the PDF contains. Code: `release_me/review.py
 
 ## Categories
 
-Every finding is placed in exactly one of seven categories by the server (`category_of`). The
+Every finding is placed in exactly one of eight categories by the server (`category_of`). The
 page never recomputes this.
 
 | Category | Contains |
 |---|---|
-| Brands | logos, business names and trade marks that have a name |
+| Logos | logos, business names and trade marks that have a name |
 | Unidentified logos | badges and logos nothing could name (`HSE-08`) |
 | People | person findings, except possible children |
 | Children | a person with a possible-minor flag (`HSE-01` or `CHD-01`: under 18, or age not determined) |
 | Artwork | art, photographs, archive |
-| Audio | music |
-| Other | locations and facts |
+| Places | suggested locations, each with its confidence |
+| Music | music |
+| Facts | statements to verify |
 
 A possible child is never listed under People, so nothing about a child can be signed off as
 part of the adult list.
 
+## The screen
+
+* **One question at a time.** The player opens on the clearest view of the finding, beside a plain question and two
+  answers. After an answer the next one waiting in that category comes up; the last answer can be changed from the
+  message at the foot of the page.
+* **The line** under the player is the programme from start to finish. An orange mark is waiting for a decision, grey is
+  settled, white is the finding on screen now. Clicking a mark opens it; clicking elsewhere, or the arrow keys, moves the
+  player.
+* **Full list** opens everything found, with filters and a search.
+* Rows that gather many small things (such as faces seen only briefly) are asked about last.
+* A category the scan could not look at (music without a recognition service, facts without a checking service) says
+  **wasn't checked**, never that nothing was found.
+* What the scan cost us to run is shown only when sign-in is off (`RELEASE_ME_AUTH_MODE=dev`), never to a customer.
+
 ## Decisions
 
-For each finding the reviewer chooses **Clear finding** or **Action required**, with a note.
+For each finding the reviewer answers **It's cleared** or **Needs action**, with a reason: one tap for the common ones,
+or their own words. Either way it is recorded as their note.
 
 * A finding counts as *cleared* if the reviewer cleared it, **or** the scan rated it likely
-  cleared / not required. Anything else is *unresolved*.
-* A note is required to mark action required, to clear a finding the scan did not rate
+  cleared / not required. Anything else is *to check* until a person decides. Only a person can mark a finding as
+  *needs action*, and it then blocks the sign-off until it is cleared.
+* A note is required to mark a finding as needing action, to clear a finding the scan did not rate
   cleared, and to clear any finding that carries a high-severity rule flag.
 * Re-deciding is allowed until the category is signed. Every decision is kept in the audit
   trail; nothing is edited or deleted.
@@ -113,7 +130,7 @@ Code: `release_me/shots.py`.
 * The frame shown is the one nearest the finding's largest detection, using `Report.frame_times`
   (the timestamp of every sampled frame, recorded by the pipeline). Reports made before that field
   existed fall back to the finding's thumbnail frame, printed without an outline.
-* Music findings have no picture, so the Audio category prints none.
+* Music findings have no picture, so the Music category prints none.
 * At most 250 screenshots are printed (480 px wide JPEG). Children and high-severity findings come
   first, then unresolved ones, then by start time. When findings are left out the PDF says how many;
   they remain in the interactive report.

@@ -1,47 +1,55 @@
 {% extends "site.html" %}
-{% from "_forms.html" import release_forms %}
-{% block crumb %}<a href="/">Projects</a> {{ icon("chevron-right", 15) }} <strong>{{ project.name }}</strong>{% endblock %}
+{% from "_brand.html" import line %}
+{% from "_forms.html" import release_forms, name_and_date %}
 {% block content %}
-<div class="headrow"><div><h1>{{ project.name }}</h1></div>
-  {% if any_ready %}<div class="headright"><a class="secondary" href="/series?name={{ project.name|urlencode }}">{{ icon("layout-grid") }} Brand totals for the series</a></div>{% endif %}</div>
-<div class="cols">
-  <div>
-    <section class="panel pad">
-      <h2 class="title">Episodes</h2>
-      <ul class="rows">
-      {% for r in rows %}
-        <li><a class="grow" href="/episodes/{{ r.episode.episode_id }}"><strong>{{ r.episode.title }}</strong>
-          <span class="mini">{% if r.episode.transmission_date %}Transmits {{ r.episode.transmission_date.strftime("%d %b %Y") }} · {% endif %}{{ r.forms }} form file{{ "" if r.forms == 1 else "s" }}</span></a>
-          <span class="pill {{ r.status[1] }}">{{ r.status[0] }}</span></li>
-      {% endfor %}
-      </ul>
-      {% if not rows %}<div class="empty">No episodes yet.</div>{% endif %}
-      <form class="site-form" method="post" action="/projects/{{ project.project_id }}/episodes">
-        <label for="title">Add an episode</label><input id="title" name="title" maxlength="100" required placeholder="Episode 1">
-        <label for="tx">Transmission date (optional)</label><input id="tx" name="transmission_date" type="date">
-        <div class="buttons"><button class="primary">Add episode</button></div>
-      </form>
-    </section>
-    {{ release_forms(files, forms_url, "Forms for the whole series", "These count for every episode, such as the presenter's.") }}
-  </div>
-  <section class="panel pad">
-    <h2 class="title">What to list</h2>
-    <p class="note">Every scan looks for everything. This decides how much of it is shown, and you can change it at any time without scanning again. Possible children, artwork, music and facts are always listed in full.</p>
-    <form class="site-form" method="post" action="/projects/{{ project.project_id }}/settings">
-      {% for key, (heading, options) in choices.items() %}
-      <fieldset><legend>{{ heading }}</legend>
-        {% for level, text in options.items() %}
-        <label class="choice"><input type="radio" name="{{ key }}" value="{{ level.value }}"{% if project.levels[key] == level %} checked{% endif %}>
-          <span>{{ {"everything": "Everything", "standard": "Standard", "prominent": "Prominent only"}[level.value] }}<span>{{ text }}</span></span></label>
-        {% endfor %}
-      </fieldset>
-      {% endfor %}
-      <label for="own_brands">Channel and production company</label>
-      <input id="own_brands" name="own_brands" maxlength="500" value="{{ project.own_brands|join(', ') }}">
-      <div class="hint">Their own logos are not flagged. A change here applies to videos uploaded afterwards.</div>
-      <div class="buttons"><button class="primary">Save</button></div>
-    </form>
-  </section>
+<a class="back" href="/">Projects</a>
+<div class="head"><h1>{{ project.name }}</h1><button type="button" class="btn" popovertarget="settings">Scan settings</button></div>
+{% if rows %}<p class="lead">{% if waiting %}<b>{{ waiting }} episode{{ " needs" if waiting == 1 else "s need" }} you.</b>{% else %}<b>Nothing needs you right now.</b>{% endif %}{% if next_day %} The next transmits on {{ next_day.day }} {{ next_day.strftime("%B") }}.{% endif %}</p>
+<ul class="episodes">
+{% for r in rows %}
+  <li><a href="{% if r.standing.line == 'found' %}/jobs/{{ r.job.job_id }}/report{% else %}/episodes/{{ r.episode.episode_id }}{% endif %}">
+    <span><strong>{{ r.episode.title }}</strong><span class="dim">{% if r.episode.transmission_date %}{{ r.episode.transmission_date.day }} {{ r.episode.transmission_date.strftime("%B") }}{% endif %}{% if r.episode.transmission_date and r.job and r.job.duration_s %}, {% endif %}{% if r.job and r.job.duration_s %}{{ [1, (r.job.duration_s / 60)|round|int]|max }} min{% endif %}</span></span>
+    {{ line(r.standing) }}
+    <span class="state"><b{% if r.standing.needs_you %} class="hot"{% endif %}>{{ r.standing.headline }}</b><span class="dim">{{ r.standing.detail }}</span></span></a>
+    <a class="more" href="/episodes/{{ r.episode.episode_id }}" aria-label="{{ r.episode.title }}, video and forms">{{ icon("chevron-right") }}</a></li>
+{% endfor %}
+</ul>{% endif %}
+<section class="drop" data-drop="project" data-project="{{ project.project_id }}" data-forms="{{ forms_url }}">
+  <div><h2>{% if rows %}Drop in the next master{% else %}Drop in the first master{% endif %}</h2>
+    <p class="dim">Add its release forms at the same time if you have them.</p></div>
+  <label class="btn main" for="files">Choose files</label><input class="sr" id="files" type="file" multiple accept="video/*,.mxf,.mkv,.mov,.pdf,.jpg,.jpeg,.png,.csv,.json">
+  <div class="sending" hidden><div class="line fill"></div><p class="dim" role="status"></p></div>
+  <p class="error" role="alert"></p>
+</section>
+<details class="byhand"><summary class="quiet">Add an episode without a video yet</summary>
+  <form method="post" action="/projects/{{ project.project_id }}/episodes">{{ name_and_date("Episode " ~ (rows|length + 1)) }}
+    <div class="actions"><button class="btn main">Add episode</button></div></form></details>
+{{ release_forms(files, forms_url, "Forms for the whole series", "These count for every episode, such as the presenter's.") }}
+<div class="foot">
+  {% if any_ready %}<a class="link" href="/series?name={{ project.name|urlencode }}">Brand totals for the series</a>{% endif %}
+  {% if user.role.value == "owner" and not rows %}<form method="post" action="/projects/{{ project.project_id }}/delete"><button class="quiet link">Delete this project</button></form>{% endif %}
 </div>
-{% if user.role.value == "owner" and not rows %}<form method="post" action="/projects/{{ project.project_id }}/delete"><button class="plain">Delete this project</button></form>{% endif %}
+<dialog id="newepisode"><form method="dialog"><h2>Name this episode</h2><p id="picked"></p>
+  <label for="new-title">Episode name</label><input class="field" id="new-title" maxlength="100" required value="Episode {{ rows|length + 1 }}">
+  <label for="new-tx">Transmission date (optional)</label><input class="field" id="new-tx" type="date">
+  <div class="actions"><button class="btn main" value="go">Upload</button><button class="btn" value="" formnovalidate>Cancel</button></div></form></dialog>
+<div popover id="settings" class="panel">
+  <button type="button" class="close" popovertarget="settings" popovertargetaction="hide" aria-label="Close">{{ icon("x") }}</button>
+  <h2>Scan settings</h2>
+  <p class="dim">Every scan looks for everything. This decides how much of it you see. You can change it at any time without scanning again. Possible children, artwork, music and facts are always listed in full.</p>
+  <form method="post" action="/projects/{{ project.project_id }}/settings">
+    {% for key, (heading, options) in choices.items() %}
+    <fieldset><legend>{{ heading }}</legend>
+      {% for level, text in options.items() %}
+      <label class="choice"><input type="radio" name="{{ key }}" value="{{ level.value }}"{% if project.levels[key] == level %} checked{% endif %}>
+        <span><b>{{ {"everything": "Everything", "standard": "Standard", "prominent": "Prominent only"}[level.value] }}</b><span class="dim">{{ text }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    {% endfor %}
+    <label for="own_brands">Channel and production company</label>
+    <input class="field" id="own_brands" name="own_brands" maxlength="500" value="{{ project.own_brands|join(', ') }}">
+    <p class="hint">Their own logos are not flagged. A change here applies to videos uploaded afterwards.</p>
+    <div class="actions"><button class="btn main">Save</button></div>
+  </form>
+</div>
 {% endblock %}

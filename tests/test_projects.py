@@ -95,7 +95,7 @@ def test_a_scan_uses_the_forms_from_the_series_and_the_episode_and_no_other_epis
     ids = [r.release_id for r in report.unmatched_releases]
     assert len(ids) == len(set(ids))  # both files number their first row R0001
     assert (report.series, report.title, str(report.transmission_date)) == ("Series 11", "Episode 1", "2027-01-05")
-    assert "Open the report" in sam.get(one).text and "Report ready" in sam.get(project).text
+    assert "Open the report" in sam.get(one).text and " to check" in sam.get(project).text
 
 
 def test_another_company_can_reach_nothing(site, sample_video) -> None:
@@ -135,7 +135,9 @@ def test_a_sign_off_carries_the_account_name_whatever_the_page_sends(site, sampl
         "reviewer": {"name": "The Commissioner", "initials": "SP", "user_id": "forged"}}).json()
     signed = next(c["signoff"] for c in state["overview"]["categories"] if c["category"] == empty)
     assert (signed["reviewer"], signed["initials"], signed["user_id"]) == ("Sam Producer", "SP", sam.user_id)
-    assert '"signed_in_as": "Sam Producer"' in sam.get(f"/jobs/{job}/report").text
+    page = sam.get(f"/jobs/{job}/report").text
+    assert '"signed_in_as": "Sam Producer"' in page and "total_usd" not in page  # our running cost stays ours
+    assert sam.get(f"/api/jobs/{job}/report").json()["cost"] is None
 
 
 def test_changing_what_is_listed_needs_no_new_scan_and_asks_for_a_new_signature(site, sample_video) -> None:

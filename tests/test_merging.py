@@ -143,7 +143,9 @@ def test_a_merge_cannot_loosen_a_child_flag(tmp_path: Path) -> None:
     assert merged.finding_id == "b"
     assert merged.clearance is ClearanceStatus.UNCLEARED
     assert store.state(report).categories["b"] is Category.CHILDREN  # moves to the children list
-    assert bucket_of(merged, store.load("j1")) is Bucket.ACTION_REQUIRED
+    assert bucket_of(merged, store.load("j1")) is Bucket.NEEDS_REVIEW
+    with pytest.raises(ReviewError):  # still has to be decided before anyone can sign
+        store.sign_off(report, Category.CHILDREN, ALEX, confirm=True)
 
 
 @pytest.mark.parametrize(("keep", "absorb", "why"), [

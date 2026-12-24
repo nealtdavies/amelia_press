@@ -1,20 +1,18 @@
 {% extends "site.html" %}
 {% block content %}
-<h1>Team</h1>
-<div class="meta">Everyone here can see all of {{ company.name }}'s projects.</div>
-<div class="cols">
-  <section class="panel pad"><ul class="rows">
-  {% for m in members %}
-    <li><div class="grow"><strong>{{ m.name }}</strong><span class="mini">{{ m.email }}</span></div>
-      {% if m.role.value == "owner" %}<span class="pill blue">Owner</span>
-      {% elif is_owner %}<form method="post" action="/team/{{ m.user_id }}/remove"><button class="plain">Remove</button></form>{% endif %}</li>
-  {% endfor %}</ul></section>
-  {% if is_owner %}
-  <section class="panel pad"><h2 class="title">Invite someone</h2>
-    {% if invite_url %}<p class="note">Send this link to one person. It works once, for {{ invite_days }} days, and is not shown again.</p>
-    <input class="link-box" readonly value="{{ invite_url }}" aria-label="Invitation link">
-    {% else %}<p class="note">Makes a link that lets one person join. They sign in with their own Google or Microsoft account.</p>
-    <form method="post" action="/team/invitations"><button class="primary">Make an invitation link</button></form>{% endif %}
-  </section>{% endif %}
-</div>
+<div class="head"><h1>Team</h1></div>
+<p class="lead">Everyone here can see all of {{ company.name }}'s projects.</p>
+<ul class="rows">
+{% for m in members %}
+  <li><div><span><strong>{{ m.name }}</strong><span class="dim">{{ m.email }}</span></span>
+    <span class="state">{% if m.role.value == "owner" %}Owner{% elif is_owner %}<form method="post" action="/team/{{ m.user_id }}/remove" data-confirm="Remove {{ m.name }} from your company?"><button class="quiet link">Remove</button></form>{% endif %}</span></div></li>
+{% endfor %}
+</ul>
+{% if is_owner %}
+<section class="block"><div class="blockhead"><h2>Invite someone</h2><p class="dim">They sign in with their own Google or Microsoft account.</p></div>
+  <div>{% if invite_url %}<label for="invite">Send this link to one person</label><input class="field" id="invite" readonly value="{{ invite_url }}">
+    <p class="hint">It works once, for {{ invite_days }} days, and is not shown again.</p>
+    <div class="actions"><button type="button" class="btn main" data-copy="invite">Copy the link</button></div>
+    {% else %}<form method="post" action="/team/invitations"><button class="btn main">Make an invitation link</button></form>{% endif %}</div>
+</section>{% endif %}
 {% endblock %}

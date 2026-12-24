@@ -1,82 +1,46 @@
 {% extends "site.html" %}
+{% from "_brand.html" import line %}
 {% from "_forms.html" import release_forms %}
-{% block crumb %}<a href="/">Projects</a> {{ icon("chevron-right", 15) }} <a href="/projects/{{ project.project_id }}">{{ project.name }}</a> {{ icon("chevron-right", 15) }} <strong>{{ episode.title }}</strong>{% endblock %}
 {% block content %}
-<div class="headrow"><div><h1>{{ episode.title }}</h1>
-  <div class="meta">{% if episode.transmission_date %}<span>Transmits {{ episode.transmission_date.strftime("%d %b %Y") }}</span>{% endif %}</div></div>
-  <div class="headright"><span class="pill {{ status[1] }}" id="status">{{ status[0] }}</span></div></div>
-<div class="cols">
-  <div>
-    {% if job and job.status.value == "complete" %}
-    <section class="panel pad"><h2 class="title">Report</h2><p class="note">{{ job.video_filename }} · {{ length(job.duration_s or 0) }}</p>
-      <a class="primary" href="/jobs/{{ job.job_id }}/report">{{ icon("scan-eye") }} Open the report</a></section>
-    {% elif busy %}
-    <section class="panel pad"><h2 class="title">Scanning {{ job.video_filename }}</h2>
-      <p class="note">You can close this page. The report will be here when it is ready.</p><progress aria-label="Scanning"></progress></section>
-    {% endif %}
-    {% if job and job.status.value == "failed" %}<div class="callout bad" style="margin-top:0">The scan did not finish{% if job.free_test %}, and your free test has been given back{% endif %}. Please upload the video again.</div>{% endif %}
-    {% if job and job.status.value == "awaiting_payment" %}
-    <section class="panel pad"><h2 class="title">{{ job.video_filename }}</h2>
-      <p class="note">{{ length(job.duration_s or 0) }}</p>
-      <div class="big">{% if job.free_test %}Free test{% else %}{{ price(job.quote_pence or 0, job.currency) }}{% endif %}</div>
-      {% if job.quality %}<div class="callout{% if job.quality.status.value != 'ok' %} warn{% endif %}">{{ job.quality.message }}</div>{% endif %}
-      {% set unchecked = (files + series_files)|selectattr("draft")|list|length %}
-      <p class="note" style="margin-top:12px">{% if unchecked %}{{ unchecked }} form{{ "" if unchecked == 1 else "s" }} still to be checked: only checked forms are used. {% endif %}Forms are matched when the scan starts, so add them first.</p>
-      <button class="primary" id="start" data-job="{{ job.job_id }}">{{ icon("scan") }} {% if job.free_test %}Start the free scan{% else %}Pay and start the scan{% endif %}</button>
-      <div class="form-error" id="start-error" role="alert"></div></section>
-    {% endif %}
-    {% if can_upload %}
-    <section class="panel pad"><h2 class="title">{% if job %}Use a different video{% else %}Programme master{% endif %}</h2>
-      <p class="note">Up to 3 hours. At least 8 Mbps is best (10 recommended). Lower quality is accepted with a warning.</p>
-      <form class="site-form" id="upload"><label for="video">Video file</label>
-        <input id="video" name="video" type="file" required accept="video/*,.mxf,.mkv,.mov">
-        <div class="buttons"><button class="{{ 'secondary' if job else 'primary' }}">{{ icon("cloud-upload") }} Upload</button></div>
-        <progress id="bar" max="100" value="0" hidden aria-label="Upload"></progress>
-        <div class="form-error" id="upload-error" role="alert"></div></form></section>
-    {% endif %}
-  </div>
-  <div>
-    {{ release_forms(files, forms_url, "Release forms", "People, locations and material in this episode.") }}
-    {% if series_files %}<section class="panel pad"><h2 class="title">Also used</h2><p class="note" style="margin:0">{{ series_files|length }} file{{ "" if series_files|length == 1 else "s" }} from the <a href="/projects/{{ project.project_id }}" style="text-decoration:underline">series folder</a>.</p></section>{% endif %}
-  </div>
+{% set done = job and job.status.value == "complete" %}
+<a class="back" href="/projects/{{ project.project_id }}">{{ project.name }}</a>
+<div class="head"><h1>{{ episode.title }}</h1></div>
+<p class="lead">{% if episode.transmission_date %}Transmits {{ episode.transmission_date.day }} {{ episode.transmission_date.strftime("%B %Y") }}{% endif %}{% if episode.transmission_date and job %}. {% endif %}{% if job %}{{ job.video_filename }}, {{ length(job.duration_s or 0) }}{% endif %}</p>
+
+{% if done or busy %}
+<section class="status"{% if busy %} data-busy="{{ job.job_id }}"{% endif %}>
+  {{ line(standing) }}
+  <div class="statusrow"><div><h2{% if standing.needs_you %} class="hot"{% endif %}>{{ standing.headline }}</h2>
+    <p class="dim">{% if busy %}You can close this page. The report will be here when it is ready.{% else %}{{ standing.detail }}{% endif %}</p></div>
+    {% if done %}<div class="actions"><a class="btn main" href="/jobs/{{ job.job_id }}/report">Open the report</a>
+      {% if standing.signed_off %}<a class="btn" href="/api/jobs/{{ job.job_id }}/report.pdf">Download the PDF</a>{% endif %}</div>{% endif %}</div>
+</section>
+{% endif %}
+
+{% if job and job.status.value == "failed" %}<p class="error" role="alert">The scan did not finish{% if job.free_test %}, and your free test has been given back{% endif %}. Please upload the video again.</p>{% endif %}
+
+{% if job and job.status.value == "awaiting_payment" %}
+{% set unchecked = (files + series_files)|selectattr("draft")|list|length %}
+<section class="ready"><div><p class="display price">{% if job.free_test %}Free test{% else %}{{ price(job.quote_pence or 0, job.currency) }}{% endif %}</p>
+    {% if job.quality %}<p class="{{ 'dim' if job.quality.status.value == 'ok' else 'hot' }}">{{ job.quality.message }}</p>{% endif %}</div>
+  <div><p>{% if unchecked %}<b class="hot">{{ unchecked }} form{{ "" if unchecked == 1 else "s" }} still to be checked.</b> Only checked forms are used. {% endif %}Forms are matched when the scan starts, so add them first.</p>
+    <div class="actions"><button type="button" class="btn main" id="start" data-job="{{ job.job_id }}">{% if job.free_test %}Start the free scan{% else %}Pay and start the scan{% endif %}</button></div>
+    <p class="error" id="start-error" role="alert"></p></div></section>
+{% endif %}
+
+{% if can_upload %}
+<section class="drop{% if not job %} tall{% endif %}" data-drop="episode" data-episode="{{ episode.episode_id }}" data-forms="{{ forms_url }}">
+  <div><h2>{% if job %}Use a different video{% else %}Drop the master here{% endif %}</h2>
+    <p class="dim">Up to 3 hours. 10 Mbps is recommended and 8 or more is fine. Lower quality is accepted with a warning.{% if not job %} You can drop its release forms in with it.{% endif %}</p></div>
+  <label class="btn{% if not job %} main{% endif %}" for="files">Choose files</label><input class="sr" id="files" type="file" multiple accept="video/*,.mxf,.mkv,.mov,.pdf,.jpg,.jpeg,.png,.csv,.json">
+  <div class="sending" hidden><div class="line fill"></div><p class="dim" role="status"></p></div>
+  <p class="error" role="alert"></p>
+</section>
+{% endif %}
+
+{{ release_forms(files, forms_url, "Release forms", "People, places and material in this episode.") }}
+<div class="foot">
+  {% if series_files %}<span class="dim">{{ series_files|length }} file{{ "" if series_files|length == 1 else "s" }} from the <a class="link" href="/projects/{{ project.project_id }}#forms">whole series</a> also count{{ "s" if series_files|length == 1 else "" }} here.</span>{% endif %}
+  {% if user.role.value == "owner" and not busy %}<form method="post" action="/episodes/{{ episode.episode_id }}/delete" data-confirm="Delete this episode, its report, its sign-offs and its forms? This cannot be undone."><button class="quiet link">Delete this episode</button></form>{% endif %}
 </div>
-{% if user.role.value == "owner" and not busy %}<form method="post" action="/episodes/{{ episode.episode_id }}/delete" id="delete"><button class="plain">Delete this episode, its report and its forms</button></form>{% endif %}
-{% endblock %}
-{% block script %}
-<script>
-(() => {
-  const $ = (id) => document.getElementById(id);
-  const problem = (text) => { try { const d = JSON.parse(text).detail; return typeof d === "string" ? d : "That did not work."; } catch { return "That did not work. Please try again."; } };
-  const form = $("upload");
-  if (form) form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const data = new FormData(form); data.append("episode_id", {{ episode.episode_id|tojson }});
-    const button = form.querySelector("button"), bar = $("bar"), error = $("upload-error");
-    button.disabled = true; bar.hidden = false; bar.value = 0; error.textContent = "";
-    const send = new XMLHttpRequest();  // fetch cannot report how much has been sent
-    const stop = (text) => { error.textContent = text; button.disabled = false; bar.hidden = true; window.onbeforeunload = null; };
-    window.onbeforeunload = () => true;
-    send.upload.onprogress = (p) => { if (p.lengthComputable) bar.value = 100 * p.loaded / p.total; };
-    send.upload.onload = () => bar.removeAttribute("value");
-    send.onload = () => { if (send.status === 201) { window.onbeforeunload = null; location.reload(); } else stop(problem(send.responseText)); };
-    send.onerror = () => stop("The connection was lost. Please try again.");
-    send.open("POST", "/api/jobs"); send.send(data);
-  });
-  const start = $("start");
-  if (start) start.addEventListener("click", async () => {
-    start.disabled = true;
-    const reply = await fetch(`/api/jobs/${start.dataset.job}/checkout`, { method: "POST" }).catch(() => null);
-    const text = reply ? await reply.text() : "";
-    if (!reply || !reply.ok) { $("start-error").textContent = problem(text); start.disabled = false; return; }
-    const { checkout_url } = JSON.parse(text);
-    if (checkout_url) location.href = checkout_url; else location.reload();
-  });
-  const remove = $("delete");
-  if (remove) remove.addEventListener("submit", (e) => { if (!confirm("Delete this episode, its report, its sign-offs and its forms? This cannot be undone.")) e.preventDefault(); });
-  {% if busy %}setInterval(async () => {
-    const reply = await fetch("/api/jobs/{{ job.job_id }}").catch(() => null);
-    if (reply && reply.ok && !["queued", "processing"].includes((await reply.json()).status)) location.reload();
-  }, 5000);{% endif %}
-})();
-</script>
 {% endblock %}
