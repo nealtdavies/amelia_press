@@ -30,6 +30,7 @@ from typing import Protocol, runtime_checkable
 from ..animals import AnimalCheck
 from ..badges import ClothingBadges
 from ..clock import Word
+from ..logo_search import LogoSearch
 from ..models import (
     Claim,
     DetectedItem,
@@ -127,9 +128,11 @@ class ProviderSet:
         read_words: Callable[[bytes], tuple[list[Word], float]] | None = None,
         notices: list[str] | None = None,
         sight: EuropeanSight | None = None,
+        logo_search: LogoSearch | None = None,
     ) -> None:
         self.name = name
         self.sight = sight  # the AI picture check, when in use: its real cost goes on the report
+        self.logo_search = logo_search  # finds named logos again in other shots, on our own server
         self.notices = notices or []  # said in every report this set makes, such as where material is processed
         self.faces = faces
         self.visual = visual

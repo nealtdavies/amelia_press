@@ -24,6 +24,8 @@ A close-up (BRD-02), a lingering shot (BRD-03) or a spoken mention (BRD-04, BRD-
   up, menus on a computer screen and small print on packets 1.8% and down.
 * **A brand's own packaging:** wording that shares half its shots with a brand seen three times as often is noted on
   that brand's row instead of having its own.
+* **The same logo again:** a second pass on our own server looks for each named logo in the camera shots where it was
+  not counted. See [Finding a logo again](#finding-a-logo-again).
 * **Trade mark image:** the names in Google's web answer for a picture (`trademarks.py`). A plain three-circle mouse
   silhouette, drawn for a test, came back as "Mickey Mouse" (1.10) and "Disney logo" (0.71).
 
@@ -93,6 +95,51 @@ work out whose it is.
 What those systems have and this one does not is a **library of known logos** to match against. Two ways to add one
 are open: ask Gemini for a suggested name once its key exists, and remember each badge a reviewer names so the next
 programme recognises it. Neither is built.
+
+## Finding a logo again
+
+The logo service misses logos that are plainly there. Asking it again did not help: on five pictures it had missed,
+its newer model ([`builtin/latest`](https://docs.cloud.google.com/vision/docs/reference/rest/v1/Feature)) found the
+same nothing, and cutting each picture into four overlapping pieces (the idea of
+[sliced inference](https://arxiv.org/abs/2202.06934)) recovered one of them at five times the cost. Its settings offer
+no score threshold to lower.
+
+So `logo_search.py` takes each logo the service did find as an example and looks for the same shape itself, with SIFT
+features, a ratio test and a homography, as in
+[OpenCV's tutorial](https://docs.opencv.org/4.x/d1/de0/tutorial_py_feature_homography.html) (ratio 0.7, at least 10
+matches; [Hugging Face's course](https://huggingface.co/learn/computer-vision-course/unit1/feature-extraction/feature-matching)
+uses the same ratio test). The same technique has been used to
+[measure sponsor logos in sports video](https://pmc.ncbi.nlm.nih.gov/articles/PMC13874193/). Nothing is sent anywhere
+and there is no charge per picture.
+
+Measured on 24 December 2026 on the programme that showed the fault (Hotel Chocolat, 46 minutes, 1,053 camera shots,
+brand already counted in 63):
+
+* **85 further shots were found, and all 85 were checked by eye as the logo**, including half-hidden and dim ones.
+* A second programme, searched with the same examples, gave no match in 599 pictures.
+* Two of the service's 35 finds were not the logo but the programme's own QR graphic, which names the brand. Used as
+  examples they matched the graphic in 59 more shots. A graphic stays in one spot over unrelated pictures, so an
+  example that does that over three of them is no longer used. A camera setup that is used again looks alike and is
+  still counted.
+* Every extra example found more, so up to 40 are used for a brand (160 shared between all the brands, at least 8
+  each). Two pictures a shot found 83 of the 85.
+
+Then the product's own code was run on the saved results of eight programmes, and every shot it added was checked by
+eye. **105 shots were added and none was wrong:**
+
+| Programme | Added | Newly flagged (was one shot) |
+|---|---|---|
+| Hotel Chocolat | 93 (Hotel Chocolat 88, Sharp 4, Mercedes-Benz 1) | Sharp, Mercedes-Benz |
+| Wife Swap Australia | 10 (Boston Bruins 9, Harley-Davidson 1) | Harley-Davidson |
+| Grand Designs | 2 (Patagonia) | None |
+| Supernanny, Escape to the Country, The Rap Game UK, The Apprentice, I Escaped to the Country | 0 | None |
+
+The new finds included lettering on the edge of a monitor, a van's grille badge and shirts partly behind other people.
+It adds time: on the four-processor test machine, from nothing to six and a half minutes for a 46-minute programme.
+
+It cannot find a logo the service never found, and it misses ones too small or blurred to have detail. Only named
+brands are searched for: not unclear marks, trade mark images, business names read from signs, or the channel's own
+brands. The graphic itself still counts where the logo service reported it.
 
 ## What a camera shot is
 

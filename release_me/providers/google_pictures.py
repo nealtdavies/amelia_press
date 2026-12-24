@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 import numpy as np
 from PIL import Image
 
+from ..keyframes import appearance_ranges
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame
 from ..rules import Thresholds
 from ..trademarks import trademark_in
@@ -40,7 +41,6 @@ from .google_vision import (
     _clock,
     _origin,
     _VisionProvider,
-    appearance_ranges,
     box_from_poly,
     copies_online,
     trademark_item,

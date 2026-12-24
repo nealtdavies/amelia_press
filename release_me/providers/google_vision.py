@@ -41,8 +41,8 @@ from urllib.parse import urlsplit
 from PIL import Image, ImageStat
 
 from ..clock import Word
-from ..keyframes import COVERAGE_INTERVAL_S
-from ..models import Box, DetectedItem, Evidence, FindingType, Frame, TimeRange
+from ..keyframes import appearance_ranges
+from ..models import Box, DetectedItem, Evidence, FindingType, Frame
 from ..signs import COMMON_WORDS
 from ..trademarks import TRADEMARK_LABEL, character_mark, trademark_in
 from .google_api import GoogleApiClient, GoogleApiError
@@ -95,27 +95,6 @@ def word_reader(client: GoogleApiClient) -> Callable[[bytes], tuple[list[Word], 
                 words.append(Word(str(found["description"]), min(xs), min(ys), max(xs), max(ys)))
         return words, width / height
     return read
-
-
-def appearance_ranges(positions: list[int], frames: list[Frame]) -> list[TimeRange]:
-    """Merge detections in consecutive analysed frames into runs; see the module note."""
-    ranges: list[TimeRange] = []
-    ordered = sorted(set(positions))
-    i = 0
-    while i < len(ordered):
-        j = i
-        while j + 1 < len(ordered) and ordered[j + 1] == ordered[j] + 1:
-            j += 1
-        start = frames[ordered[i]].timestamp_s
-        last = frames[ordered[j]].timestamp_s
-        following = ordered[j] + 1
-        end = min(frames[following].timestamp_s, last + COVERAGE_INTERVAL_S) if following < len(frames) else last
-        until = frames[ordered[j]].until_s
-        if until is not None:  # the picture is known to have changed by then
-            end = min(end, max(until, last))
-        ranges.append(TimeRange(start_s=start, end_s=max(end, last)))
-        i = j + 1
-    return ranges
 
 
 def box_from_poly(poly: dict[str, Any], size: tuple[int, int], t_s: float) -> Box | None:

@@ -15,7 +15,7 @@ from typing import TypeVar
 
 from PIL import Image
 
-from .models import Frame
+from .models import Frame, TimeRange
 
 T = TypeVar("T")
 
@@ -77,3 +77,29 @@ def evenly_sample(items: Sequence[T], limit: int) -> list[T]:
         return list(items)
     step = len(items) / limit
     return [items[int(i * step)] for i in range(limit)]
+
+
+def appearance_ranges(positions: list[int], frames: list[Frame]) -> list[TimeRange]:
+    """When something seen in these sampled frames was on screen.
+
+    A sighting lasts until the next sampled frame, at most ``COVERAGE_INTERVAL_S`` later (near-identical frames are
+    not analysed again), or until the picture is known to have changed (``Frame.until_s``) if that is sooner. That
+    can over-state how long something was held, which errs towards flagging it, never under-state it.
+    """
+    ranges: list[TimeRange] = []
+    ordered = sorted(set(positions))
+    i = 0
+    while i < len(ordered):
+        j = i
+        while j + 1 < len(ordered) and ordered[j + 1] == ordered[j] + 1:
+            j += 1
+        start = frames[ordered[i]].timestamp_s
+        last = frames[ordered[j]].timestamp_s
+        following = ordered[j] + 1
+        end = min(frames[following].timestamp_s, last + COVERAGE_INTERVAL_S) if following < len(frames) else last
+        until = frames[ordered[j]].until_s
+        if until is not None:  # the picture is known to have changed by then
+            end = min(end, max(until, last))
+        ranges.append(TimeRange(start_s=start, end_s=max(end, last)))
+        i = j + 1
+    return ranges

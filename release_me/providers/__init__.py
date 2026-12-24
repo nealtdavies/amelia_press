@@ -70,6 +70,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
                                 GoogleWebProvider, lettering_reader, page_reader, word_reader)
     from ..animals import AnimalCheck
     from ..badges import ClothingBadges, OwlBadgeBackend
+    from ..logo_search import LogoSearch
     from ..age import OnnxAgeBackend
     from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
     from .vertex import DEFAULT_MODEL, TEST_KEY_NOTICE, connect_from_env, require_testing
@@ -116,6 +117,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         notices=notices,
         sight=sight,
         badges=ClothingBadges(picture_model, lettering_reader(client)),
+        logo_search=LogoSearch(),
         animals=AnimalCheck(picture_model),
         read_page=page_reader(client),
         read_words=word_reader(client),

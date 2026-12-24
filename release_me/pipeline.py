@@ -570,6 +570,10 @@ def run_pipeline(
         known=[text for i in logos for text in (i.label, i.attributes.get("lettering", ""))],
         brands=[i for i in logos if "brand_kind" not in i.attributes])
     items += signs
+    if providers.logo_search is not None:
+        # Named brands only, after their names were counted. The frames stay on our server, so none is covered.
+        providers.logo_search.analyse([i for i in logos if "brand_kind" not in i.attributes
+                                       and not is_own_brand(i.label, own_brands)], frames)
     if providers.badges is not None:
         def cover(chosen: list[Frame]) -> list[Frame]:
             nonlocal masked_frames

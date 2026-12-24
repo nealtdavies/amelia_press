@@ -12,6 +12,7 @@ from release_me.listing import ScanLevels, apply_levels
 from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
 from release_me.pipeline import MOCK_NOTICE, WORDLESS_BRANDS_NOTICE, run_pipeline
 from release_me.summary import split_notices
+from release_me.logo_search import LogoSearch
 from release_me.providers import (AVAILABLE, NO_ONLINE_COPIES_NOTICE, NO_PICTURE_SERVICE_NOTICE,
                                   OUTSIDE_EUROPE_NOTICE, WORLDWIDE_ENV, ProviderSet, build_google_set,
                                   get_provider_set, vertex)
@@ -90,6 +91,7 @@ def test_the_ai_model_in_europe_does_logos_places_and_pictures(google_settings) 
                                  GoogleTextProvider]  # no search for online copies
     assert isinstance(providers.sight, EuropeanSight)
     assert providers.visual[1].search_online is False
+    assert isinstance(providers.logo_search, LogoSearch)  # missed logos are looked for on our own server
     assert providers.facts is not None and providers.facts.in_europe
     assert providers.notices == [NO_ONLINE_COPIES_NOTICE]
 

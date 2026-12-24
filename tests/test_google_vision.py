@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from release_me.keyframes import appearance_ranges
 from release_me.models import FindingType, Frame
 from release_me.providers import google_vision
 from release_me.providers.google_api import GoogleApiClient
 from release_me.providers.google_vision import (MAX_IMAGES_PER_REQUEST, GoogleLandmarkProvider,
                                                 GoogleLogoProvider, GoogleTextProvider, GoogleWebProvider,
-                                                Hit, appearance_ranges, box_from_poly, classify_text)
+                                                Hit, box_from_poly, classify_text)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SIZE = (640, 427)  # the sample picture the fixtures were recorded on (page size in the text reply)
