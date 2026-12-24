@@ -5,13 +5,10 @@ Run locally:  uvicorn release_me.api:app --reload
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import shutil
 import uuid
-from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Annotated
@@ -27,10 +24,9 @@ from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settin
 from .db import Database
 from .intake import IntakeError, assess_quality, check_duration
 from .listing import ScanLevels
-from .models import Job, JobStatus, QualityStatus, ReleaseRecord, Report, utcnow
+from .models import Job, JobStatus, ReleaseRecord, Report, utcnow
 from .pages import install_assets
 from .pdf import PdfUnavailable, render_pdf
-from .pipeline import run_pipeline
 from .projects import ProjectStore
 from .providers import get_provider_set
 from .redaction import RedactionList, build_redaction_list, to_csv
@@ -50,13 +46,13 @@ from .review import (
     UnmergeRequest,
     UnnameRequest,
 )
+from .scans import ScanRunner
 from .series import SeriesReport, build_series_report
 from .shots import crop_frame, frame_path
 from .site import site_router
 from .storage import JobStore
 from .uploads import MAX_FORM_BYTES, extension, save_upload
 
-log = logging.getLogger(__name__)
 CLOSE_UP_CACHE = "private, max-age=3600"  # the viewer's own browser only; the frame behind it never changes
 Share = Annotated[float, Query(ge=0, le=1)]
 Size = Annotated[float, Query(gt=0, le=1)]
@@ -86,8 +82,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     billing = get_billing_gateway(settings)
     show_cost = settings.auth_mode == "dev"  # what a scan costs us to run is not the customer's business
     providers = get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
+    scans = ScanRunner(settings, store, accounts, projects, providers)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        scans.resume()
+        try:
+            yield
+        finally:
+            scans.close()
+
     # The generated API pages are for developers: they would list every route to anyone who found them.
-    app = FastAPI(title="Release Me", version="0.5.0",
+    app = FastAPI(title="Release Me", version="0.5.0", lifespan=lifespan,
                   openapi_url="/openapi.json" if settings.auth_mode == "dev" else None)
     install_assets(app)
     auth.install(app, settings, accounts)
@@ -117,53 +123,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return Reviewer(name=typed.name, initials=typed.initials)
         return Reviewer(name=user.name, initials=typed.initials, user_id=user.user_id)
 
-    def _releases(job: Job, work: Path) -> list[ReleaseRecord]:
-        if job.episode_id is not None:
-            project, episode = projects.episode(job.episode_id, job.company_id)
-            return projects.releases_for(project.project_id, episode.episode_id)
-        release_files = sorted(work.glob("releases.*"))
-        return parse_releases(release_files[0]) if release_files else []
-
     def _price(duration_s: float) -> int:
         return quote_pence(duration_s, settings.block_minutes, settings.price_per_block_pence)
-
-    # The analysers are built once and keep notes about the scan in hand (what to black out, what was used),
-    # so scans run one at a time. Those waiting stay "queued" and hold no web-server thread.
-    scan_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan")
-
-    async def _process(job_id: str) -> None:
-        await asyncio.get_running_loop().run_in_executor(scan_worker, _scan, job_id)
-
-    def _scan(job_id: str) -> None:
-        job = store.set_status(job_id, JobStatus.PROCESSING)
-        work = store.job_dir(job_id)
-        try:
-            releases = _releases(job, work)
-            video = next(work.glob("source.*"))
-            report = run_pipeline(
-                job_id=job_id, title=job.title, video=video, work_dir=work,
-                releases=releases, providers=providers,
-                scene_threshold=settings.scene_threshold,
-                allow_public_figures=settings.allow_public_figure_recognition,
-                budget_usd=settings.budget_usd_per_45_min,
-                series=job.series, transmission_date=job.transmission_date, own_brands=job.own_brands,
-            )
-            if job.quality is not None and job.quality.status is QualityStatus.LOW:
-                report.notices.append(f"Upload quality: {job.quality.message}")
-            store.save_report(report)
-            if settings.keep_proxy:
-                try:
-                    media.make_proxy(video, work / "proxy.mp4", settings.proxy_height)
-                except media.MediaError:  # the review falls back to stills; the job still succeeds
-                    log.exception("job %s: review copy could not be made", job_id)
-            if settings.delete_source_after_processing:
-                video.unlink(missing_ok=True)  # masters are large; frames suffice for the report
-            store.set_status(job_id, JobStatus.COMPLETE)
-        except Exception as exc:  # noqa: BLE001 - job boundary: record and surface failure
-            log.exception("job %s failed", job_id)
-            store.set_status(job_id, JobStatus.FAILED, error=str(exc))
-            if job.free_test:
-                accounts.return_free_test(job_id)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -259,7 +220,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                          f"{price_text(job.quote_pence, job.currency)}.") from None
         result = CheckoutResult(paid=True) if job.free_test else billing.start_checkout(job)
         if result.paid and (job.free_test or store.queue(job_id)):
-            background.add_task(_process, job_id)
+            background.add_task(scans.process, job_id)
         return {"job_id": job_id, "paid": result.paid, "checkout_url": result.checkout_url}
 
     @app.get("/api/jobs/{job_id}")
@@ -347,7 +308,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def _people_released(job: Job) -> list[ReleaseRecord]:
         """Who the reviewer can choose from: the production's own list as it is now, not as it was at the scan."""
-        found = [r for r in _releases(job, store.job_dir(job.job_id)) if r.release_type == "contributor"]
+        found = [r for r in scans.releases_of(job) if r.release_type == "contributor"]
         return sorted(found, key=lambda r: r.full_name.casefold())
 
     @app.post("/api/jobs/{job_id}/review/names")

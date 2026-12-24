@@ -27,6 +27,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .accounts import AccountError, AccountStore, Identity, User
 from .billing import quote_pence
 from .config import Settings
+from .limits import BodyLimit
 from .pages import render_page
 
 log = logging.getLogger(__name__)
@@ -214,6 +215,9 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore) -> None:
         if not _wants_page(request):
             return JSONResponse({"detail": str(exc)}, exc.status)
         return HTMLResponse(render_page("message.html", title="Release Me", message=str(exc)), exc.status)
+
+    # Added first, so it sits inside the checks below and inside the session it reads.
+    app.add_middleware(BodyLimit, upload_bytes=settings.max_upload_bytes, open_to_all=settings.auth_mode == "dev")
 
     @app.middleware("http")
     async def _guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:

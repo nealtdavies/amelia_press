@@ -63,6 +63,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/config.py` | Environment-driven immutable settings |
 | `release_me/models.py` | Pydantic domain models: jobs, releases, findings, report |
 | `release_me/media.py` | ffprobe/ffmpeg: probe, frame sampling, audio extraction |
+| `release_me/scans.py`, `limits.py` | Running scans and picking them up after a restart; upload size limits |
 | `release_me/providers/` | Analyser contracts (`base.py`), local faces (`local_faces.py`), Google (`google_*.py`, `vertex.py`, `gemini_sight.py`), mock set, registry |
 | `release_me/keyframes.py` | Near-duplicate frame removal (dHash) and even sampling |
 | `release_me/pricing.py` | Verified unit prices, call planner, budget guard |
@@ -171,6 +172,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0.18 Names and show data** ✅ | Names typed in for releases with no photo, and "Who is this?" on a person in the review; line-up bars and the broadcast clock found, read and kept out of the scan, with a Show data tab | Bars, clock and black found to the frame on a made-up master, whose clock was read once with Google (every field right). None of ten real programmes, all online copies with no line-up, gave a false one. **Not yet tried on a real broadcast master.** See [REVIEW.md](REVIEW.md) |
 | **0.19 Europe** ✅ (partly possible) | Speech and text reading moved to Google's EU addresses; fact checking can run in the EU signed in as the server's account; every report says what may be processed elsewhere | EU text and speech matched the global answers on a live sample. Logo, landmark, web and object detection are not offered in the EU. **EU fact checking not yet run live.** See [GOOGLE.md](GOOGLE.md) |
 | **0.20 Europe only** | Logos, places and pictures done by Google's AI model in the EU; the worldwide services and the test key are testing only and refused on a live server; scans run one at a time | Tested against a stand-in. **The AI model has not been run live, so its accuracy and cost are unmeasured.** Search for online copies is not offered in Europe. See [GOOGLE.md](GOOGLE.md) |
+| **0.21 Hardening** | Scans left by a stopped server are run again (once); a failed scan keeps none of the customer's material and shows no technical text; too-big uploads are refused before they are received; reports are saved whole or not at all | Tested. Run **one server process per data folder** (`scans.py`) |
 | **1. Platform** | S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** (remaining) | Music vendor (open), first live run of Vertex AI fact checking, public-figure lookup | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |

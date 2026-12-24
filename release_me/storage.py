@@ -77,7 +77,11 @@ class JobStore:
 
     # ---- reports
     def save_report(self, report: Report) -> None:
-        self.report_path(report.job_id).write_text(report.model_dump_json(indent=2), "utf-8")
+        """Written beside the old one and then swapped in, so a stop part-way never leaves half a report."""
+        path = self.report_path(report.job_id)
+        partial = path.with_suffix(".part")
+        partial.write_text(report.model_dump_json(indent=2), "utf-8")
+        partial.replace(path)
 
     def load_report(self, job_id: str) -> Report | None:
         path = self.report_path(job_id)

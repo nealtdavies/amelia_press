@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from release_me import api
+from release_me import scans
 from release_me.api import create_app
 from release_me.config import Settings
 
@@ -115,7 +115,7 @@ def test_video_over_the_upload_cap_is_rejected_and_cleaned_up(tmp_path: Path) ->
 def test_two_scans_never_run_at_the_same_time(tmp_path: Path, sample_video: Path,
                                               monkeypatch: pytest.MonkeyPatch) -> None:
     """The analysers are shared and remember the scan in hand, so a second scan waits for the first."""
-    running, most_at_once, real = [], [], api.run_pipeline
+    running, most_at_once, real = [], [], scans.run_pipeline
 
     def watched(**kwargs):
         running.append(kwargs["job_id"])
@@ -126,7 +126,7 @@ def test_two_scans_never_run_at_the_same_time(tmp_path: Path, sample_video: Path
         finally:
             running.remove(kwargs["job_id"])
 
-    monkeypatch.setattr(api, "run_pipeline", watched)
+    monkeypatch.setattr(scans, "run_pipeline", watched)
     with _client(tmp_path) as client:
         jobs = []
         for title in ("One", "Two"):

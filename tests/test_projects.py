@@ -1,18 +1,21 @@
 """Projects, episodes, forms, scan settings and the free test through the site, and the wall between companies."""
 
+import base64
 import io
+import json
 import time
 from pathlib import Path
 
+import itsdangerous
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from release_me.accounts import Identity
 from release_me.api import create_app
-from release_me.auth import signed_in
 from release_me.config import Settings
 from release_me.models import Report
+
 
 def _png() -> bytes:
     out = io.BytesIO()
@@ -23,12 +26,22 @@ def _png() -> bytes:
 PNG = _png()
 
 
+SESSION_SECRET = "a-test-only-session-secret-of-enough-length"
+
+
+def _session_cookie(user_id: str) -> str:
+    """The cookie the server would have set after sign-in (Starlette's signed session format)."""
+    data = base64.b64encode(json.dumps({"user_id": user_id}).encode())
+    return itsdangerous.TimestampSigner(SESSION_SECRET).sign(data).decode()
+
+
 class Site:
-    """One server and any number of people. Sign-in itself is covered in test_auth.py."""
+    """One server and any number of people, each with their own session. Sign-in itself is covered in test_auth.py."""
 
     def __init__(self, tmp_path: Path, **overrides: object) -> None:
         self.app = create_app(Settings(**{**Settings.from_env().__dict__, "data_dir": tmp_path, "auth_mode": "oidc",
-                                          "free_test_minutes": 10, **overrides}))
+                                          "free_test_minutes": 10,
+                                          "session_secret": SESSION_SECRET, **overrides}))
         self.accounts = self.app.state.accounts
 
     def person(self, name: str, company: str | None = None) -> "Person":
@@ -41,17 +54,13 @@ class Site:
 class Person:
     def __init__(self, site: Site, user_id: str) -> None:
         self.site, self.user_id = site, user_id
-        self.http = TestClient(site.app)
-
-    def _as_me(self) -> TestClient:
-        self.site.app.dependency_overrides[signed_in] = lambda: self.site.accounts.user(self.user_id)
-        return self.http
+        self.http = TestClient(site.app, cookies={"release_me": _session_cookie(user_id)})
 
     def get(self, url: str, **kw):
-        return self._as_me().get(url, **kw)
+        return self.http.get(url, **kw)
 
     def post(self, url: str, **kw):
-        return self._as_me().post(url, **kw)
+        return self.http.post(url, **kw)
 
     def project(self, name: str = "Series 11", **data: str) -> str:
         return self.post("/projects", data={"name": name, **data}).url.path
@@ -230,7 +239,7 @@ def test_a_scan_that_fails_gives_the_free_test_back_and_can_be_sent_again(site, 
         raise RuntimeError("secret path /srv/x")
 
     with monkeypatch.context() as m:
-        m.setattr("release_me.api.run_pipeline", broken)
+        m.setattr("release_me.scans.run_pipeline", broken)
         job = sam.upload(episode, sample_video).json()["job_id"]
         sam.post(f"/api/jobs/{job}/checkout")
     page = sam.get(episode).text

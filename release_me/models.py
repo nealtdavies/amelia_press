@@ -319,4 +319,5 @@ class Job(BaseModel):
     company_id: str | None = None  # whose it is; nobody else can see it
     episode_id: str | None = None  # None for a one-off programme sent straight to the API
     free_test: bool = False
+    attempts: int = 0  # times a scan of it has been started
     own_brands: list[str] = Field(default_factory=list)  # the channel's and producer's: not flagged as branding
