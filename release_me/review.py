@@ -34,7 +34,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .listing import ScanLevels, apply_levels
 from .merging import apply_merges, combine, is_person
-from .models import ClearanceStatus, Finding, FindingType, Report, Severity, utcnow
+from .models import ClearanceStatus, Finding, FindingType, ReleaseRecord, Report, Severity, utcnow
+from .naming import GROUPED, NamedPerson, apply_names, clears, name_finding
 from .storage import JobStore
 
 NOTE_MAX_CHARS = 2000
@@ -176,7 +177,7 @@ class CategorySignOff(BaseModel):
 
 class AuditEvent(BaseModel):
     at: datetime = Field(default_factory=utcnow)
-    action: str  # decision | signoff | reopen | merge | unmerge
+    action: str  # decision | signoff | reopen | merge | unmerge | name | unname
     reviewer: str
     initials: str
     user_id: str | None = None
@@ -191,6 +192,7 @@ class Review(BaseModel):
     audit: list[AuditEvent] = Field(default_factory=list)
     # absorbed finding id -> the finding id that survives (flat; see merging.py)
     merges: dict[str, str] = Field(default_factory=dict)
+    names: dict[str, NamedPerson] = Field(default_factory=dict)  # finding id -> who the reviewer said it is
 
 
 class CategoryOverview(BaseModel):
@@ -252,6 +254,19 @@ class MergeRequest(BaseModel):
 class UnmergeRequest(BaseModel):
     finding_id: str  # the id that was absorbed
     reason: str = ""
+    reviewer: ReviewerInput
+
+
+class NameRequest(BaseModel):
+    """These people are one person, and this is who it is."""
+
+    finding_ids: list[str] = Field(min_length=1, max_length=MAX_DECIDED_TOGETHER)
+    release_id: str
+    reviewer: ReviewerInput
+
+
+class UnnameRequest(BaseModel):
+    finding_id: str
     reviewer: ReviewerInput
 
 
@@ -368,7 +383,8 @@ class ReviewStore:
             raise
 
     def _view(self, report: Report, review: Review) -> Report:
-        return apply_levels(apply_merges(report, review.merges), self._levels_of(report.job_id), review.decisions)
+        seen = apply_names(apply_merges(report, review.merges), review.names)
+        return apply_levels(seen, self._levels_of(report.job_id), {*review.decisions, *review.names})
 
     def effective(self, report: Report) -> Report:
         """``report`` as the reviewer sees it: with their merges, and listing what the project asks for."""
@@ -475,27 +491,107 @@ class ReviewStore:
             raise ReviewError("Choose two different findings.", status=422)
         with self._lock:
             review = self.load(report.job_id)
-            current = {f.finding_id: f for f in apply_merges(report, review.merges).findings}
-            keep, absorb = current.get(keep_id), current.get(absorb_id)
-            if keep is None or absorb is None:
-                raise ReviewError("One of those findings does not exist, or has already been "
-                                  "merged into another.", status=404)
-            if not (is_person(keep) and is_person(absorb)):
-                raise ReviewError("Only people can be merged.", status=422)
-            for category in {category_of(keep), category_of(absorb), category_of(combine(keep, absorb))}:
+            self._merge(report, review, keep_id, absorb_id, reason, reviewer)
+            self._write(review)
+            return review
+
+    def _people(self, report: Report, review: Review) -> dict[str, Finding]:
+        """Everything found, with merges and names, whatever the scan settings list."""
+        return {f.finding_id: f for f in apply_names(apply_merges(report, review.merges), review.names).findings}
+
+    def _merge(self, report: Report, review: Review, keep_id: str, absorb_id: str, reason: str,
+               reviewer: Reviewer) -> None:
+        """Change ``review`` (not yet saved) so that ``keep_id`` stands for both."""
+        current = self._people(report, review)
+        keep, absorb = current.get(keep_id), current.get(absorb_id)
+        if keep is None or absorb is None:
+            raise ReviewError("One of those findings does not exist, or has already been "
+                              "merged into another.", status=404)
+        if not (is_person(keep) and is_person(absorb)):
+            raise ReviewError("Only people can be merged.", status=422)
+        kept_name, other_name = review.names.get(keep_id), review.names.get(absorb_id)
+        if kept_name and other_name and kept_name.release.release_id != other_name.release.release_id:
+            raise ReviewError(f"These have been named as {kept_name.release.full_name} and "
+                              f"{other_name.release.full_name}. Take one of the names off first.")
+        for category in {category_of(keep), category_of(absorb), category_of(combine(keep, absorb))}:
+            if category in review.signoffs:
+                raise ReviewError(f"{CATEGORY_LABELS[category]} is signed off. "
+                                  "Re-open it before merging.")
+        for earlier, target in list(review.merges.items()):
+            if target == absorb_id:
+                review.merges[earlier] = keep_id  # keep the mapping flat
+        review.merges[absorb_id] = keep_id
+        name = review.names.pop(absorb_id, None)
+        if name is not None:
+            review.names.setdefault(keep_id, name)
+        for finding_id in (keep_id, absorb_id):
+            review.decisions.pop(finding_id, None)  # a new person needs a fresh decision
+        review.audit.append(AuditEvent(
+            action="merge", reviewer=reviewer.name, initials=reviewer.initials,
+            user_id=reviewer.user_id,
+            target=keep_id, detail=f"absorbed {absorb_id}: {reason}"))
+
+    def name(self, report: Report, finding_ids: list[str], release: ReleaseRecord, reviewer: Reviewer) -> str:
+        """Say who a person is, from the production's own releases. Returns the id that now stands for them.
+
+        Several findings given the same name are one person, so they are joined, and so is anyone the reviewer gave
+        this name before. A signed release then clears them, unless their age is still in question.
+        """
+        wanted = list(dict.fromkeys(finding_ids))
+        with self._lock:
+            review = self.load(report.job_id)
+            current = self._people(report, review)
+            for finding_id in wanted:
+                finding = current.get(finding_id)
+                if finding is None:
+                    raise ReviewError("That finding does not exist in this report.", status=404)
+                if not is_person(finding) or finding.attributes.get(GROUPED, "1") != "1":
+                    raise ReviewError("Only one person at a time can be given a name.", status=422)
+            named = NamedPerson(release=release, reviewer=reviewer.name, initials=reviewer.initials,
+                                user_id=reviewer.user_id)
+            same = [i for i, n in review.names.items() if n.release.release_id == release.release_id]
+            keep_id, *others = dict.fromkeys([*same, *wanted])
+            for finding_id in (keep_id, *others):
+                review.names.pop(finding_id, None)  # the new name replaces an earlier one
+            for finding_id in others:
+                self._merge(report, review, keep_id, finding_id, f"Both named {release.full_name}", reviewer)
+            before = self._people(report, review)[keep_id]
+            for category in {category_of(before), category_of(name_finding(before, named)),
+                             *(category_of(current[i]) for i in wanted)}:
                 if category in review.signoffs:
-                    raise ReviewError(f"{CATEGORY_LABELS[category]} is signed off. "
-                                      "Re-open it before merging.")
-            for earlier, target in list(review.merges.items()):
-                if target == absorb_id:
-                    review.merges[earlier] = keep_id  # keep the mapping flat
-            review.merges[absorb_id] = keep_id
-            for finding_id in (keep_id, absorb_id):
-                review.decisions.pop(finding_id, None)  # a new person needs a fresh decision
+                    raise ReviewError(f"{CATEGORY_LABELS[category]} is signed off. Re-open it before naming anyone.")
+            review.names[keep_id] = named
+            review.decisions.pop(keep_id, None)
             review.audit.append(AuditEvent(
-                action="merge", reviewer=reviewer.name, initials=reviewer.initials,
-                user_id=reviewer.user_id,
-                target=keep_id, detail=f"absorbed {absorb_id}: {reason}"))
+                action="name", reviewer=reviewer.name, initials=reviewer.initials, user_id=reviewer.user_id,
+                target=keep_id, detail=f"{release.full_name} ({release.release_id})"))
+            if clears(before, release):
+                note = f"Signed release held for {release.full_name}"
+                review.decisions[keep_id] = FindingDecision(
+                    finding_id=keep_id, decision=Decision.CLEARED, note=note, reviewer=reviewer.name,
+                    initials=reviewer.initials, user_id=reviewer.user_id)
+                review.audit.append(AuditEvent(
+                    action="decision", reviewer=reviewer.name, initials=reviewer.initials, user_id=reviewer.user_id,
+                    target=keep_id, detail=f"{Decision.CLEARED.value}: {note}"))
+            self._write(review)
+            return keep_id
+
+    def unname(self, report: Report, finding_id: str, reviewer: Reviewer) -> Review:
+        """Take a name off again. The person needs a fresh decision."""
+        with self._lock:
+            review = self.load(report.job_id)
+            named = review.names.get(finding_id)
+            if named is None:
+                raise ReviewError("Nobody has given this person a name.", status=404)
+            with_name = self._people(report, review)[finding_id]
+            del review.names[finding_id]
+            for category in {category_of(with_name), category_of(self._people(report, review)[finding_id])}:
+                if category in review.signoffs:
+                    raise ReviewError(f"{CATEGORY_LABELS[category]} is signed off. Re-open it before changing a name.")
+            review.decisions.pop(finding_id, None)
+            review.audit.append(AuditEvent(
+                action="unname", reviewer=reviewer.name, initials=reviewer.initials, user_id=reviewer.user_id,
+                target=finding_id, detail=f"no longer {named.release.full_name}"))
             self._write(review)
             return review
 
@@ -511,9 +607,9 @@ class ReviewStore:
             kept_id = review.merges.get(finding_id)
             if kept_id is None:
                 raise ReviewError("That finding is not merged into another.", status=404)
-            before = {f.finding_id: f for f in apply_merges(report, review.merges).findings}
+            before = self._people(report, review)
             after_merges = {a: k for a, k in review.merges.items() if a != finding_id}
-            after = {f.finding_id: f for f in apply_merges(report, after_merges).findings}
+            after = self._people(report, review.model_copy(update={"merges": after_merges}))
             affected = [before.get(kept_id), after.get(kept_id), after.get(finding_id)]
             for finding in affected:
                 if finding is not None and category_of(finding) in review.signoffs:

@@ -38,7 +38,7 @@
 </section>
 {% endif %}
 
-{{ release_forms(files, forms_url, "Release forms", "People, places and material in this episode.") }}
+{{ release_forms(files, forms_url, "Release forms", "People, places and material in this episode.", "/episodes/" ~ episode.episode_id ~ "/names") }}
 <div class="foot">
   {% if series_files %}<span class="dim">{{ series_files|length }} file{{ "" if series_files|length == 1 else "s" }} from the <a class="link" href="/projects/{{ project.project_id }}#forms">whole series</a> also count{{ "s" if series_files|length == 1 else "" }} here.</span>{% endif %}
   {% if user.role.value == "owner" and not busy %}<form method="post" action="/episodes/{{ episode.episode_id }}/delete" data-confirm="Delete this episode, its report, its sign-offs and its forms? This cannot be undone."><button class="quiet link">Delete this episode</button></form>{% endif %}

@@ -22,6 +22,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from .models import Finding, FindingType, Report, Severity
 from .review import CATEGORY_LABELS, Bucket, ReviewState
 from .rules import RULES
+from .showdata import clock_note, file_facts
 from .shots import ShotSet, build_shots
 from .summary import key_points, screen_seconds, split_notices, visits
 
@@ -77,7 +78,8 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
         # A face has no confidence of its own: only a match to a release does.
         "scan": _SCAN_TEXT[finding.clearance.value] + (
             f", {round(finding.confidence * 100)}%"
-            if finding.finding_type is not FindingType.PERSON or finding.release_match else ""),
+            if (finding.finding_type is not FindingType.PERSON or finding.release_match)
+            and "named_by" not in finding.attributes else ""),  # the name is the reviewer's, not the scan's
         "status": _BUCKET_TEXT[state.buckets[finding.finding_id]],
         "bucket": state.buckets[finding.finding_id].value,
         "decision": decision,
@@ -87,6 +89,7 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
         "evidence": [e.detail for e in finding.evidence[:MAX_EVIDENCE]] if "grouped" in finding.attributes else [],
         "match": (f"{finding.release_match.full_name} ({finding.release_match.release_id})"
                   if finding.release_match else None),
+        "named_by": finding.attributes.get("named_by"),
         "shot": shots.images.get(finding.finding_id),
         "shot_caption": shots.captions.get(finding.finding_id),
     }
@@ -125,7 +128,7 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
         rules=[r for rid, r in RULES.items() if rid in cited],
         examples=examples, shots_eligible=shots.eligible, shots_omitted=shots.omitted,
         shots_shown=len(shots.images),
-        audit=state.audit,
+        audit=state.audit, file_facts=file_facts(report), clock_note=clock_note(report),
         who_signed=("Each name is that of the signed-in account." if signed and all(s.user_id for s in signed) else
                     "Names typed without signing in are not an authenticated identity." if signed else ""),
         duration=_hms(report.media.duration_s),

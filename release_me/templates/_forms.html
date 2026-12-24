@@ -1,12 +1,12 @@
-{% macro release_forms(files, url, title, note) %}
+{% macro release_forms(files, url, title, note, names_url) %}
 <section class="block" id="forms">
   <div class="blockhead"><h2>{{ title }}</h2><p class="dim">{{ note }}</p></div>
   <div>
   <ul class="rows">
   {% for f in files %}
     {% set unsigned = f.records|rejectattr("signed")|list|length %}
-    <li><a href="/forms/{{ f.file_id }}"><span><strong>{% if f.records|length == 1 %}{{ f.records[0].full_name }}{% else %}{{ f.filename }}{% endif %}</strong>
-        <span class="dim">{% if f.draft %}Read automatically, not checked yet{% elif f.records|length == 1 %}{{ f.filename }}{% else %}{{ f.records|length }} releases{% endif %}</span></span>
+    <li><a href="/forms/{{ f.file_id }}"><span><strong>{% if f.suffix == ".names" %}{{ f.records|length }} name{{ "" if f.records|length == 1 else "s" }} typed in{% elif f.records|length == 1 %}{{ f.records[0].full_name }}{% else %}{{ f.filename }}{% endif %}</strong>
+        <span class="dim">{% if f.draft %}Read automatically, not checked yet{% elif f.suffix == ".names" %}{{ f.records[:4]|map(attribute="full_name")|join(", ") }}{% if f.records|length > 4 %} and {{ f.records|length - 4 }} more{% endif %}{% elif f.records|length == 1 %}{{ f.filename }}{% else %}{{ f.records|length }} releases{% endif %}</span></span>
       <span class="state">{% if f.draft %}<b class="hot">Check it</b>{% elif unsigned %}<b class="hot">{{ unsigned }} not signed</b>{% else %}Signed{% endif %}</span></a></li>
   {% endfor %}
   </ul>
@@ -16,6 +16,13 @@
     <noscript><button class="btn main">Send</button></noscript>
     <span class="dim">Signed forms as PDFs or photos, one form per file. A spreadsheet saved as CSV works too.</span>
   </form>
+  <details class="typed"><summary class="btn">Type in names</summary>
+    <form method="post" action="{{ names_url }}">
+      <label for="names">People with a signed release</label>
+      <textarea class="field" id="names" name="names" rows="6" maxlength="60000" required placeholder="Angela Smith&#10;Sam Green, farmer, 42"></textarea>
+      <p class="hint">One person a line. A role and an age are optional, after commas. No photo is needed: when you review the scan, you choose who each person is from this list.</p>
+      <div class="actions"><button class="btn main">Add names</button></div>
+    </form></details>
   </div>
 </section>
 {% endmacro %}

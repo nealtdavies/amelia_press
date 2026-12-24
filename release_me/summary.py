@@ -136,6 +136,8 @@ def key_points(report: Report) -> list[KeyPoint]:
     places = [f for f in report.findings if f.finding_type is FindingType.LOCATION]
     add(Severity.INFO, places, f"{_plural(len(places), 'place')} suggested, to be confirmed: "
         f"{_names(places).replace(SUGGESTED, '')}.")
+    for difference in report.show_data.differences if report.show_data else []:
+        points.append(KeyPoint(severity=Severity.WARN, text=difference))
     order = {Severity.HIGH: 0, Severity.WARN: 1, Severity.INFO: 2}
     return sorted(points, key=lambda p: order[p.severity])
 

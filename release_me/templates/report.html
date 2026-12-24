@@ -79,6 +79,26 @@
   <section class="tray" id="tray" aria-label="What you have picked" hidden></section>
 </main>
 
+<main id="showdata" hidden>
+  <h1 class="sr">Show data for {{ report.title }}</h1>
+  <nav class="tabs large" aria-label="Sign-off sections"></nav>
+  {% set show = report.show_data %}
+  <header class="wallhead"><div><h2 tabindex="-1">Show data</h2>
+    <p class="dim">{% if clock_note %}{{ clock_note }}{% else %}Read from the broadcast clock at the start of the file. Check it against the picture.{% endif %}</p></div></header>
+  {% if show and show.differences %}<ul class="differs">{% for d in show.differences %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+  <div class="showgrid{% if not (show and show.clock) %} plain{% endif %}">
+    {% if show and show.clock %}<div>
+      {% if show.fields %}<dl class="facts">{% for f in show.fields %}<div><dt>{{ f.label }}</dt><dd>{{ f.value }}</dd></div>{% endfor %}</dl>{% endif %}
+      {% if show.other_text %}<h3>Also on the clock</h3><ul class="also">{% for t in show.other_text %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+    </div>{% endif %}
+    <div>
+      {% if show and show.clock and show.clock_frame is not none and urls.frames %}<img class="clockshot" src="{{ urls.frames }}{{ show.clock_frame }}" alt="The broadcast clock" loading="lazy">{% endif %}
+      <h3>This file</h3>
+      <dl class="facts small">{% for label, value in file_facts %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+    </div>
+  </div>
+</main>
+
 <dialog class="panel" id="list" aria-label="Everything found">
   <button type="button" class="close" id="close-list" aria-label="Close">{{ icon("x") }}</button>
   <h2>Everything found</h2>

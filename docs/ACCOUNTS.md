@@ -43,7 +43,15 @@ its video, report, sign-offs and forms.
 * A PDF that contains text is read here. Scans and photos are sent to Google Cloud Vision, only with the `google`
   provider set. A date of birth is turned into an age and not kept; an address is not taken. The original file is kept
   until someone deletes it.
-* Forms are matched when the scan starts. Forms added later are **not** matched to a finished report yet.
+* Forms are matched when the scan starts. Forms added later are **not** matched to a finished report by the software, but
+  the reviewer can choose them by name at any time (see [REVIEW.md](REVIEW.md#who-is-this)).
+
+### Names with no photo
+
+Many signed releases have no photo. **Type in names** on a project (every episode) or an episode takes one person a line,
+with a role and an age if wanted: `Sam Green, farmer, 42`. Each line is the production's own statement that it holds a
+signed release. The scan can match a typed name only to a caption or to a name said aloud; otherwise the reviewer picks
+who each person is from the list. A form for the same person replaces the typed name.
 
 ## What to list
 

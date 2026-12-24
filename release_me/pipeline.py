@@ -6,12 +6,13 @@ import logging
 import math
 import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
 from . import media
 from .camera_shots import count_shots, shot_starts
+from .clock import MIN_LABELS, Word, differences, read_clock
 from .compliance import (
     ProgrammeContext,
     age_check_flag,
@@ -27,12 +28,14 @@ from .compliance import (
 from .corroboration import NAME_JOIN, corroborate_locations, is_weak, suggestion
 from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .keyframes import evenly_sample, unique_frames
+from .lineup import LINEUP_MAX_S, Lineup, find_lineup
 from .masking import mask_frames
 from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
 from .models import (
     AgeBand,
     Box,
     ClearanceStatus,
+    ClockField,
     DetectedItem,
     Evidence,
     Finding,
@@ -44,6 +47,7 @@ from .models import (
     Report,
     RuleFlag,
     Severity,
+    ShowData,
     TimeRange,
     TranscriptSegment,
 )
@@ -51,6 +55,7 @@ from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
 from .own_graphics import own_graphics_windows, remove_own_graphics
 from .pricing import MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
+from .providers.google_api import GoogleApiError
 from .rules import Thresholds
 from .signs import read_names
 from .trademarks import TRADEMARK_LABEL, merge_marks
@@ -65,6 +70,7 @@ UNSEEN_BADGES_NOTICE = (
 log = logging.getLogger(__name__)
 
 LABEL_MATCH_THRESHOLD = 0.85
+FRAME_ROUNDING_S = 0.05  # a frame's time and the end of the black before it can differ in the last digits
 MOCK_NOTICE = (
     "MOCK PROVIDERS: some or all findings in this report come from synthetic placeholder "
     "analysers. They are illustrative only and must not be relied on for clearance."
@@ -392,6 +398,37 @@ def _artwork_frames(items: list[DetectedItem], keyframes: list[Frame]) -> list[F
     return sorted(chosen.values(), key=lambda f: f.timestamp_s)
 
 
+def _read_opening(lineup: Lineup, people: list[PersonCandidate], unsure: list[Box], mask_dir: Path,
+                  read_words: Callable[[bytes], tuple[list[Word], float]] | None) -> tuple[ShowData, int]:
+    """Decide whether the still picture before the programme is a clock, and read it. Returns the number of
+    pictures read too, for the cost. See ``lineup`` for why the default answer is no."""
+    before = ShowData(bars=lineup.bars, programme_start_s=lineup.start_without_clock_s)
+    clock, frame = lineup.clock, lineup.clock_frame
+    if clock is None or frame is None:
+        return before, 0
+    somebody = any(clock.start_s <= b.t_s <= clock.end_s for b in [*(b for p in people for b in p.boxes), *unsure])
+    in_its_place = lineup.bars is not None and lineup.black_after_clock and not somebody
+    fields: list[ClockField] = []
+    other: list[str] = []
+    unread, read = None, 0
+    if read_words is None:
+        unread = "No text-reading service is connected."
+    else:
+        try:
+            [masked] = mask_frames([frame], people, mask_dir, unsure).frames  # CHD-08, as for every other stage
+            words, aspect = read_words(Path(masked.path).read_bytes())
+            fields, other = read_clock(words, aspect)
+            read = 1
+        except (GoogleApiError, OSError) as exc:
+            unread = f"The clock could not be read ({exc})."
+        finally:
+            shutil.rmtree(mask_dir, ignore_errors=True)
+    if len(fields) >= MIN_LABELS or (in_its_place and (fields or other or unread)):
+        return ShowData(bars=lineup.bars, clock=clock, clock_frame=frame.index, fields=fields, other_text=other,
+                        programme_start_s=lineup.start_after_clock_s, unread=unread), read
+    return before, read
+
+
 def _coverage_notices(plan: CallPlan, shots: int, faces: int, info: MediaInfo, *,
                       pictures: bool = True, public_figures: bool = True, music: bool = True) -> list[str]:
     """Say so whenever a paid stage looked at fewer items than the programme has, whether the cap
@@ -443,12 +480,23 @@ def run_pipeline(
     log.info("job %s: extracting frames", job_id)
     frames = media.extract_frames(video, work_dir / "frames", scene_threshold=scene_threshold)
     audio = media.extract_audio(video, work_dir / "audio.wav") if info.has_audio else None
-    keyframes = unique_frames(frames)
-    log.info("job %s: %d frames sampled, %d unique", job_id, len(frames), len(keyframes))
-
+    # Bars, clock and black are not programme: nothing before the programme's first frame is analysed.
+    all_frames = frames
+    lineup = find_lineup(frames, media.black_spans(video, LINEUP_MAX_S)) if find_lineup(frames, None) else None
+    if lineup is not None and lineup.start_without_clock_s > 0:
+        frames = [f for f in frames if f.timestamp_s >= lineup.start_without_clock_s - FRAME_ROUNDING_S]
     # Free, local stage: detect and cluster every face in every sampled frame.
     people = providers.faces.analyse(frames, releases)
     unsure_faces: list[Box] = getattr(providers.faces, "unsure_faces", [])
+    show, clock_readings = (_read_opening(lineup, people, unsure_faces, work_dir / "clock", providers.read_words)
+                            if lineup is not None else (ShowData(), 0))
+    show.differences = differences(show, title, series, info.duration_s)
+    if show.clock is not None:
+        begins = show.programme_start_s - FRAME_ROUNDING_S
+        frames = [f for f in frames if f.timestamp_s >= begins]
+        people = [p for p in people if any(b.t_s >= begins for b in p.boxes) or not p.boxes]  # a face on the clock
+    keyframes = unique_frames(frames)
+    log.info("job %s: %d frames sampled, %d unique", job_id, len(all_frames), len(keyframes))
     lookup = _public_figure_candidates(people)
 
     plan = plan_calls(
@@ -492,7 +540,7 @@ def run_pipeline(
     finally:
         shutil.rmtree(mask_dir, ignore_errors=True)  # masked copies exist only for the job
     plan.picture_lookups = extra_units.get("vision_web", 0)
-    plan.logo_readings = extra_units.get("vision_text", 0)
+    plan.logo_readings = extra_units.get("vision_text", 0) + clock_readings
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
         provider_notices.extend(getattr(ap, "notices", []))  # e.g. "music was NOT checked"
@@ -578,11 +626,12 @@ def run_pipeline(
         unmatched_releases=[r for r in releases
                             if r.release_type == "contributor" and r.release_id not in matched],
         notices=notices,
-        frames_sampled=len(frames),
+        frames_sampled=len(all_frames),
         frames_unique=len(keyframes),
         cost=cost,
         series=series,
         transmission_date=transmission_date,
         transcript=transcript,
-        frame_times=[f.timestamp_s for f in frames],
+        frame_times=[f.timestamp_s for f in all_frames],
+        show_data=show,
     )

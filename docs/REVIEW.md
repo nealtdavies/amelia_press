@@ -54,6 +54,19 @@ question at a time.
   are picked one by one.
 * The category is signed here too, and the button then leads to the next unsigned one.
 
+## Show data
+
+A master often starts with line-up bars and a broadcast clock. **Show data** shows what the clock says (title, series,
+episode, programme number, version, part, running time and so on) beside a picture of it, with the file's own facts: where
+the programme starts, how long it runs, timecode, picture and sound. The PDF has the same.
+
+* Words on the clock with no label are listed as written, never guessed at.
+* Where the clock disagrees with the title, series or episode number typed in, or its running time is more than 30 seconds
+  from the file's, that is said here and in the key points.
+* Bars, clock and black are not programme, so nothing in them is reported as a person, logo or fact. A still opening
+  counts as a clock only if its wording says so, or if it sits between bars and black with nobody in it; otherwise it is
+  scanned as programme. How they are found, with sources: `release_me/lineup.py` and `release_me/clock.py`.
+
 ## Decisions
 
 For each finding the reviewer answers **It's cleared** or **Needs action**, with a reason: one tap for the common ones,
@@ -68,6 +81,21 @@ or their own words. Either way it is recorded as their note.
   signed, does not exist) none is changed. The audit trail keeps one entry that names every finding.
 * Re-deciding is allowed until the category is signed. Every decision is kept in the audit
   trail; nothing is edited or deleted.
+
+## Who is this?
+
+On a person, or on any number of people picked on the sign-off page, the reviewer can choose a name from the production's
+own list: typed names, forms and spreadsheets for the episode and its series, as they are now. The software never puts a
+name to a face this way itself.
+
+* With a signed release the person is then cleared, with the note "Signed release held for ...". With an unsigned one
+  they are named but not cleared.
+* **A name never settles an age question.** Someone whose age needs checking stays to be checked unless the release
+  states 18 or over. Someone who looks like a child stays under Children until a person clears them. A release that
+  states under 18 moves the person to Children.
+* Several pictures given one name become one person (see below). People given different names cannot be joined.
+* It is recorded with who said so, can be taken off again, and is blocked while the category is signed. The page and the
+  PDF say that the reviewer named the person, not the scan.
 
 ## Same person (merging)
 
@@ -131,7 +159,7 @@ storage). Until then, treat it as retained data when giving customers retention 
 `GET /api/jobs/{id}/report.pdf` (A4). Available at any time.
 
 * **DRAFT** on every page until every category is signed against this analysis, then **FINAL**.
-* Contents: cover (programme, analysis digest, notices), summary by category, the sign-off
+* Contents: cover (programme, analysis digest, notices), show data, summary by category, the sign-off
   boxes (name, initials, time, counts), outstanding items, every finding by category with its rule
   flags and the reviewer's decision and note, rules cited with their clauses, the audit trail, and a
   statement of the report's limits.
@@ -187,6 +215,8 @@ If WeasyPrint cannot load, the endpoint answers `503` with the reason; the rest 
 | `POST` | `/api/jobs/{id}/review/signoffs` | `{category, confirm: true, reviewer}` |
 | `POST` | `/api/jobs/{id}/review/merges` | `{keep_id, absorb_id, reason, reviewer}`: treat two people as one |
 | `POST` | `/api/jobs/{id}/review/unmerge` | `{finding_id (the absorbed one), reason, reviewer}` |
+| `POST` | `/api/jobs/{id}/review/names` | `{finding_ids: [...], release_id, reviewer}`: these are one person, and this is who |
+| `POST` | `/api/jobs/{id}/review/unname` | `{finding_id, reviewer}` |
 | `POST` | `/api/jobs/{id}/review/reopen` | `{category, reason, reviewer}` |
 | `GET` | `/api/jobs/{id}/proxy` | Review copy (MP4, range requests) |
 | `GET` | `/api/jobs/{id}/report.pdf` | The PDF |

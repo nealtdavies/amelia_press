@@ -22,8 +22,9 @@ from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
 from .formreader import FORM_EXTENSIONS, page_count, page_picture, read_form
 from .listing import LEVEL_CHOICES, Level, ScanLevels
 from .models import Job, JobStatus, ReleaseRecord
+from .naming import NameListError, parse_names
 from .pages import render_page
-from .projects import Episode, Project, ProjectStore, ReleaseFile, parse_brands
+from .projects import LIST_SUFFIX, Episode, Project, ProjectStore, ReleaseFile, parse_brands
 from .providers.base import ProviderSet
 from .releases import ReleaseParseError, parse_releases
 from .review import ReviewStore
@@ -35,6 +36,7 @@ RELEASE_TYPES = {"contributor": "Person", "location": "Location", "material": "A
                  "music": "Music"}
 BUSY = (JobStatus.QUEUED, JobStatus.PROCESSING)
 FormText = Annotated[str, Form(max_length=2000)]
+NameText = Annotated[str, Form(max_length=60_000)]
 _MEDIA = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
           ".csv": "text/plain; charset=utf-8", ".json": "text/plain; charset=utf-8"}
 
@@ -215,6 +217,36 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
         project, _ = projects.episode(episode_id, user.company_id)
         return after_forms([await take_file(user, project, episode_id, f) for f in forms], f"/episodes/{episode_id}")
 
+    def add_names(user: User, project: Project, episode_id: str | None, typed: str) -> None:
+        names = projects.name_list(project.project_id, episode_id, user.name)
+        try:
+            names.records = parse_names(typed, names.file_id, names.records)
+        except NameListError as exc:
+            raise AccountError(str(exc), 422) from exc
+        projects.save_file(names)
+
+    @router.post("/projects/{project_id}/names")
+    def add_series_names(project_id: str, user: Member, names: NameText) -> Response:
+        add_names(user, projects.project(project_id, user.company_id), None, names)
+        return _back(f"/projects/{project_id}#forms")
+
+    @router.post("/episodes/{episode_id}/names")
+    def add_episode_names(episode_id: str, user: Member, names: NameText) -> Response:
+        add_names(user, projects.episode(episode_id, user.company_id)[0], episode_id, names)
+        return _back(f"/episodes/{episode_id}#forms")
+
+    @router.post("/forms/{file_id}/names/{release_id}/delete")
+    def delete_name(file_id: str, release_id: str, user: Member) -> Response:
+        _, file = projects.file(file_id, user.company_id)
+        if file.suffix != LIST_SUFFIX:
+            raise AccountError("This cannot be changed here.", 422)
+        file.records = [r for r in file.records if r.release_id != release_id]
+        if file.records:
+            projects.save_file(file)
+            return _back(f"/forms/{file_id}")
+        projects.delete_file(file)
+        return _back(home_of(file))
+
     def home_of(file: ReleaseFile) -> str:
         return f"/episodes/{file.episode_id}" if file.episode_id else f"/projects/{file.project_id}"
 
@@ -223,6 +255,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
         project, file = projects.file(file_id, user.company_id)
         return page("form.html", user, file.filename, project=project, file=file, back=home_of(file),
                     types=RELEASE_TYPES, is_form=(is_form := file.suffix in FORM_EXTENSIONS),
+                    is_list=file.suffix == LIST_SUFFIX,
                     pages=page_count(projects.file_path(file)) if is_form else 0,
                     record=file.records[0] if file.records else None)
 
@@ -238,6 +271,8 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
     @router.get("/forms/{file_id}/original")
     def original(file_id: str, user: Member) -> FileResponse:
         _, file = projects.file(file_id, user.company_id)
+        if file.suffix not in _MEDIA:
+            raise AccountError("These names were typed in, so there is no file to open.", 404)
         # An uploaded file is not to be trusted: the type comes from our own list and browsers may not guess another.
         return FileResponse(projects.file_path(file), media_type=_MEDIA[file.suffix], filename=file.filename,
                             content_disposition_type="inline",

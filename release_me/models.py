@@ -104,6 +104,7 @@ class MediaInfo(BaseModel):
     fps: float | None = None
     has_audio: bool
     bitrate_bps: int | None = None  # video stream if declared, else the whole file; None if unknown
+    timecode: str | None = None  # of the first frame, where the file carries one
 
 
 class QualityStatus(str, Enum):
@@ -262,6 +263,24 @@ class Finding(BaseModel):
     boxes: list[Box] = Field(default_factory=list)
 
 
+class ClockField(BaseModel):
+    label: str
+    value: str
+
+
+class ShowData(BaseModel):
+    """What came before the programme on the master, and what the broadcast clock says."""
+
+    bars: TimeRange | None = None
+    clock: TimeRange | None = None
+    clock_frame: int | None = None
+    programme_start_s: float = 0.0
+    fields: list[ClockField] = Field(default_factory=list)
+    other_text: list[str] = Field(default_factory=list)  # written on the clock without a label
+    unread: str | None = None  # why the clock's words could not be read
+    differences: list[str] = Field(default_factory=list)  # from what was typed in, or from the file
+
+
 class Report(BaseModel):
     job_id: str
     title: str
@@ -280,6 +299,7 @@ class Report(BaseModel):
     # Timestamp (s) of every sampled frame; frame i is frames/frame_{i+1:06d}.jpg. Lets a
     # detection's Box.t_s be matched to its frame. Empty on reports made before this existed.
     frame_times: list[float] = Field(default_factory=list)
+    show_data: ShowData | None = None  # None on reports made before this existed
 
 
 class Job(BaseModel):

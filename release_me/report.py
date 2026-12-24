@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from importlib import resources
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup
 
 from .icons import ICONS, svg
-from .models import Report
+from .models import ReleaseRecord, Report
 from .redaction import build_redaction_list
 from .review import CATEGORY_LABELS, Category, ReviewState, static_state
 from .rules import RULES
 from .series import SeriesReport
 from .shots import close_up
+from .showdata import clock_note, file_facts
 from .summary import key_points, split_notices, visits
 
 _env = Environment(
@@ -83,12 +85,14 @@ def render_html(
     home_url: str = "/",
     episode_url: str | None = None,
     signed_in_as: str | None = None,
+    released: Sequence[ReleaseRecord] = (),
     show_cost: bool = False,
 ) -> str:
     """The interactive report page.
 
     With ``review`` and ``review_url`` the reviewer can decide, sign off and download the PDF.
     Without them the page is read-only (an empty review stands in so the layout is the same).
+    ``released`` is everyone the production holds a release for, to choose from when naming a person.
     ``show_cost`` adds what the scan cost us to run: for our own eyes, never a customer's.
     """
     if not show_cost:
@@ -105,6 +109,9 @@ def render_html(
         "review": state.model_dump(mode="json"),
         "review_enabled": review_enabled,
         "signed_in_as": signed_in_as,
+        "released": [{"id": r.release_id, "name": r.full_name, "signed": r.signed,
+                      "about": ", ".join(x for x in (r.profession, f"aged {r.age}" if r.age is not None else None)
+                                         if x)} for r in released],
         "rules": {r["rule_id"]: r for r in rules_cited},
         "categories": [{"id": c.value, "label": label, "not_checked": _not_checked(c, report.notices)}
                        for c, label in CATEGORY_LABELS.items()],
@@ -122,6 +129,7 @@ def render_html(
         rules_cited=rules_cited, gaps=gaps, scan_notes=scan_notes,
         duration_text=_length_text(report.media.duration_s),
         timecode_total=_hms(report.media.duration_s),
+        file_facts=file_facts(report), clock_note=clock_note(report),
         aspect=f"{width} / {height}" if width and height else "16 / 9",
     )
 

@@ -24,7 +24,7 @@
 <details class="byhand"><summary class="quiet">Add an episode without a video yet</summary>
   <form method="post" action="/projects/{{ project.project_id }}/episodes">{{ name_and_date("Episode " ~ (rows|length + 1)) }}
     <div class="actions"><button class="btn main">Add episode</button></div></form></details>
-{{ release_forms(files, forms_url, "Forms for the whole series", "These count for every episode, such as the presenter's.") }}
+{{ release_forms(files, forms_url, "Forms for the whole series", "These count for every episode, such as the presenter's.", "/projects/" ~ project.project_id ~ "/names") }}
 <div class="foot">
   {% if any_ready %}<a class="link" href="/series?name={{ project.name|urlencode }}">Brand totals for the series</a>{% endif %}
   {% if user.role.value == "owner" and not rows %}<form method="post" action="/projects/{{ project.project_id }}/delete"><button class="quiet link">Delete this project</button></form>{% endif %}

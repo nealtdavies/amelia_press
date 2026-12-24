@@ -3,6 +3,7 @@
 References:
   * select filter, ``scene`` and ``prev_selected_t`` variables, showinfo:
     https://ffmpeg.org/ffmpeg-filters.html
+  * blackdetect filter: https://ffmpeg.org/ffmpeg-filters.html#blackdetect
   * ``-fps_mode`` (replaces deprecated ``-vsync``): https://ffmpeg.org/ffmpeg.html
 """
 
@@ -15,9 +16,12 @@ import subprocess
 from pathlib import Path
 
 from .camera_shots import MAX_GAP_S
-from .models import Frame, MediaInfo
+from .models import Frame, MediaInfo, TimeRange
 
 _PTS_TIME = re.compile(r"pts_time:\s*([0-9.]+)")
+_TIMECODE = re.compile(r"\d{2}:\d{2}:\d{2}[:;.]\d{2}")
+_BLACK = re.compile(r"black_start:\s*([0-9.]+)\s+black_end:\s*([0-9.]+)")
+BLACK_MIN_S = 0.5  # deliveries leave two seconds or more between the clock and the programme
 
 
 class MediaError(RuntimeError):
@@ -73,6 +77,8 @@ def probe(video: Path) -> MediaInfo:
         height=vstream.get("height"),
         fps=_parse_rate(vstream.get("avg_frame_rate")),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        timecode=next((str(tags["timecode"]) for part in (vstream, *streams, data.get("format", {}))
+                       if _TIMECODE.fullmatch(str((tags := part.get("tags", {})).get("timecode", "")))), None),
     )
 
 
@@ -111,6 +117,13 @@ def extract_frames(
         Frame(index=i, timestamp_s=ts, path=str(p))
         for i, (p, ts) in enumerate(zip(paths, timestamps, strict=True))
     ]
+
+
+def black_spans(video: Path, until_s: float) -> list[TimeRange]:
+    """Every black stretch of ``BLACK_MIN_S`` or more in the first ``until_s`` seconds, to the frame."""
+    result = _run([_require("ffmpeg"), "-hide_banner", "-nostdin", "-t", f"{until_s:g}", "-i", str(video), "-an", "-vf",
+                   f"blackdetect=d={BLACK_MIN_S:g}", "-f", "null", "-"])
+    return [TimeRange(start_s=float(a), end_s=float(b)) for a, b in _BLACK.findall(result.stderr)]
 
 
 def make_proxy(video: Path, out_path: Path, height: int = 480) -> Path:

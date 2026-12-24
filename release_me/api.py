@@ -37,6 +37,7 @@ from .report import render_html, render_series_html
 from .review import (
     DecisionRequest,
     MergeRequest,
+    NameRequest,
     ReopenRequest,
     Reviewer,
     ReviewerInput,
@@ -45,6 +46,7 @@ from .review import (
     ReviewStore,
     SignOffRequest,
     UnmergeRequest,
+    UnnameRequest,
 )
 from .series import SeriesReport, build_series_report
 from .shots import crop_frame, frame_path
@@ -334,6 +336,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             reviews.unmerge(report, body.finding_id, body.reason, _reviewer(user, body.reviewer))
         return reviews.state(report)
 
+    def _people_released(job: Job) -> list[ReleaseRecord]:
+        """Who the reviewer can choose from: the production's own list as it is now, not as it was at the scan."""
+        found = [r for r in _releases(job, store.job_dir(job.job_id)) if r.release_type == "contributor"]
+        return sorted(found, key=lambda r: r.full_name.casefold())
+
+    @app.post("/api/jobs/{job_id}/review/names")
+    def post_name(job_id: str, user: Member, body: NameRequest) -> ReviewState:
+        job, report = _job_or_404(job_id, user), _report_or_404(job_id, user)
+        release = next((r for r in _people_released(job) if r.release_id == body.release_id), None)
+        if release is None:
+            raise HTTPException(404, "That name is no longer on the list. Reload the page.")
+        with _review_errors_as_http():
+            reviews.name(report, body.finding_ids, release, _reviewer(user, body.reviewer))
+        return reviews.state(report)
+
+    @app.post("/api/jobs/{job_id}/review/unname")
+    def post_unname(job_id: str, user: Member, body: UnnameRequest) -> ReviewState:
+        report = _report_or_404(job_id, user)
+        with _review_errors_as_http():
+            reviews.unname(report, body.finding_id, _reviewer(user, body.reviewer))
+        return reviews.state(report)
+
     @app.post("/api/jobs/{job_id}/review/reopen")
     def post_reopen(job_id: str, user: Member, body: ReopenRequest) -> ReviewState:
         report = _report_or_404(job_id, user)
@@ -385,6 +409,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pdf_url=f"{base}/report.pdf",
             signed_in_as=None if settings.auth_mode == "dev" else user.name, show_cost=show_cost,
             episode_url=f"/episodes/{job.episode_id}" if job.episode_id else None,
+            released=_people_released(job),
         )
 
     return app

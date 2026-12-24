@@ -2,8 +2,8 @@
 {% block content %}
 {% set v = file.draft or record %}
 <a class="back" href="{{ back }}">{{ project.name }}</a>
-<div class="head"><h1>{% if is_form %}Check this form{% else %}{{ file.filename }}{% endif %}</h1></div>
-<p class="lead">{% if is_form and file.draft and file.draft.problem %}{{ file.draft.problem }}{% elif is_form and file.draft %}This was read automatically and can be wrong. Compare it with the form, then confirm.{% elif is_form %}Checked by {{ file.confirmed_by }}. Correct anything that is wrong and confirm again.{% else %}Added by {{ file.uploaded_by }}.{% endif %}</p>
+<div class="head"><h1>{% if is_form %}Check this form{% elif is_list %}People with a signed release{% else %}{{ file.filename }}{% endif %}</h1></div>
+<p class="lead">{% if is_form and file.draft and file.draft.problem %}{{ file.draft.problem }}{% elif is_form and file.draft %}This was read automatically and can be wrong. Compare it with the form, then confirm.{% elif is_form %}Checked by {{ file.confirmed_by }}. Correct anything that is wrong and confirm again.{% elif is_list %}Typed in for {{ "this episode" if file.episode_id else "the whole series" }}. In the review, you choose who each person is from this list.{% else %}Added by {{ file.uploaded_by }}.{% endif %}</p>
 {% if is_form %}
 <div class="compare">
   <div>
@@ -28,9 +28,9 @@
 </div>
 {% else %}
 <ul class="rows">
-  {% for r in file.records %}<li><div><span><strong>{{ r.full_name }}</strong><span class="dim">{{ types.get(r.release_type, r.release_type) }}, {{ r.release_id }}{% if r.profession %}, {{ r.profession }}{% endif %}</span></span>
-    <span class="state">{% if r.signed %}Signed{% else %}<b class="hot">Not signed</b>{% endif %}</span></div></li>{% endfor %}
+  {% for r in file.records %}<li><div><span><strong>{{ r.full_name }}</strong><span class="dim">{% if is_list %}{{ [r.profession, "aged " ~ r.age if r.age is not none else none]|select|join(", ") }}{% else %}{{ types.get(r.release_type, r.release_type) }}, {{ r.release_id }}{% if r.profession %}, {{ r.profession }}{% endif %}{% endif %}</span></span>
+    <span class="state">{% if is_list %}<form method="post" action="/forms/{{ file.file_id }}/names/{{ r.release_id }}/delete"><button class="quiet link" aria-label="Remove {{ r.full_name }}">Remove</button></form>{% elif r.signed %}Signed{% else %}<b class="hot">Not signed</b>{% endif %}</span></div></li>{% endfor %}
 </ul>
 {% endif %}
-<div class="foot"><form method="post" action="/forms/{{ file.file_id }}/delete" data-confirm="Remove this file? This cannot be undone."><button class="quiet link">Remove this file</button></form></div>
+<div class="foot"><form method="post" action="/forms/{{ file.file_id }}/delete" data-confirm="Remove this file? This cannot be undone."><button class="quiet link">{{ "Remove the whole list" if is_list else "Remove this file" }}</button></form></div>
 {% endblock %}

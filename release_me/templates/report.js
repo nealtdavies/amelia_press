@@ -1,6 +1,7 @@
-/* The review screen, in two views. "Watch" shows one finding at a time beside the player. "Sign off" shows a whole
-   category at once, so many findings can be decided together. Both record through the review API. All text goes in via textContent: nothing from the report (titles, evidence,
-   source URLs) is ever parsed as HTML. */
+/* The review screen. "Watch" shows one finding at a time beside the player. "Sign off" shows a whole category at once,
+   so many findings can be decided together. "Show data" is what the broadcast clock and the file say. Decisions are
+   recorded through the review API. All text goes in via textContent: nothing from the report (titles, evidence, source
+   URLs) is ever parsed as HTML. */
 (() => {
   "use strict";
 
@@ -33,6 +34,7 @@
   const MARK_REACH_PX = 14; // a click this close to a mark on the line opens it
   const SEEK_STEP_S = 5;
   const TOAST_MS = 7000;
+  const DATA_VIEW = "show-data"; // its address
   const IDENTITY_KEY = "release-me-reviewer";
 
   let review = data.review;
@@ -239,6 +241,9 @@
         if (many) return ["Can any of these people be recognised?", `${name}. Check whether any of them needs a release.`];
         if (f.clearance === "not_required") return [short ? anyone : "Is this person cleared to appear?",
           "They are only incidental, so consent is not normally required. Confirm it if you agree."];
+        if (a.named_by) return [`Is ${name} cleared to appear?`, ageUnsure(f)
+          ? `${a.named_by} said who this is. Their release does not say they are 18 or over, so check that too.`
+          : `${a.named_by} said who this is.`];
         if (f.release_match) return [`Is this ${f.release_match.full_name}?`,
           "The face matches the name on a release form. Check it by eye, then clear it."];
         return [short ? anyone : "Is this person cleared to appear?", "No release form on file matches them."];
@@ -268,6 +273,7 @@
 
   function renderAsk() {
     const box = $("#resolution");
+    box.classList.remove("naming");
     const f = state.selected ? byId.get(state.selected) : null;
     if (!f) { box.replaceChildren(...categorySummary()); return; }
     const cat = catOf(f), all = inCat(cat), at = all.indexOf(f), status = statusOf(f);
@@ -282,7 +288,7 @@
       step(-1, "chevron-left", "Previous"), step(1, "chevron-right", "Next")),
       h("h2", { tabIndex: -1 }, question), h("p", { class: "copy" }, copy),
     ];
-    if (sure > 0) {
+    if (sure > 0 && !f.attributes.named_by) {
       const bar = h("i");
       bar.style.width = `${Math.round(sure * 100)}%`;
       parts.push(h("div", { class: "sure" }, h("div", {}, bar), h("span", { class: "dim" }, `${Math.round(sure * 100)}% sure`)));
@@ -295,7 +301,7 @@
     else if (isSigned(cat)) {
       parts.push(h("div", { class: "answers" }, h("p", { class: "dim" }, `${labelOf(cat)} is signed off.`),
         h("button", { type: "button", class: "btn", on: { click: () => reopen(rowOf(cat)) } }, "Re-open to change it")));
-    } else parts.push(state.asking ? reasonForm(f) : answerButtons(f));
+    } else parts.push(...(state.asking ? [reasonForm(f)] : [whoIsThis([f]), answerButtons(f)].filter(Boolean)));
     box.replaceChildren(...parts);
   }
 
@@ -329,6 +335,56 @@
       note, error,
       h("div", { class: "pair" }, h("button", { type: "button", class: "btn main", on: { click: () => send(note.value) } }, "Save"),
         h("button", { type: "button", class: "btn", on: { click: () => { state.asking = null; renderAsk(); } } }, "Back")));
+  }
+
+  // ---------------------------------------------------------------- who is this?
+  // The software never names a face itself. It offers the production's own list, and the reviewer chooses.
+  const canBeNamed = (f) => f.finding_type === "person" && !isGroup(f);
+  const NOTICE_KEY = "release-me-notice";
+
+  // Names change what a finding is called, and can join two of them, so the page is loaded afresh.
+  function reloadAt(hash, text) {
+    try { sessionStorage.setItem(NOTICE_KEY, JSON.stringify({ text, y: scrollY })); } catch { /* private mode */ }
+    history.replaceState(null, "", hash);
+    location.reload();
+  }
+
+  function whoIsThis(people) {
+    if (!people.length || !people.every(canBeNamed)) return null;
+    const n = people.length, named = n === 1 && people[0].attributes.named_by;
+    const error = h("p", { class: "error", role: "alert" });
+    const send = async (path, body, hash, text) => {
+      const who = await ensureReviewer();
+      if (!who) return;
+      try { await post(path, { ...body, reviewer: who }); reloadAt(hash, text); } catch (e) { error.textContent = e.message; }
+    };
+    const here = () => (state.view === "signoff" ? `#signoff/${state.cat}` : `#${people[0].finding_id}`);
+    if (named) {
+      return h("div", { class: "who" }, h("button", { type: "button", class: "quiet link", on: { click: () =>
+        send("unname", { finding_id: people[0].finding_id }, here(), `${people[0].label}: name taken off.`) } }, `This is not ${people[0].label}`), error);
+    }
+    if (!data.released.length) {
+      return state.view === "watch" && urls.episode ? h("p", { class: "who dim" }, "To say who this is, ",
+        h("a", { class: "link", href: `${urls.episode}#forms` }, "add the names of people with a signed release"), ".") : null;
+    }
+    const pick = h("select", { class: "field", "aria-label": n === 1 ? "Who is this?" : `Who are these ${n}?` },
+      h("option", { value: "" }, n === 1 ? "Who is this?" : `All ${n} are the same person:`),
+      data.released.map(r => h("option", { value: r.id }, [r.name, r.about, r.signed ? "" : "release NOT signed"].filter(Boolean).join(", "))));
+    const save = h("button", { type: "button", class: "btn main", hidden: true, on: { click: () => {
+      const chosen = data.released.find(r => r.id === pick.value);
+      if (!chosen) return;
+      const all = inCat(state.cat), at = all.indexOf(people[0]);
+      const next = [...all.slice(at + 1), ...all.slice(0, at)].find(x => statusOf(x) === "open" && !people.includes(x));
+      send("names", { finding_ids: people.map(f => f.finding_id), release_id: chosen.id },
+        state.view === "watch" && next && !ageUnsure(people[0]) ? `#${next.finding_id}` : here(), `Named ${chosen.name}.`);
+    } } }, "Save the name");
+    const box = h("div", { class: "who" }, h("div", { class: "pair" }, pick, save), error);
+    pick.addEventListener("change", () => {
+      save.hidden = !pick.value;
+      error.textContent = "";
+      box.parentElement.classList.toggle("naming", Boolean(pick.value)); // one answer at a time: the others step aside
+    });
+    return box;
   }
 
   async function decide(f, decision, note, error) {
@@ -418,10 +474,11 @@
       seen.length > TIMES_SHOWN ? h("details", {}, h("summary", { class: "quiet" }, `${seen.length - TIMES_SHOWN} more times`),
         h("div", { class: "times" }, seen.slice(TIMES_SHOWN).map(chip))) : null));
 
-    const ev = [...f.evidence, ...(f.release_match ? f.release_match.evidence : [])];
+    const ev = [...f.evidence, ...(f.release_match && !f.attributes.named_by ? f.release_match.evidence : [])];
     if (ev.length || f.release_match) {
       parts.push(block("What the scan found",
-        f.release_match ? h("p", {}, `Matches the release for ${f.release_match.full_name} (${f.release_match.release_id}), ${Math.round(f.release_match.confidence * 100)}%.`) : null,
+        f.attributes.named_by ? h("p", {}, `${f.release_match.full_name}, ${f.release_match.release_id}. Named by ${f.attributes.named_by}, not by the scan.`)
+          : f.release_match ? h("p", {}, `Matches the release for ${f.release_match.full_name} (${f.release_match.release_id}), ${Math.round(f.release_match.confidence * 100)}%.`) : null,
         h("ul", {}, ev.map(e => h("li", {}, e.detail, safeLink(e.source_url)))),
         f.alternative_matches.length ? h("p", { class: "dim" }, `It could also be ${f.alternative_matches.map(m =>
           `${m.full_name} (${m.release_id}, ${Math.round(m.confidence * 100)}%)`).join(", ")}.`) : null));
@@ -502,12 +559,12 @@
     document.querySelectorAll(".tabs").forEach(tabs => tabs.replaceChildren(...CATS.map((c) => {
       const open = inCat(c.id).filter(f => statusOf(f) !== "cleared").length;
       const row = rowOf(c.id), signed = row.signoff && !row.signoff_stale;
-      return h("a", { href: `#signoff/${c.id}`, "aria-current": state.cat === c.id ? "true" : null },
+      return h("a", { href: `#signoff/${c.id}`, "aria-current": state.view !== "data" && state.cat === c.id ? "true" : null },
         c.label, open ? h("sup", {}, open, h("span", { class: "sr" }, " to deal with")) : null,
         signed ? h("span", { class: "tickmark", title: "Signed off" }, icon("check"), h("span", { class: "sr" }, "signed off")) : null);
-    })));
-    const now = $("#sections .tabs [aria-current]");
-    if (now && state.view === "signoff") now.scrollIntoView({ block: "nearest", inline: "center" });
+    }), h("a", { href: `#${DATA_VIEW}`, "aria-current": state.view === "data" ? "true" : null }, "Show data")));
+    const now = $("main:not([hidden]) .tabs [aria-current]");
+    if (now && state.view !== "watch") now.scrollIntoView({ block: "nearest", inline: "center" });
   }
 
   const allBoxes = findings.flatMap(f => f.boxes.map(b => ({ t: b.t_s, x: b.x, y: b.y, w: b.w, h: b.h, fid: f.finding_id })))
@@ -603,7 +660,7 @@
   function toast(text, action, run) {
     const box = $("#toast");
     clearTimeout(toastTimer);
-    box.replaceChildren(h("span", {}, text), h("button", { type: "button", class: "link", on: { click: () => { box.hidden = true; run(); } } }, action));
+    box.replaceChildren(h("span", {}, text), action ? h("button", { type: "button", class: "link", on: { click: () => { box.hidden = true; run(); } } }, action) : "");
     box.hidden = false;
     toastTimer = setTimeout(() => { box.hidden = true; }, TOAST_MS);
   }
@@ -651,7 +708,7 @@
     const o = review.overview;
     const signed = o.categories.filter(c => c.signoff && !c.signoff_stale).length;
     $("#review-pill").textContent = `${signed} of ${CATS.length} signed off`;
-    const swap = $("#to-signoff"), signing = state.view === "signoff";
+    const swap = $("#to-signoff"), signing = state.view !== "watch";
     swap.textContent = signing ? "Watch" : o.complete ? "Signed off" : "Sign off";
     swap.setAttribute("href", signing ? `#${state.selected || "watch"}` : `#signoff/${state.cat}`);
     $("#pdf-label").textContent = o.complete ? "Download PDF" : "Draft PDF";
@@ -687,7 +744,8 @@
   function cardFacts(f) {
     const a = f.attributes, seen = visitsOf(f).length;
     const out = [];
-    if (f.release_match) out.push(`Could be ${f.release_match.full_name}, ${Math.round(f.release_match.confidence * 100)}%`);
+    if (a.named_by) out.push(`Named by ${a.named_by}`);
+    else if (f.release_match) out.push(`Could be ${f.release_match.full_name}, ${Math.round(f.release_match.confidence * 100)}%`);
     else if (catOf(f) === "places") out.push(`${Math.round(f.confidence * 100)}% sure`);
     if (ageUnsure(f)) out.push("Check their age");
     if (seen) out.push(seen === 1 ? `Once, at ${tc(startOf(f))}` : isGroup(f) ? `${a.grouped} glimpses` : `${seen} times, ${seconds(screenTime(f))}`);
@@ -806,6 +864,7 @@
 
   function renderTray() {
     const tray = $("#tray"), n = state.picked.size, kind = KIND[state.cat];
+    tray.classList.remove("naming");
     tray.hidden = !n || state.view !== "signoff";
     if (tray.hidden) { tray.replaceChildren(); return; }
     const button = (text, main, run) => h("button", { type: "button", class: `btn${main ? " main" : ""}`, on: { click: run } }, text);
@@ -813,7 +872,8 @@
     if (!state.asking) {
       const start = (decision) => () => { state.asking = decision; renderTray(); $("#tray .reasons button").focus(); };
       tray.replaceChildren(say, button("Cleared", true, start("cleared")), button("Needs action", false, start("action_required")),
-        h("button", { type: "button", class: "quiet", on: { click: () => { state.picked.clear(); syncPicks(); } } }, "Cancel"));
+        h("button", { type: "button", class: "quiet", on: { click: () => { state.picked.clear(); syncPicks(); } } }, "Cancel"),
+        whoIsThis([...state.picked].map(id => byId.get(id))) || "");
       return;
     }
     const clearing = state.asking === "cleared";
@@ -923,13 +983,14 @@
   // The address says what is on screen: #signoff/people is that section of the sign-off page, #P003 is one finding.
   function route() {
     const [page, cat] = location.hash.slice(1).split("/");
-    const signing = page === "signoff";
+    const signing = page === "signoff", view = signing ? "signoff" : page === DATA_VIEW ? "data" : "watch";
     if (state.view === "signoff" && !signing) state.scroll = { cat: state.cat, y: scrollY };
     const back = signing && state.view === "watch" && state.scroll && state.scroll.cat === cat ? state.scroll.y : 0;
-    const moved = state.view !== (signing ? "signoff" : "watch") || state.cat !== cat;
-    state.view = signing ? "signoff" : "watch";
-    $("#watch").hidden = signing;
+    const moved = state.view !== view || state.cat !== cat;
+    state.view = view;
+    $("#watch").hidden = view !== "watch";
     $("#sections").hidden = !signing;
+    $("#showdata").hidden = view !== "data";
     $("#toast").hidden = true;
     if (signing) {
       if (video) video.pause();
@@ -938,6 +999,12 @@
       if (moved) state.picked.clear();
       renderAll();
       if (moved) scrollTo({ top: back, behavior: "instant" });
+      return;
+    }
+    if (view === "data") {
+      if (video) video.pause();
+      renderAll();
+      scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     const start = byId.has(page) ? byId.get(page) : firstOpen;
@@ -951,4 +1018,9 @@
   addEventListener("hashchange", route);
   history.scrollRestoration = "manual";
   route();
+  try {
+    const left = JSON.parse(sessionStorage.getItem(NOTICE_KEY));
+    sessionStorage.removeItem(NOTICE_KEY);
+    if (left) { scrollTo({ top: left.y, behavior: "instant" }); toast(left.text); }
+  } catch { /* private mode */ }
 })();

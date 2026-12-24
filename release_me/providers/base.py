@@ -29,6 +29,7 @@ from typing import Protocol, runtime_checkable
 
 from ..animals import AnimalCheck
 from ..badges import ClothingBadges
+from ..clock import Word
 from ..models import (
     Claim,
     DetectedItem,
@@ -122,6 +123,7 @@ class ProviderSet:
         badges: ClothingBadges | None = None,
         animals: AnimalCheck | None = None,
         read_page: Callable[[bytes], str] | None = None,
+        read_words: Callable[[bytes], tuple[list[Word], float]] | None = None,
     ) -> None:
         self.name = name
         self.faces = faces
@@ -131,4 +133,5 @@ class ProviderSet:
         self.facts = facts
         self.badges = badges  # unnamed badges on clothing (HSE-08), found on our own server
         self.read_page = read_page  # the words on a picture of a release form
+        self.read_words = read_words  # the words on a broadcast clock, and where each one is
         self.animals = animals  # keeps pets off the list of people, also on our own server

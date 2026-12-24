@@ -19,9 +19,12 @@ from .accounts import AccountError, clean_text
 from .db import Database
 from .formreader import FormDraft
 from .listing import ScanLevels
+from .matching import normalise_name
 from .models import ReleaseRecord, utcnow
 
 MAX_OWN_BRANDS = 20
+LIST_SUFFIX = ".names"  # names typed in by hand: there is no file behind them
+LIST_FILENAME = "Names typed in"
 
 
 class Project(BaseModel):
@@ -43,7 +46,8 @@ class Episode(BaseModel):
 
 
 class ReleaseFile(BaseModel):
-    """An uploaded spreadsheet of releases, or one signed form. A form counts only once a person has confirmed it."""
+    """An uploaded spreadsheet of releases, one signed form, or the names typed in by hand (``LIST_SUFFIX``).
+    A form counts only once a person has confirmed it."""
 
     file_id: str
     project_id: str
@@ -66,10 +70,16 @@ def parse_brands(text: str) -> list[str]:
 
 def combine_releases(files: Iterable[ReleaseFile]) -> list[ReleaseRecord]:
     """Every confirmed release. The same release in two files counts once; two different ones that share a number
-    are both kept, the second with a new number."""
+    are both kept, the second with a new number. A typed name adds nothing once there is a form for that person."""
     combined: dict[str, ReleaseRecord] = {}
-    for file in files:
+    held: set[str] = set()
+    for file in sorted(files, key=lambda f: f.suffix == LIST_SUFFIX):  # typed names last
+        typed = file.suffix == LIST_SUFFIX
         for record in file.records:
+            person = normalise_name(record.full_name) if record.release_type == "contributor" else ""
+            if typed and person in held:
+                continue
+            held.add(person)
             number, n = record.release_id, 1
             while (number in combined
                    and combined[number].model_copy(update={"release_id": record.release_id}) != record):
@@ -194,6 +204,13 @@ class ProjectStore:
             rows = conn.execute("SELECT body FROM release_files WHERE project_id = ?", (project_id,)).fetchall()
         found = [ReleaseFile.model_validate_json(r[0]) for r in rows]
         return sorted((f for f in found if f.episode_id == episode_id), key=lambda f: f.uploaded_at)
+
+    def name_list(self, project_id: str, episode_id: str | None, user_name: str) -> ReleaseFile:
+        """The names typed in for one episode, or for the series: the list there is, or a new empty one."""
+        found = next((f for f in self.files(project_id, episode_id) if f.suffix == LIST_SUFFIX), None)
+        return found or ReleaseFile(file_id=str(uuid.uuid4()), project_id=project_id, episode_id=episode_id,
+                                    filename=LIST_FILENAME, suffix=LIST_SUFFIX, uploaded_by=user_name,
+                                    confirmed_by=user_name)
 
     def file(self, file_id: str, company_id: str | None) -> tuple[Project, ReleaseFile]:
         with self._db.read() as conn:

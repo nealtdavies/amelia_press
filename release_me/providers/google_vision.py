@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageStat
 
+from ..clock import Word
 from ..keyframes import COVERAGE_INTERVAL_S
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame, TimeRange
 from ..signs import COMMON_WORDS
@@ -74,6 +75,26 @@ def page_reader(client: GoogleApiClient) -> Callable[[bytes], str]:
         if "error" in answer:
             raise GoogleApiError("Google could not read this page")
         return str(answer.get("fullTextAnnotation", {}).get("text", ""))
+    return read
+
+
+def word_reader(client: GoogleApiClient) -> Callable[[bytes], tuple[list[Word], float]]:
+    """Reads one picture and says where each word is: (words, width over height)."""
+    def read(picture: bytes) -> tuple[list[Word], float]:
+        with Image.open(io.BytesIO(picture)) as opened:
+            width, height = opened.size
+        [answer] = client.post_json(VISION_URL, {"requests": [{
+            "image": {"content": base64.b64encode(picture).decode("ascii")},
+            "features": [{"type": "TEXT_DETECTION"}]}]})["responses"]
+        if "error" in answer:
+            raise GoogleApiError("Google could not read this picture")
+        words = []
+        for found in answer.get("textAnnotations", [])[1:]:  # the first one is the whole text
+            corners = found.get("boundingPoly", {}).get("vertices", [])
+            xs, ys = [c.get("x", 0) / width for c in corners], [c.get("y", 0) / height for c in corners]
+            if xs and found.get("description"):
+                words.append(Word(str(found["description"]), min(xs), min(ys), max(xs), max(ys)))
+        return words, width / height
     return read
 
 
