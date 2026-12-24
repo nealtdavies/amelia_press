@@ -143,6 +143,14 @@ The same day, a sign's shots began to be counted from every sighting, as a brand
 across a cut was counted once before and so left out. On the eight programmes this added one row (a product name on
 show in several shots) and removed none.
 
+That row was "The Advent Calendar", on Hotel Chocolat's own boxes, which showed a second fault. The logo service
+had returned nothing for some of those pictures although the text reader read the name on them, and the reading was
+thrown away as a repeat of a brand already listed. **A brand is now also counted where its whole name is read
+exactly and its logo was not picked up** (not from captions, small print or doubtful or very short names). This added
+six sightings of Hotel Chocolat, each checked by eye (among them a logo wall, a uniform and an apron), and the
+"Advent Calendar" row is now noted on the brand's own row. The other seven programmes did not change. A logo with no
+readable name that the service misses is still missed.
+
 ## Programmes not used for tuning
 
 Settings were frozen, three new programmes were scanned, and every brand row was checked against its picture.

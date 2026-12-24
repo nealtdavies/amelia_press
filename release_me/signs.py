@@ -19,6 +19,7 @@ from typing import Any
 from .camera_shots import shots_at
 from .compliance import is_own_brand
 from .corroboration import BROAD_PLACES
+from .merging import union_ranges
 from .models import Box, DetectedItem, Evidence, FindingType, TimeRange
 from .own_graphics import title_tokens
 
@@ -37,6 +38,10 @@ BESIDE_BRAND_TIMES = 3
 COMMON_WORDS = frozenset({
     "street", "road", "lane", "high", "shop", "store", "stores", "market", "house", "home", "homes", "company",
     "limited", "open", "closed", "sale", "with", "from", "your", "this", "that", "welcome", "cafe", "hotel"})
+
+
+# Left out of a brand's name when looking for it in writing: "Sharp Corporation" is written "SHARP".
+COMPANY_WORDS = frozenset({"company", "corporation", "limited", "ltd", "inc", "plc"})
 
 
 @dataclass
@@ -154,6 +159,54 @@ def _is_candidate(item: DetectedItem, title_words: set[str], own_brands: Sequenc
             and not title_words.intersection(words) and not is_own_brand(item.label, own_brands))
 
 
+def _is_written(name: list[str], paragraphs: Sequence[str]) -> bool:
+    """Is the whole name there, exactly: together in one paragraph, or each word as a paragraph of its own?
+
+    Nothing looser: "milk Chocolate" beside a "Hotel" sign is not Hotel Chocolat, and "sharp edges" is not Sharp.
+    """
+    if all(word in paragraphs for word in name):
+        return True
+    return len(name) > 1 and any(f" {' '.join(name)} " in f" {p} " for p in paragraphs)
+
+
+def _count_written_names(texts: Sequence[DetectedItem], brands: Sequence[DetectedItem], starts: Sequence[float],
+                         title_words: set[str]) -> None:
+    """Add to each brand the moments where its name was read but its logo was not picked up.
+
+    The logo service misses logos whose name the text reader still reads, for instance on a row of boxes. Without
+    these moments the brand is counted in too few shots, and they are missing from the list of what to blur.
+    """
+    moments: dict[float, list[tuple[str, Box, DetectedItem]]] = {}
+    for item in texts:
+        if (item.finding_type is not FindingType.IDENTIFIER or item.attributes.get("text_kind") == "caption"
+                or float(item.attributes.get("text_height", 0)) < MIN_LETTER_HEIGHT):
+            continue
+        for box in item.boxes:
+            moments.setdefault(box.t_s, []).append((_key(item.label), box, item))
+    for brand in brands:
+        name = [w for w in _key(brand.label).split() if w not in COMPANY_WORDS]
+        if "(possibly" in brand.label or sum(map(len, name)) < MIN_KNOWN_LETTERS:
+            continue  # a doubtful or very short name would match too much
+        found: list[Box] = []
+        ranges: list[TimeRange] = []
+        for t_s, read in sorted(moments.items()):
+            paragraphs = [key for key, _, _ in read]
+            if (any(a.start_s <= t_s <= a.end_s for a in brand.appearances) or not _is_written(name, paragraphs)
+                    or (title_words and title_words.issubset(" ".join(paragraphs).split()))):  # our own title card
+                continue
+            parts = [(box, item) for key, box, item in read if set(name) & set(key.split())]
+            found += _outlines([_Sign("", "", 0.0, boxes=[box for box, _ in parts])])
+            ranges += [a for _, item in parts for a in item.appearances if a.start_s <= t_s <= a.end_s]
+        if not found:
+            continue
+        count = len(shots_at((b.t_s for b in found), starts))
+        brand.appearances = union_ranges([*brand.appearances, *ranges])
+        brand.boxes = sorted([*brand.boxes, *found], key=lambda b: b.t_s)
+        brand.evidence.append(Evidence(kind="ocr", detail=(
+            f"Its name was also read on screen where the logo itself was not picked up, in {count} more camera "
+            f"shot{'' if count == 1 else 's'}.")))
+
+
 def read_names(
     texts: Sequence[DetectedItem], starts: Sequence[float], min_shots: int, *, title: str = "",
     own_brands: Sequence[str] = (), known: Sequence[str] = (), brands: Sequence[DetectedItem] = (),
@@ -166,6 +219,8 @@ def read_names(
     seen beside one of them is noted there instead. The channel's own are ignored: they can be in every shot.
     """
     title_words = set(title_tokens(title)) if title else set()
+    theirs = [b for b in brands if not is_own_brand(b.label, own_brands)]
+    _count_written_names(texts, theirs, starts, title_words)
     known_words = _words_of((*known, *own_brands))
     signs: list[_Sign] = []
     for item in texts:
@@ -181,7 +236,7 @@ def read_names(
         # every sighting, as for a brand: one long appearance can run across several camera shots
         sign.shots |= shots_at([*(a.start_s for a in item.appearances), *(b.t_s for b in item.boxes)], starts)
     repeated = sorted((s for s in signs if len(s.shots) >= min_shots), key=lambda s: -len(s.shots))
-    others = _note_beside_brands(repeated, [b for b in brands if not is_own_brand(b.label, own_brands)], starts)
+    others = _note_beside_brands(repeated, theirs, starts)
     fewer = sorted((s for s in signs if len(s.shots) < min_shots), key=lambda s: min(s.shots, default=0))
     return ([_finding(group) for group in _join_seen_together(others)],
             [_finding(group) for group in _join_seen_together(fewer)])

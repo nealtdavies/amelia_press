@@ -77,6 +77,35 @@ def test_a_name_held_on_screen_across_a_cut_counts_as_two_shots() -> None:
     assert [f.label for f in repeated_names([shop], STARTS, 2)] == ["Vinnies"]
 
 
+def _read(label: str, *times: float, height: str = "0.0300", **attributes: str) -> DetectedItem:
+    item = _item(label, *times, text_height=height, **attributes)
+    item.boxes = [Box(t_s=t, x=0.2, y=0.1, w=0.3, h=0.1) for t in times]
+    return item
+
+
+def test_a_brand_is_counted_where_its_name_is_read_and_its_logo_was_missed() -> None:
+    brand = _item("Hotel Chocolat", 0, kind=FindingType.LOGO)
+    brand.boxes = [Box(t_s=0, x=0.1, y=0.1, w=0.1, h=0.1)]
+    repeated_names([_read("HOTEL", 3), _read("Chocolat", 3), _read("The Hotel Chocolat shop", 6.5)], STARTS, 2,
+                   brands=[brand], known=[brand.label])
+    assert [b.t_s for b in brand.boxes] == [0, 3, 6.5] and count_shots(brand, STARTS) == 3
+    assert "in 2 more camera shots" in brand.evidence[-1].detail
+
+
+@pytest.mark.parametrize(("name", "read"), [
+    ("Hotel Chocolat", [_read("HOTEL", 3), _read("Caramel milk Chocolate", 3)]),  # a near word is not the name
+    ("Hotel Chocolat", [_read("Chocolat", 3)]),  # half the name
+    ("Sharp Corporation", [_read("Sharp edges", 3)]),  # an ordinary word among others
+    ("Lanvin", [_read("Lanvin", 3, text_kind="caption")]),  # our own caption
+    ("Lanvin", [_read("Lanvin", 3, height="0.0100")]),  # small print
+    ("Boss (possibly Boss Audio)", [_read("Boss", 3)]),  # a doubtful name
+])
+def test_other_writing_is_not_counted_as_the_brand(name: str, read: list[DetectedItem]) -> None:
+    brand = _item(name, 0, kind=FindingType.LOGO)
+    repeated_names(read, STARTS, 2, brands=[brand], known=[name])
+    assert brand.boxes == [] and len(brand.appearances) == 1
+
+
 def test_wording_that_never_appears_together_is_not_chained_into_one_row() -> None:
     # A is seen with B and B with C, but A never with C: 33 unrelated readings once became one row this way.
     starts = [float(i) for i in range(12)]
