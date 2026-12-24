@@ -117,6 +117,10 @@ in the part of each programme measured:
 | Supernanny | House-rules board | False: ordinary wording |
 | Escape to the Country | Anthony | Not a business |
 
+Each of these rows now keeps where the wording is on screen (24 December 2026; all 50 such rows on the four
+programmes), so the reviewer is shown it. Some are not business names, such as a name plate, a slogan on a
+T-shirt or a list of house rules: the picture lets the reviewer dismiss them at a glance.
+
 ## Programmes not used for tuning
 
 Settings were frozen, three new programmes were scanned, and every brand row was checked against its picture.

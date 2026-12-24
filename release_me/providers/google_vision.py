@@ -692,9 +692,10 @@ def _letter_height(word: dict[str, Any]) -> float:
     return math.dist(corners[0], corners[3]) if len(corners) == 4 else 0.0
 
 
-def _paragraph_texts(reply: dict[str, Any], size: tuple[int, int]) -> list[tuple[str, float | None, float]]:
-    """(text, centre height in the picture, height of its largest word as a share of the picture)."""
-    out: list[tuple[str, float | None, float]] = []
+def _paragraph_texts(reply: dict[str, Any],
+                     size: tuple[int, int]) -> list[tuple[str, float | None, float, dict[str, Any]]]:
+    """(text, centre height in the picture, height of its largest word as a share of the picture, its outline)."""
+    out: list[tuple[str, float | None, float, dict[str, Any]]] = []
     for page in (reply.get("fullTextAnnotation") or {}).get("pages", []):
         height = float(page.get("height") or size[1])
         for block in page.get("blocks", []):
@@ -705,7 +706,7 @@ def _paragraph_texts(reply: dict[str, Any], size: tuple[int, int]) -> list[tuple
                 text = " ".join(w for w in words if w).strip()
                 if len(text) >= MIN_TEXT_CHARS and any(c.isalnum() for c in text):
                     tallest = max(map(_letter_height, paragraph.get("words", [])), default=0.0)
-                    out.append((text, centre, tallest / height if height else 0.0))
+                    out.append((text, centre, tallest / height if height else 0.0, paragraph.get("boundingBox", {})))
     return out
 
 
@@ -718,16 +719,20 @@ class GoogleTextProvider(_VisionProvider):
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         found: dict[str, dict[str, Any]] = {}
         for hit in hits:
-            for text, centre, height in _paragraph_texts(hit.reply, hit.size):
+            for text, centre, height, outline in _paragraph_texts(hit.reply, hit.size):
                 entry = found.setdefault(" ".join(text.casefold().split()),
-                                         {"text": text, "positions": [], "centre": centre, "height": height})
+                                         {"text": text, "positions": [], "boxes": [], "centre": centre,
+                                          "height": height})
                 entry["positions"].append(hit.position)
+                box = box_from_poly(outline, hit.size, hit.frame.timestamp_s)
+                if box is not None:
+                    entry["boxes"].append(box)
                 entry["height"] = max(entry["height"], height)
                 if centre is not None:  # a caption is low in the picture every time it is seen
                     entry["centre"] = min(centre, entry["centre"] if entry["centre"] is not None else centre)
         return [DetectedItem(
             label=e["text"], finding_type=FindingType.IDENTIFIER, confidence=OCR_CONFIDENCE_NOT_REPORTED,
-            appearances=appearance_ranges(e["positions"], frames),
+            appearances=appearance_ranges(e["positions"], frames), boxes=e["boxes"],
             attributes={**classify_text(e["text"], e["centre"]), "text_height": f"{e['height']:.4f}"},
             evidence=[Evidence(kind="ocr", detail="Google Cloud Vision text detection; "
                                                   "confidence is not reported, a fixed value is recorded")])

@@ -19,7 +19,7 @@ from typing import Any
 from .camera_shots import shots_at
 from .compliance import is_own_brand
 from .corroboration import BROAD_PLACES
-from .models import DetectedItem, Evidence, FindingType, TimeRange
+from .models import Box, DetectedItem, Evidence, FindingType, TimeRange
 from .own_graphics import title_tokens
 
 # Lettering as a share of the picture height. Repeated names a person agreed with measured 0.025 and up; menus on
@@ -45,6 +45,7 @@ class _Sign:
     key: str
     confidence: float
     appearances: list[TimeRange] = field(default_factory=list)
+    boxes: list[Box] = field(default_factory=list)  # where it is on screen, each time it was read
     shots: set[int] = field(default_factory=set)
 
 
@@ -98,6 +99,19 @@ def _note_beside_brands(signs: list[_Sign], brands: Sequence[DetectedItem], star
     return others
 
 
+def _outlines(group: list[_Sign]) -> list[Box]:
+    """One outline for each moment, round all the lines of a sign that were read then."""
+    moments: dict[float, list[Box]] = {}
+    for box in (b for sign in group for b in sign.boxes):
+        moments.setdefault(box.t_s, []).append(box)
+    out: list[Box] = []
+    for t_s, lines in sorted(moments.items()):
+        x, y = min(b.x for b in lines), min(b.y for b in lines)
+        right, bottom = max(b.x + b.w for b in lines), max(b.y + b.h for b in lines)
+        out.append(Box(t_s=t_s, x=x, y=y, w=round(min(right, 1.0) - x, 4), h=round(min(bottom, 1.0) - y, 4)))
+    return out
+
+
 def _finding(group: list[_Sign]) -> DetectedItem:
     shots = set().union(*(s.shots for s in group))
     extra = len(group) - 1
@@ -107,6 +121,7 @@ def _finding(group: list[_Sign]) -> DetectedItem:
         finding_type=FindingType.LOGO, confidence=max(s.confidence for s in group),
         appearances=sorted({(a.start_s, a.end_s): a for s in group for a in s.appearances}.values(),
                            key=lambda a: a.start_s),
+        boxes=_outlines(group),
         attributes={"brand_kind": "sign", "wording": " ".join(s.text for s in group)},
         evidence=[Evidence(kind="ocr", detail=(
             f"Read on screen in {len(shots)} camera shot{'' if len(shots) == 1 else 's'}: {wording}. "
@@ -162,6 +177,7 @@ def read_names(
             sign = _Sign(item.label, key, item.confidence)
             signs.append(sign)
         sign.appearances += item.appearances
+        sign.boxes += item.boxes
         sign.shots |= shots_at((a.start_s for a in item.appearances), starts)
     repeated = sorted((s for s in signs if len(s.shots) >= min_shots), key=lambda s: -len(s.shots))
     others = _note_beside_brands(repeated, [b for b in brands if not is_own_brand(b.label, own_brands)], starts)

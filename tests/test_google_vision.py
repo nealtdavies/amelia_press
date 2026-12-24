@@ -257,6 +257,8 @@ def test_text_reply_and_the_empty_reply_for_a_picture_with_no_text() -> None:
     [item] = GoogleTextProvider(None).parse(hits, frames)
     assert item.label == "Google" and item.finding_type is FindingType.IDENTIFIER
     assert item.confidence == google_vision.OCR_CONFIDENCE_NOT_REPORTED and "not reported" in item.evidence[0].detail
+    [box] = item.boxes  # where it was read, so the reviewer can be shown it
+    assert box.t_s == frames[0].timestamp_s and 0 < box.w < 1 and 0 < box.h < 1
 
 
 @pytest.mark.parametrize(("text", "centre", "expected"), [

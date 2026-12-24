@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Sequence
 from importlib import resources
 
@@ -40,12 +39,6 @@ def _length_text(seconds: float) -> str:
     total = int(round(seconds))
     hours, minutes, secs = total // 3600, total % 3600 // 60, total % 60
     return f"{hours}h {minutes:02d}m {secs:02d}s" if hours else f"{minutes}m {secs:02d}s"
-
-
-def summarise(report: Report) -> dict[str, dict[str, int]]:
-    by_type = Counter(f.finding_type.value for f in report.findings)
-    by_status = Counter(f.clearance.value for f in report.findings)
-    return {"by_type": dict(by_type), "by_status": dict(by_status)}
 
 
 def _rules_cited(rule_ids: set[str]) -> list[dict[str, str]]:

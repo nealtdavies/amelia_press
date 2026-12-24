@@ -107,6 +107,23 @@ Not verified: a [forum post](https://discuss.google.dev/t/gemini-4-hydrogen-and-
 is titled as reporting that Gemini 4 Hydrogen refuses every request on the EU address (`429`). Check this first
 once the server account exists.
 
+### The older service and the newer AI model
+
+Decided by the product owner on 24 December 2026: testing carries on with the older Cloud Vision service on the
+trial credit (`RELEASE_ME_GOOGLE_WORLDWIDE=testing`); the AI model waits for a paid account. The older service
+processes worldwide and is refused on an `https` server, so this must be settled before real customers.
+
+What was found online that day about the difference. We found no independent comparison of Cloud Vision logo or
+landmark detection with Gemini.
+
+- Google's [Vision release notes](https://docs.cloud.google.com/vision/docs/release-notes) announce no end to logo,
+  landmark, object or web detection. The last model updates listed for them are December 2022 (landmarks) and
+  December 2023 (the others).
+- A [2025 study](https://arxiv.org/html/2510.12287) found Gemini 2.5 Pro read logos with lettering about 99% of the
+  time, but logos that are only a symbol about 46%. It did not test Cloud Vision, or the model we would use.
+
+Only a side-by-side run on our own programmes would settle it.
+
 ## Setup
 
 1. Create the key in the Google Cloud project and restrict it to the Cloud Vision API and Cloud Speech-to-Text API only (`docs/GCP_SETUP_PROMPT.md`).
