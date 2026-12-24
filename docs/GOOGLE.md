@@ -10,7 +10,7 @@ Select it with `RELEASE_ME_PROVIDER_SET=google`.
 | Faces | Our own servers (OpenCV YuNet + SFace). **Never sent to Google.** | `providers/local_faces.py` |
 | On-screen text (captions, signs, plates) and signed forms | Cloud Vision text reading | `providers/google_vision.py` |
 | Speech | Speech-to-Text v1, standard model | `providers/google_speech.py` |
-| Logos, characters, places, pictures on walls | Gemini on Vertex AI, one question per frame. **Never run against the live model yet.** | `providers/gemini_sight.py` |
+| Logos, characters, places, pictures on walls | Gemini on Vertex AI, one question per frame. Tried live only with a test key (below), never in the EU. | `providers/gemini_sight.py` |
 | Facts | Gemini on Vertex AI with web search. **Never run against the live model yet.** | `providers/google_facts.py` |
 | Archive shots and stills already online | **Not available in Europe**, so not checked | |
 
@@ -93,6 +93,19 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 * The AI model is told not to identify, name or describe any person.
 * The key travels only in the `X-Goog-Api-Key` header, never in a URL, and is hidden from logs, errors and `repr`.
 * Customer programmes need a paid, business Google Cloud account. The free trial is for test or own footage only.
+
+### The AI model needs a paid account
+
+On 24 December 2026, on a free trial account with a test key, the AI model answered 11 requests (one made-up
+picture and 10 test-programme frames) and then refused every request, for three models, with `403
+PERMISSION_DENIED: Access requires an eligible paid billing account in a supported region`. Google's [free trial
+page](https://docs.cloud.google.com/free/docs/free-cloud-features) says the $300 credit cannot pay for Vertex AI
+for a trial started or upgraded on or after 16 November 2026. So the AI model needs a paid billing account, and its
+use is charged to the payment card. A budget alert warns; it does not stop spending.
+
+Not verified: a [forum post](https://discuss.google.dev/t/gemini-4-hydrogen-and-argon-return-429-on-the-eu-endpoint-for-every-request-priority-paygo-too-while-3-8-flash-works/415005)
+is titled as reporting that Gemini 4 Hydrogen refuses every request on the EU address (`429`). Check this first
+once the server account exists.
 
 ## Setup
 

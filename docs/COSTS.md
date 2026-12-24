@@ -61,10 +61,14 @@ used, once fact checking has run.
 
 **Logos, places and pictures in Europe.** With the AI model doing these (`RELEASE_ME_GOOGLE_AI=eu`), Cloud
 Vision's logo, landmark and object lines above are not paid for; the model's tokens are, at the same Gemini
-prices. **Not yet measured**, so the worst case above does not hold for that set-up until it is: each frame is
-about 1,120 input tokens for the picture ([image
-guide](https://docs.cloud.google.com/gemini/platform/models/capabilities/image-understanding)) plus the question and
-the answer, and the budget cap still trims frames by Cloud Vision's prices.
+prices.
+
+First measurement (24 December 2026, only 10 real frames, all from one programme): 1,977 input and 223 output
+tokens a frame, so about **$0.0051 a frame** at the EU prices. A dry run of a 44-minute episode, with nothing sent,
+counted 658 distinct pictures to ask about: about **$3.36** an episode, against about $1.89 for Cloud Vision's logo,
+landmark and object lines in the same run. The worst case above therefore does not hold for this set-up, and the
+budget cap still trims frames by Cloud Vision's prices. The count is high because the three checks each pick their
+own frames; sharing them should lower it and is not yet done.
 
 **Every fact is checked, so fact checks sit outside the $6 budget.** Product owner:
 "If the programme is full of facts, it needs to cover all. No avoidance". There is no
