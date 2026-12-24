@@ -1,5 +1,5 @@
-/* The review screen. Shows one finding at a time, drives the player and records the reviewer's decisions and
-   sign-offs through the review API. All text goes in via textContent: nothing from the report (titles, evidence,
+/* The review screen, in two views. "Watch" shows one finding at a time beside the player. "Sign off" shows a whole
+   category at once, so many findings can be decided together. Both record through the review API. All text goes in via textContent: nothing from the report (titles, evidence,
    source URLs) is ever parsed as HTML. */
 (() => {
   "use strict";
@@ -10,20 +10,20 @@
   // What one finding is called, how it is asked about, and the reasons a reviewer gives most often.
   // A reason is only ever a shortcut for typing it: the reviewer picks it and it is recorded as their note.
   const KIND = {
-    people: { one: "Person", clear: ["Signed release held", "Cannot be recognised", "Passer-by in a public place"],
+    people: { one: "Person", many: "people", clear: ["Signed release held", "Cannot be recognised", "Passer-by in a public place"],
               act: ["Get a signed release", "Blur the face"] },
-    children: { one: "Possible child", clear: ["Parent or guardian has signed", "This is an adult", "Cannot be recognised"],
+    children: { one: "Possible child", many: "possible children", clear: ["Parent or guardian has signed", "This is an adult", "Cannot be recognised"],
                 act: ["Get a parent or guardian's consent", "Blur the face"] },
-    logos: { one: "Logo", clear: ["Permission held", "Brief and editorially justified", "Not a brand"],
+    logos: { one: "Logo", many: "logos", clear: ["Permission held", "Brief and editorially justified", "Not a brand"],
              act: ["Blur or cover it", "Get permission"] },
-    unidentified: { one: "Unidentified logo", clear: ["Not a logo", "Cannot be made out", "Permission held"],
+    unidentified: { one: "Unidentified logo", many: "unidentified logos", clear: ["Not a logo", "Cannot be made out", "Permission held"],
                     act: ["Blur or cover it", "Find out whose it is"] },
-    artwork: { one: "Artwork", clear: ["Permission held", "Incidental, in the background", "Made for the programme"],
+    artwork: { one: "Artwork", many: "artworks", clear: ["Permission held", "Incidental, in the background", "Made for the programme"],
                act: ["Get permission", "Find out who made it", "Blur or cover it"] },
-    places: { one: "Place", clear: ["Location release held", "Filmed from a public place", "This is somewhere else"],
+    places: { one: "Place", many: "places", clear: ["Location release held", "Filmed from a public place", "This is somewhere else"],
               act: ["Get a location release", "Confirm where this is"] },
-    audio: { one: "Music", clear: ["Licensed", "On the cue sheet"], act: ["Get a licence", "Replace it"] },
-    facts: { one: "Fact", clear: ["Checked by the production", "Opinion, not a fact"],
+    audio: { one: "Music", many: "tracks", clear: ["Licensed", "On the cue sheet"], act: ["Get a licence", "Replace it"] },
+    facts: { one: "Fact", many: "facts", clear: ["Checked by the production", "Opinion, not a fact"],
              act: ["Check it with the producer", "Correct or remove it"] },
   };
   const FILTERS = [["all", "All"], ["open", "To check"], ["act", "Needs action"], ["cleared", "Cleared"]];
@@ -34,7 +34,6 @@
   const SEEK_STEP_S = 5;
   const TOAST_MS = 7000;
   const IDENTITY_KEY = "release-me-reviewer";
-  const SELECT_KEY = `release-me-selected-${report.job_id}`;
 
   let review = data.review;
   const reviewEnabled = data.review_enabled;
@@ -121,7 +120,7 @@
 
   const firstOpen = order.find(f => statusOf(f) === "open") || order[0];
   const state = { cat: firstOpen ? catOf(firstOpen) : CATS[0].id, selected: null, t: 0, showBoxes: true,
-                  asking: null, filter: "all", q: "", point: null };
+                  asking: null, view: "watch", picked: new Set(), scroll: null, filter: "all", q: "", point: null };
 
   // ---------------------------------------------------------------- reviewer identity
   function savedReviewer() {
@@ -309,7 +308,9 @@
         $("#resolution .reasons button").focus();
       } } }, label);
     return h("div", { class: "answers" }, answer("cleared", "It\u2019s cleared", true), answer("action_required", "Needs action", false),
-      h("button", { type: "button", class: "quiet", on: { click: () => walk(1) } }, "Skip for now"));
+      h("div", { class: "aside" }, h("button", { type: "button", class: "quiet", on: { click: () => walk(1) } }, "Skip for now"),
+        inCat(catOf(f)).length > 1 ? h("a", { class: "quiet link", href: `#signoff/${catOf(f)}` },
+          `See all ${inCat(catOf(f)).length} ${KIND[catOf(f)].many}`) : null));
   }
 
   function reasonForm(f) {
@@ -334,7 +335,7 @@
     const who = await ensureReviewer();
     if (!who) return;
     try {
-      review = await post("decisions", { finding_id: f.finding_id, decision, note, reviewer: who });
+      review = await post("decisions", { finding_ids: [f.finding_id], decision, note, reviewer: who });
     } catch (e) {
       if (error) error.textContent = e.message; else await tell("Not saved", e.message);
       return;
@@ -378,8 +379,9 @@
       copy = "The PDF is now the final report.";
       buttons.push(h("a", { class: "btn main", href: urls.pdf }, "Download the PDF"));
     } else {
-      if (reviewEnabled && row.signable) buttons.push(go(`Sign off ${cat.label}`, true, () => signOff(row)));
-      else if (reviewEnabled && row.signoff_stale) buttons.push(go("Re-open and sign again", true, () => reopen(row)));
+      if (reviewEnabled && !signed && !open.length && !act.length) {
+        buttons.push(h("a", { class: "btn main", href: `#signoff/${cat.id}` }, `Sign off ${cat.label}`));
+      }
       if (elsewhere) buttons.push(go(`Next: ${elsewhere.label}`, !buttons.length, () => openCategory(elsewhere.id)));
     }
     return [h("div", { class: "kick" }, h("span", { class: open.length || act.length ? "hot" : "dim" }, complete ? report.title : cat.label)),
@@ -446,8 +448,7 @@
       if (!who) return;
       try {
         await post(path, { ...body, reviewer: who });
-        try { sessionStorage.setItem(SELECT_KEY, f.finding_id); } catch { /* private mode */ }
-        location.reload();
+        location.reload(); // the address already names this person
       } catch (e) { error.textContent = e.message; }
     };
     const others = order.filter(g => g.finding_type === "person" && g !== f && !isSigned(catOf(g)));
@@ -496,14 +497,17 @@
     renderTime();
   }
 
+  // The same buttons in both views: each opens the sign-off page at that category.
   function renderTabs() {
-    $("#tabs").replaceChildren(...CATS.map((c) => {
+    document.querySelectorAll(".tabs").forEach(tabs => tabs.replaceChildren(...CATS.map((c) => {
       const open = inCat(c.id).filter(f => statusOf(f) !== "cleared").length;
       const row = rowOf(c.id), signed = row.signoff && !row.signoff_stale;
-      return h("button", { type: "button", "aria-pressed": String(state.cat === c.id), on: { click: () => openCategory(c.id) } },
+      return h("a", { href: `#signoff/${c.id}`, "aria-current": state.cat === c.id ? "true" : null },
         c.label, open ? h("sup", {}, open, h("span", { class: "sr" }, " to deal with")) : null,
         signed ? h("span", { class: "tickmark", title: "Signed off" }, icon("check"), h("span", { class: "sr" }, "signed off")) : null);
-    }));
+    })));
+    const now = $("#sections .tabs [aria-current]");
+    if (now && state.view === "signoff") now.scrollIntoView({ block: "nearest", inline: "center" });
   }
 
   const allBoxes = findings.flatMap(f => f.boxes.map(b => ({ t: b.t_s, x: b.x, y: b.y, w: b.w, h: b.h, fid: f.finding_id })))
@@ -575,6 +579,7 @@
   function select(id, focus = true) {
     const f = byId.get(id);
     Object.assign(state, { selected: id, cat: catOf(f), asking: null });
+    history.replaceState(null, "", `#${id}`); // so a reload, or coming back, lands on the same finding
     if (f.appearances.length) seek(clearestOf(f));
     if (still && frameUrl(f)) { still.src = frameUrl(f); still.alt = `Frame for ${f.label}`; }
     renderAll();
@@ -641,27 +646,202 @@
   }
 
   // ---------------------------------------------------------------- sign-off, top bar and audit
-  function renderSignoff() {
+  function renderBar() {
     if (!reviewEnabled) return;
     const o = review.overview;
     const signed = o.categories.filter(c => c.signoff && !c.signoff_stale).length;
     $("#review-pill").textContent = `${signed} of ${CATS.length} signed off`;
-    $("#to-signoff").hidden = o.complete;
+    const swap = $("#to-signoff"), signing = state.view === "signoff";
+    swap.textContent = signing ? "Watch" : o.complete ? "Signed off" : "Sign off";
+    swap.setAttribute("href", signing ? `#${state.selected || "watch"}` : `#signoff/${state.cat}`);
     $("#pdf-label").textContent = o.complete ? "Download PDF" : "Draft PDF";
-    $("#signoff").replaceChildren(h("div", { class: "signhead" }, h("h2", {}, o.complete ? "Signed off" : "Sign off"),
-      h("p", { class: "dim" }, o.complete ? "Every category is signed off. The PDF is now the final report."
-        : "Initial each category when you are happy with it. When all of them are done, the PDF becomes the final report."),
-      o.complete ? h("a", { class: "btn main", href: urls.pdf }, "Download the PDF") : null),
-    h("ul", { class: "signrows" }, o.categories.map((c) => {
-      const left = c.action_required + c.needs_review;
-      const say = c.signoff_stale ? h("span", { class: "hot" }, "This list changed after it was signed.")
-        : c.signoff ? `${c.signoff.initials}, ${when(c.signoff.signed_at)}`
-          : left ? h("button", { type: "button", class: "hot", on: { click: () => { openCategory(c.category); scrollTo({ top: 0 }); } } }, `${left} to deal with`)
-            : c.total ? "Ready to sign" : CATS.find(x => x.id === c.category).not_checked ? "Not checked by the scan" : "Nothing found";
-      return h("li", {}, h("strong", {}, c.label), h("span", { class: "dim" }, say),
-        c.signoff ? h("button", { type: "button", class: "btn", "aria-label": `Re-open ${c.label}`, on: { click: () => reopen(c) } }, "Re-open")
-          : h("button", { type: "button", class: "btn", disabled: !c.signable, "aria-label": `Sign off ${c.label}`, on: { click: () => signOff(c) } }, "Sign off"));
-    })));
+  }
+
+  // ---------------------------------------------------------------- the sign-off page
+  // What is still to check is split so that things needing the same answer sit together.
+  function openGroups(cat, open) {
+    const split = (tests) => {
+      const left = new Set(open);
+      return tests.map(([title, test]) => {
+        const items = [...left].filter(test);
+        items.forEach(f => left.delete(f));
+        return { title, items };
+      });
+    };
+    const verdict = (v) => (f) => f.attributes.verification === v;
+    const rest = () => true;
+    if (cat === "people") {
+      const [glimpses, ...named] = split([["Seen briefly or unclearly", isGroup], ["Check their age", ageUnsure],
+        ["May match a release form", f => f.release_match], ["No release form found", rest]]);
+      return [{ ...named[0], oneByOne: true }, ...named.slice(1), glimpses];
+    }
+    if (cat === "logos") return split([["Shop signs and names", f => f.attributes.brand_kind === "sign"], ["Logos and brands", rest]]).reverse();
+    if (cat === "facts") {
+      return split([["Sources disagree", verdict("disputed")], ["Some support, not enough", verdict("partially_verified")], ["Nothing found to support it", rest]]);
+    }
+    return [{ title: "To check", items: open }];
+  }
+
+  const ageUnsure = (f) => catOf(f) === "people" && f.flags.some(x => x.rule_id === "HSE-04");
+
+  function cardFacts(f) {
+    const a = f.attributes, seen = visitsOf(f).length;
+    const out = [];
+    if (f.release_match) out.push(`Could be ${f.release_match.full_name}, ${Math.round(f.release_match.confidence * 100)}%`);
+    else if (catOf(f) === "places") out.push(`${Math.round(f.confidence * 100)}% sure`);
+    if (ageUnsure(f)) out.push("Check their age");
+    if (seen) out.push(seen === 1 ? `Once, at ${tc(startOf(f))}` : isGroup(f) ? `${a.grouped} glimpses` : `${seen} times, ${seconds(screenTime(f))}`);
+    return out;
+  }
+
+  const nameOn = (f) => f.label.replace(/^(?:Unidentified|Incidental) person/, "Person").replace(/^Possibly /, "").replace(/ \(\d+%\)$/, "");
+  const canPick = () => reviewEnabled && !isSigned(state.cat);
+
+  function pickBox(f) {
+    if (!canPick()) return null;
+    const box = h("input", { type: "checkbox", value: f.finding_id, "aria-label": `Pick ${nameOn(f)}` });
+    box.checked = state.picked.has(f.finding_id);
+    box.addEventListener("change", () => { state.picked[box.checked ? "add" : "delete"](f.finding_id); syncPicks(); });
+    return box;
+  }
+  const watchLink = (f) => (f.appearances.length ? h("a", { class: "watch", href: `#${f.finding_id}`,
+    "aria-label": `Watch ${nameOn(f)}`, title: "Watch" }, icon("play")) : null);
+  const verdictOf = (f) => (review.decisions[f.finding_id]
+    ? h("small", { class: statusOf(f) === "act" ? "hot" : "dim" }, `${statusOf(f) === "act" ? "Needs action" : "Cleared"}: ${review.decisions[f.finding_id].note || review.decisions[f.finding_id].initials}`)
+    : null);
+
+  // People, logos, artwork and places are judged by eye, so each is a picture.
+  function pictureCard(f) {
+    const view = data.close_ups[f.finding_id];
+    const frame = h("span", { class: "pic" });
+    if (view) {
+      const img = h("img", { src: urls.frames + view.path, alt: "", loading: "lazy", decoding: "async" });
+      const cut = h("span", { class: "cut" }, img); // keeps the picture's own shape, so the outline sits true
+      cut.style.aspectRatio = view.ratio;
+      cut.style[view.ratio < 4 / 3 ? "height" : "width"] = "100%";
+      img.addEventListener("error", () => cut.remove());
+      frame.append(cut);
+      if (view.mark) {
+        const ring = h("i");
+        ["left", "top", "width", "height"].forEach((side, n) => { ring.style[side] = `${view.mark[n]}%`; });
+        cut.append(ring);
+      }
+    }
+    return h("li", { class: "card" }, h("label", {}, pickBox(f), frame,
+      h("strong", {}, nameOn(f)), h("small", { class: "dim" }, cardFacts(f).map(x => h("span", {}, x))), verdictOf(f)), watchLink(f));
+  }
+
+  // Facts and music are judged by reading, so each is a line with what was found under it.
+  function textCard(f) {
+    const a = f.attributes, isFact = catOf(f) === "facts";
+    const about = isFact ? [a.origin === "on_screen" ? "Shown on screen" : "Said", tc(startOf(f))]
+      : [a.composer && `Composer: ${a.composer}`, a.label, a.library, a.isrc, tc(startOf(f))].filter(Boolean);
+    const lead = isFact ? f.flags.find(x => x.rule_id === "HSE-03") : null;
+    return h("li", { class: "say" }, h("label", {}, pickBox(f), h("span", {}, h("strong", {}, isFact ? `\u201c${f.label}\u201d` : f.label),
+      h("small", { class: "dim" }, about.map(x => h("span", {}, x))), verdictOf(f))),
+    h("div", { class: "found" }, lead ? h("p", {}, lead.message) : null,
+      h("ul", {}, f.evidence.map(e => h("li", {}, h("span", { class: e.kind === "source_contradicts" ? "hot" : "dim" },
+        { source_contradicts: "Disagrees: ", source_supports: "Agrees: " }[e.kind] || ""), e.detail, safeLink(e.source_url))))), watchLink(f));
+  }
+
+  function wallGroup(title, items, { folded = false, oneByOne = false } = {}) {
+    if (!items.length) return null;
+    const cat = state.cat, reads = cat === "facts" || cat === "audio";
+    const list = h("ul", { class: reads ? "says" : "cards" }, items.map(reads ? textCard : pictureCard));
+    // Anyone who may be under 18 is picked one by one: nobody should clear a page of them with a single press.
+    const all = canPick() && cat !== "children" && !oneByOne && items.length > 1
+      ? h("button", { type: "button", class: "btn", "data-all": items.map(f => f.finding_id).join(" "),
+        on: { click: (e) => { e.preventDefault(); pickAll(items); } } }, `Select all ${items.length}`) : null;
+    const head = [h("h3", {}, title, " ", h("span", { class: "dim" }, items.length)), all];
+    if (!folded) return h("section", { class: "group" }, h("div", { class: "grouphead" }, head), list);
+    return h("details", { class: "group" }, h("summary", { class: "grouphead" }, head), list);
+  }
+
+  function renderWall() {
+    if (state.view !== "signoff") return;
+    const cat = CATS.find(c => c.id === state.cat), row = rowOf(cat.id), all = inCat(cat.id);
+    const of = (status) => all.filter(f => statusOf(f) === status);
+    const open = of("open"), act = of("act"), cleared = of("cleared");
+    const signed = row.signoff && !row.signoff_stale;
+    state.picked = new Set([...state.picked].filter(id => byId.has(id) && catOf(byId.get(id)) === cat.id && canPick()));
+    const were = cat.id === "facts" ? "were" : "was";
+    const say = row.signoff_stale ? "This list changed after it was signed. Re-open it to sign again."
+      : signed ? `Signed off by ${row.signoff.reviewer}, ${when(row.signoff.signed_at)}.`
+        : !all.length ? (cat.not_checked ? `${cat.label} ${were}n\u2019t checked by the scan. ${cat.not_checked} Check ${cat.id === "facts" ? "them" : "it"} yourself before you sign.` : "The scan found nothing here.")
+          : [open.length && `${open.length} to check`, act.length && `${act.length} ${act.length === 1 ? "needs" : "need"} action`, cleared.length && `${cleared.length} cleared`].filter(Boolean).join(", ") + ".";
+    const next = CATS.find(c => c.id !== cat.id && !(rowOf(c.id).signoff && !rowOf(c.id).signoff_stale));
+    const buttons = !reviewEnabled ? [] : row.signoff ? [
+      signed && review.overview.complete ? h("a", { class: "btn main", href: urls.pdf }, "Download the PDF")
+        : signed && next ? h("a", { class: "btn main", href: `#signoff/${next.id}` }, `Next: ${next.label}`) : null,
+      h("button", { type: "button", class: `btn${row.signoff_stale ? " main" : ""}`, on: { click: () => reopen(row) } }, "Re-open"),
+    ] : [h("button", { type: "button", class: "btn main", id: "sign", disabled: !row.signable, on: { click: () => signOff(row) } }, `Sign off ${cat.label}`)];
+    const y = scrollY;
+    $("#wall").replaceChildren(...[
+      h("header", { class: "wallhead" }, h("div", {}, h("h2", { tabIndex: -1 }, review.overview.complete ? "Every section is signed off." : cat.label), h("p", { class: "dim" }, say)),
+        h("div", { class: "actions" }, buttons)),
+      ...openGroups(cat.id, open).map(g => wallGroup(g.title, g.items, g)),
+      wallGroup("Needs action", act),
+      wallGroup("Cleared", cleared, { folded: open.length + act.length > 0 }),
+    ].filter(Boolean));
+    scrollTo({ top: y, behavior: "instant" });
+    syncPicks();
+  }
+
+  function pickAll(items) {
+    const every = items.every(f => state.picked.has(f.finding_id));
+    items.forEach(f => state.picked[every ? "delete" : "add"](f.finding_id));
+    syncPicks();
+  }
+
+  // Bring the ticks, the "select all" buttons and the tray into line with what is picked, without redrawing pictures.
+  function syncPicks() {
+    document.querySelectorAll("#wall input[type=checkbox]").forEach((box) => { box.checked = state.picked.has(box.value); });
+    document.querySelectorAll("#wall [data-all]").forEach((b) => {
+      const ids = b.dataset.all.split(" ");
+      b.textContent = ids.every(id => state.picked.has(id)) ? "Select none" : `Select all ${ids.length}`;
+    });
+    state.asking = null;
+    renderTray();
+  }
+
+  function renderTray() {
+    const tray = $("#tray"), n = state.picked.size, kind = KIND[state.cat];
+    tray.hidden = !n || state.view !== "signoff";
+    if (tray.hidden) { tray.replaceChildren(); return; }
+    const button = (text, main, run) => h("button", { type: "button", class: `btn${main ? " main" : ""}`, on: { click: run } }, text);
+    const say = h("strong", { role: "status" }, `${n} selected`);
+    if (!state.asking) {
+      const start = (decision) => () => { state.asking = decision; renderTray(); $("#tray .reasons button").focus(); };
+      tray.replaceChildren(say, button("Cleared", true, start("cleared")), button("Needs action", false, start("action_required")),
+        h("button", { type: "button", class: "quiet", on: { click: () => { state.picked.clear(); syncPicks(); } } }, "Cancel"));
+      return;
+    }
+    const clearing = state.asking === "cleared";
+    const own = h("input", { class: "field", type: "text", maxLength: 2000, "aria-label": "Your reason", placeholder: "Or write your own" });
+    const error = h("p", { class: "error", role: "alert" });
+    const send = (text) => (text.trim() ? decidePicked(state.asking, text.trim(), error) : (error.textContent = "Choose a reason or write one. It goes in the report."));
+    tray.replaceChildren(h("strong", {}, clearing ? `Why ${n === 1 ? "is it" : `are these ${n}`} cleared?` : `What do${n === 1 ? "es it" : ` these ${n}`} need?`),
+      h("div", { class: "reasons" }, (clearing ? kind.clear : kind.act).map(text => button(text, false, () => send(text)))),
+      h("form", { class: "own", on: { submit: (e) => { e.preventDefault(); send(own.value); } } }, own, h("button", { class: "btn main" }, "Save"),
+        button("Back", false, () => { state.asking = null; renderTray(); })), error);
+  }
+
+  async function decidePicked(decision, note, error) {
+    const who = await ensureReviewer();
+    if (!who) return;
+    const ids = [...state.picked];
+    try {
+      review = await post("decisions", { finding_ids: ids, decision, note, reviewer: who });
+    } catch (e) { error.textContent = e.message; return; }
+    state.picked.clear();
+    renderAll();
+    $("#wall h2").focus({ preventScroll: true });
+    toast(`${ids.length === 1 ? nameOn(byId.get(ids[0])) : `${ids.length} ${KIND[state.cat].many}`}: ${decision === "cleared" ? "cleared" : "needs action"}.`,
+      "Change it", () => {
+        state.picked = new Set(ids);
+        document.querySelectorAll("#wall details").forEach((d) => { if (ids.some(id => d.querySelector(`[value="${id}"]`))) d.open = true; });
+        syncPicks();
+      });
   }
 
   async function signOff(c) {
@@ -693,16 +873,17 @@
   }
 
   async function act(path, body) {
-    try { review = await post(path, body); renderAll(); } catch (e) { await tell("Not done", e.message); }
+    try { review = await post(path, body); $("#toast").hidden = true; renderAll(); } catch (e) { await tell("Not done", e.message); }
   }
 
+  const onWhat = (target) => (target.split(", ").length > 3 ? `${target.split(", ").length} findings` : target);
   function renderAudit() {
     if (!reviewEnabled) return;
     $("#audit-count").textContent = String(review.audit.length);
     $("#audit-body").replaceChildren(review.audit.length ? h("table", {},
       h("thead", {}, h("tr", {}, ["When", "Who", "Action", "Target", "Detail"].map(x => h("th", {}, x)))),
       h("tbody", {}, [...review.audit].reverse().map(e => h("tr", {}, h("td", {}, when(e.at)),
-        h("td", {}, `${e.reviewer} (${e.initials})`), h("td", {}, e.action), h("td", {}, e.target), h("td", {}, e.detail)))))
+        h("td", {}, `${e.reviewer} (${e.initials})`), h("td", {}, e.action), h("td", {}, onWhat(e.target)), h("td", {}, e.detail)))))
       : h("p", { class: "dim" }, "Nothing recorded yet."));
   }
 
@@ -716,7 +897,7 @@
 
   // ---------------------------------------------------------------- wiring and first render
   function renderAll() {
-    renderAsk(); renderDetail(); renderLine(); renderTabs(); renderList(); renderSignoff(); renderAudit();
+    renderAsk(); renderDetail(); renderLine(); renderTabs(); renderList(); renderBar(); renderWall(); renderAudit();
   }
 
   $("#open-list").addEventListener("click", () => openList());
@@ -739,10 +920,35 @@
     else if (e.key === "ArrowRight" || e.key === "ArrowLeft") walk(e.key === "ArrowRight" ? 1 : -1);
   });
 
+  // The address says what is on screen: #signoff/people is that section of the sign-off page, #P003 is one finding.
+  function route() {
+    const [page, cat] = location.hash.slice(1).split("/");
+    const signing = page === "signoff";
+    if (state.view === "signoff" && !signing) state.scroll = { cat: state.cat, y: scrollY };
+    const back = signing && state.view === "watch" && state.scroll && state.scroll.cat === cat ? state.scroll.y : 0;
+    const moved = state.view !== (signing ? "signoff" : "watch") || state.cat !== cat;
+    state.view = signing ? "signoff" : "watch";
+    $("#watch").hidden = signing;
+    $("#sections").hidden = !signing;
+    $("#toast").hidden = true;
+    if (signing) {
+      if (video) video.pause();
+      if (CATS.some(c => c.id === cat)) state.cat = cat;
+      if (!state.selected || catOf(byId.get(state.selected)) !== state.cat) state.selected = null;
+      if (moved) state.picked.clear();
+      renderAll();
+      if (moved) scrollTo({ top: back, behavior: "instant" });
+      return;
+    }
+    const start = byId.has(page) ? byId.get(page) : firstOpen;
+    if (start && (byId.has(page) || statusOf(start) === "open" || !reviewEnabled)) select(start.finding_id, false); else renderAll();
+    scrollTo({ top: 0, behavior: "instant" });
+  }
+
   wirePlayer();
   renderAvatar();
   renderKeyPoints();
-  let saved = null;
-  try { saved = sessionStorage.getItem(SELECT_KEY); sessionStorage.removeItem(SELECT_KEY); } catch { /* private mode */ }
-  if (saved && byId.has(saved)) select(saved, false); else if (firstOpen && (statusOf(firstOpen) === "open" || !reviewEnabled)) select(firstOpen.finding_id, false); else renderAll();
+  addEventListener("hashchange", route);
+  history.scrollRestoration = "manual";
+  route();
 })();

@@ -31,11 +31,28 @@ part of the adult list.
 * **The line** under the player is the programme from start to finish. An orange mark is waiting for a decision, grey is
   settled, white is the finding on screen now. Clicking a mark opens it; clicking elsewhere, or the arrow keys, moves the
   player.
+* The category buttons, **See all** and **Sign off** open the sign-off page.
 * **Full list** opens everything found, with filters and a search.
 * Rows that gather many small things (such as faces seen only briefly) are asked about last.
 * A category the scan could not look at (music without a recognition service, facts without a checking service) says
   **wasn't checked**, never that nothing was found.
 * What the scan cost us to run is shown only when sign-in is off (`RELEASE_ME_AUTH_MODE=dev`), never to a customer.
+
+## The sign-off page
+
+Sign-off has its own page (`/jobs/{id}/report#signoff/people`), one category at a time, with the same category buttons
+along the top. It shows everything in the category at once, so a programme with hundreds of people is not answered one
+question at a time.
+
+* **People, children, logos, artwork and places** are close-up pictures cut from the scan's clearest frame, with the
+  logo or item outlined. The button on a picture opens that moment in the player; Back returns to the same spot.
+* **Facts and music** are lists. A fact shows each source that agrees or disagrees with it, with a link.
+* What is still to check is grouped by the answer it is likely to need: people by whether a release form may match,
+  facts by whether sources disagree, support it in part, or were not found.
+* Pick any number, or a whole group with **Select all**, then answer once with one reason.
+* **Anyone who may be under 18 has no Select all.** Possible children, and people whose age needs checking (HSE-04),
+  are picked one by one.
+* The category is signed here too, and the button then leads to the next unsigned one.
 
 ## Decisions
 
@@ -47,6 +64,8 @@ or their own words. Either way it is recorded as their note.
   *needs action*, and it then blocks the sign-off until it is cleared.
 * A note is required to mark a finding as needing action, to clear a finding the scan did not rate
   cleared, and to clear any finding that carries a high-severity rule flag.
+* One decision can cover many findings. It is all or nothing: if any of them cannot take it (needs a note, already
+  signed, does not exist) none is changed. The audit trail keeps one entry that names every finding.
 * Re-deciding is allowed until the category is signed. Every decision is kept in the audit
   trail; nothing is edited or deleted.
 
@@ -163,7 +182,8 @@ If WeasyPrint cannot load, the endpoint answers `503` with the reason; the rest 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/jobs/{id}/review` | Overview, decisions, audit trail, plus each finding's category, status and whether clearing it needs a note |
-| `POST` | `/api/jobs/{id}/review/decisions` | `{finding_id, decision: cleared \| action_required, note, reviewer: {name, initials}}` |
+| `GET` | `/api/jobs/{id}/frames/{n}/close-up?x&y&w&h` | Part of a sampled frame as a small JPEG; the numbers are shares of the frame |
+| `POST` | `/api/jobs/{id}/review/decisions` | `{finding_ids: [...], decision: cleared \| action_required, note, reviewer: {name, initials}}` |
 | `POST` | `/api/jobs/{id}/review/signoffs` | `{category, confirm: true, reviewer}` |
 | `POST` | `/api/jobs/{id}/review/merges` | `{keep_id, absorb_id, reason, reviewer}`: treat two people as one |
 | `POST` | `/api/jobs/{id}/review/unmerge` | `{finding_id (the absorbed one), reason, reviewer}` |

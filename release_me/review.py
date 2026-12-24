@@ -38,6 +38,7 @@ from .models import ClearanceStatus, Finding, FindingType, Report, Severity, utc
 from .storage import JobStore
 
 NOTE_MAX_CHARS = 2000
+MAX_DECIDED_TOGETHER = 10_000  # far above any programme's list; only there to refuse nonsense
 
 
 class Category(str, Enum):
@@ -229,7 +230,7 @@ class ReviewState(BaseModel):
 
 
 class DecisionRequest(BaseModel):
-    finding_id: str
+    finding_ids: list[str] = Field(min_length=1, max_length=MAX_DECIDED_TOGETHER)
     decision: Decision
     note: str = ""
     reviewer: ReviewerInput
@@ -386,29 +387,36 @@ class ReviewStore:
     # ---- actions
     def decide(self, report: Report, finding_id: str, decision: Decision, note: str,
                reviewer: Reviewer) -> Review:
+        return self.decide_together(report, [finding_id], decision, note, reviewer)
+
+    def decide_together(self, report: Report, finding_ids: list[str], decision: Decision, note: str,
+                        reviewer: Reviewer) -> Review:
+        """One decision, with one note, on several findings. If any of them cannot take it, none is changed."""
         note = note.strip()
+        wanted = list(dict.fromkeys(finding_ids))
         if len(note) > NOTE_MAX_CHARS:
             raise ReviewError(f"Notes are limited to {NOTE_MAX_CHARS} characters.", status=422)
         with self._lock:
             review = self.load(report.job_id)
-            finding = next((f for f in self._view(report, review).findings
-                            if f.finding_id == finding_id), None)
-            if finding is None:
-                raise ReviewError("That finding does not exist in this report.", status=404)
-            if note_required(finding, decision) and not note:
-                raise ReviewError("A note is required for this decision.", status=422)
-            category = category_of(finding)
-            if category in review.signoffs:
-                raise ReviewError(
-                    f"{CATEGORY_LABELS[category]} is signed off. Re-open it before changing a decision.")
-            review.decisions[finding_id] = FindingDecision(
-                finding_id=finding_id, decision=decision, note=note,
-                reviewer=reviewer.name, initials=reviewer.initials,
-                user_id=reviewer.user_id)
+            listed = {f.finding_id: f for f in self._view(report, review).findings}
+            for finding_id in wanted:
+                finding = listed.get(finding_id)
+                if finding is None:
+                    raise ReviewError("That finding does not exist in this report.", status=404)
+                if note_required(finding, decision) and not note:
+                    raise ReviewError("A note is required for this decision.", status=422)
+                category = category_of(finding)
+                if category in review.signoffs:
+                    raise ReviewError(
+                        f"{CATEGORY_LABELS[category]} is signed off. Re-open it before changing a decision.")
+                review.decisions[finding_id] = FindingDecision(
+                    finding_id=finding_id, decision=decision, note=note,
+                    reviewer=reviewer.name, initials=reviewer.initials,
+                    user_id=reviewer.user_id)
             review.audit.append(AuditEvent(
                 action="decision", reviewer=reviewer.name, initials=reviewer.initials,
                 user_id=reviewer.user_id,
-                target=finding_id, detail=f"{decision.value}: {note}" if note else decision.value))
+                target=", ".join(wanted), detail=f"{decision.value}: {note}" if note else decision.value))
             self._write(review)
             return review
 

@@ -14,6 +14,7 @@ from .redaction import build_redaction_list
 from .review import CATEGORY_LABELS, Category, ReviewState, static_state
 from .rules import RULES
 from .series import SeriesReport
+from .shots import close_up
 from .summary import key_points, split_notices, visits
 
 _env = Environment(
@@ -60,6 +61,16 @@ def _not_checked(category: Category, notices: list[str]) -> str | None:
     return next((n for n in notices if opening and n.startswith(opening)), None)
 
 
+def _close_ups(report: Report, aspect: float) -> dict[str, dict[str, object]]:
+    """Where each finding's card gets its picture, and where on that picture the thing itself is."""
+    found = {f.finding_id: close_up(f, report.frame_times, aspect) for f in report.findings}
+    return {fid: {"path": f"{c.frame_index}/close-up?" + "&".join(
+                      f"{k}={v:.4f}" for k, v in zip("xywh", c.area, strict=True)),
+                  "ratio": round(c.area[2] * aspect / c.area[3], 4),
+                  "mark": c.mark and [round(100 * v, 2) for v in c.mark]}
+            for fid, c in found.items() if c is not None}
+
+
 def render_html(
     report: Report,
     frame_url_prefix: str | None = None,
@@ -88,6 +99,7 @@ def render_html(
     state = review if review is not None else static_state(report)
     urls = {"home": home_url, "episode": episode_url, "frames": frame_url_prefix, "proxy": proxy_url,
             "review": review_url, "redactions": redaction_url, "pdf": pdf_url}
+    width, height = report.media.width, report.media.height
     page = {
         "report": report.model_dump(mode="json"),
         "review": state.model_dump(mode="json"),
@@ -98,11 +110,11 @@ def render_html(
                        for c, label in CATEGORY_LABELS.items()],
         "icons": ICONS,
         "key_points": [p.model_dump(mode="json") for p in key_points(report)],
+        "close_ups": _close_ups(report, width / height if width and height else 16 / 9) if frame_url_prefix else {},
         "visits": {f.finding_id: [[a.start_s, a.end_s] for a in visits(f)] for f in report.findings},
         "urls": urls,
     }
     gaps, scan_notes = split_notices(report.notices)
-    width, height = report.media.width, report.media.height
     return _env.get_template("report.html").render(
         report=report, page=page, urls=urls, review_enabled=review_enabled,
         title=report.title, css=_asset("brand.css"), page_css=_asset("report.css"), js=_asset("report.js"),

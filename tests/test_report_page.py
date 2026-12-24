@@ -73,7 +73,7 @@ def test_read_only_page_has_no_review_controls() -> None:
     page = render_html(_report())
     data = _data(page)
     assert data["review_enabled"] is False
-    assert 'id="signoff"' not in page and 'id="pdf-link"' not in page
+    assert 'id="to-signoff"' not in page and 'id="pdf-link"' not in page
     assert data["review"]["buckets"] == {"F1": "needs_review"}
     assert data["review"]["categories"] == {"F1": "children"}  # server decides, page doesn't
 
@@ -88,7 +88,7 @@ def test_review_page_has_signoff_pdf_link_and_review_copy(tmp_path: Path) -> Non
         review_url="/api/jobs/j1/review", proxy_url="/api/jobs/j1/proxy", pdf_url="/api/jobs/j1/report.pdf")
     data = _data(page)
     assert data["review_enabled"] is True
-    assert 'id="signoff"' in page and 'href="/api/jobs/j1/report.pdf"' in page
+    assert 'id="to-signoff"' in page and 'href="/api/jobs/j1/report.pdf"' in page
     assert '<video id="player" src="/api/jobs/j1/proxy"' in page and 'id="still"' not in page
     assert [c["id"] for c in data["categories"]] == [c.value for c in Category]
     assert data["rules"]["HSE-01"]["clause"]  # flags can quote their rule in the page

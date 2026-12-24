@@ -125,7 +125,7 @@ def test_pdf_endpoint_returns_draft_then_final(tmp_path: Path, sample_video: Pat
     who = {"name": "Alex Reviewer", "initials": "AR"}
     for f in report.findings:
         client.post(f"/api/jobs/{jid}/review/decisions", json={
-            "finding_id": f.finding_id, "decision": "cleared", "note": "ok", "reviewer": who})
+            "finding_ids": [f.finding_id], "decision": "cleared", "note": "ok", "reviewer": who})
     for c in Category:
         client.post(f"/api/jobs/{jid}/review/signoffs",
                     json={"category": c.value, "confirm": True, "reviewer": who})

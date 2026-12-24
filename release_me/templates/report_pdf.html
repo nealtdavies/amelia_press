@@ -153,7 +153,7 @@
 {% if audit %}
 <table>
   <thead><tr><th style="width:22%">When</th><th style="width:20%">Who</th><th style="width:12%">Action</th><th style="width:12%">Target</th><th>Detail</th></tr></thead>
-  <tbody>{% for e in audit %}<tr><td>{{ stamp(e.at) }}</td><td>{{ e.reviewer }} ({{ e.initials }})</td><td>{{ e.action }}</td><td class="mono">{{ e.target }}</td><td>{{ e.detail }}</td></tr>{% endfor %}</tbody>
+  <tbody>{% for e in audit %}<tr><td>{{ stamp(e.at) }}</td><td>{{ e.reviewer }} ({{ e.initials }})</td><td>{{ e.action }}</td>{% set ids = e.target.split(", ") %}<td class="mono">{{ e.target if ids|length <= 3 else ids|length ~ " findings" }}</td><td>{{ e.detail }}</td></tr>{% endfor %}</tbody>
 </table>
 {% else %}<p class="muted">No reviewer actions have been recorded.</p>{% endif %}
 

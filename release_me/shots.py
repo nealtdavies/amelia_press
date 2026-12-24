@@ -26,17 +26,33 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from .masking import mask_rect
-from .models import Box, Finding, Report, Severity
+from .models import Box, Finding, FindingType, Report, Severity
 from .review import Bucket, Category, ReviewState
 
 MAX_SHOTS = 250  # a 3-hour show can have thousands of findings; a PDF of them would be unusable
 SHOT_WIDTH_PX = 480
+# Cards on the sign-off page: a close-up a reviewer can judge at a glance, with enough around it to place it.
+CARD_WIDTH_PX = 400
+CARD_ASPECT = 4 / 3
+FACE_ROOM = 2.6  # the picture is this many times the height of the face
+ITEM_ROOM = 1.8
+MIN_CLOSE_UP = 0.3  # of the frame's height: closer than this is only blur
+WHOLE_FRAME_SHARE = 0.5  # a finding that fills this much of the frame is shown whole
 JPEG_QUALITY = 70
 CATEGORY_RGB: dict[Category, tuple[int, int, int]] = {
     Category.LOGOS: (222, 172, 79), Category.UNIDENTIFIED: (217, 123, 181), Category.PEOPLE: (90, 149, 217),
     Category.CHILDREN: (231, 133, 138), Category.ARTWORK: (168, 136, 223),
     Category.AUDIO: (80, 185, 169), Category.PLACES: (164, 170, 180), Category.FACTS: (164, 170, 180),
 }
+
+
+@dataclass(frozen=True)
+class CloseUp:
+    """Where to cut a card's picture from a frame. Everything is a share: of the frame, then of the cut-out."""
+
+    frame_index: int
+    area: tuple[float, float, float, float]  # left, top, width, height
+    mark: tuple[float, float, float, float] | None  # the thing itself, where it needs pointing out
 
 
 @dataclass(frozen=True)
@@ -80,6 +96,44 @@ def pick_shot(finding: Finding, frame_times: list[float]) -> Shot | None:
         known = frame_times[index] if index < len(frame_times) else None
         return Shot(index, known, ())
     return None
+
+
+def close_up(finding: Finding, frame_times: list[float], aspect: float) -> CloseUp | None:
+    """The part of the scan's clearest frame that shows the finding, for its card on the sign-off page."""
+    shot = pick_shot(finding, frame_times)
+    thumb = finding.attributes.get("thumbnail_frame", "")
+    if thumb.isdigit() and frame_times and int(thumb) < len(frame_times):
+        here = tuple(b for b in finding.boxes if _nearest(frame_times, b.t_s) == int(thumb))
+        if here or shot is None:
+            shot = Shot(int(thumb), frame_times[int(thumb)], here)
+    if shot is None:
+        return None
+    subject = max(shot.boxes, key=lambda b: b.w * b.h, default=None)
+    if subject is None or subject.w * subject.h >= WHOLE_FRAME_SHARE:
+        return CloseUp(shot.frame_index, (0.0, 0.0, 1.0, 1.0), None)
+    person = finding.finding_type is FindingType.PERSON
+    # Tall enough to hold the subject both ways round, with room around it.
+    fit = max(subject.h, subject.w * aspect / CARD_ASPECT)
+    height = min(1.0, max(MIN_CLOSE_UP, fit * (FACE_ROOM if person else ITEM_ROOM)))
+    width = min(1.0, max(subject.w, height * CARD_ASPECT / aspect))  # a wide banner is shown whole, not cut to the card
+    left = min(max(subject.x + subject.w / 2 - width / 2, 0.0), 1 - width)
+    top = min(max(subject.y + subject.h / 2 - height / 2, 0.0), 1 - height)
+    mark = None if person else ((subject.x - left) / width, (subject.y - top) / height,
+                                subject.w / width, subject.h / height)
+    return CloseUp(shot.frame_index, (left, top, width, height), mark)
+
+
+def crop_frame(path: Path, area: tuple[float, float, float, float]) -> bytes:
+    """``area`` (left, top, width, height, each a share of the frame) as a small JPEG."""
+    left, top, width, height = area
+    with Image.open(path) as source:
+        w, h = source.size
+        box = (round(left * w), round(top * h), round(min(1.0, left + width) * w), round(min(1.0, top + height) * h))
+        image = source.convert("RGB").crop((box[0], box[1], max(box[2], box[0] + 1), max(box[3], box[1] + 1)))
+    image.thumbnail((CARD_WIDTH_PX, CARD_WIDTH_PX), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    return out.getvalue()
 
 
 def render_shot(path: Path, boxes: tuple[Box, ...], rgb: tuple[int, int, int],

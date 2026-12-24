@@ -91,7 +91,7 @@ def test_signing_everything_through_the_api_completes_the_review(job) -> None:
     # Clear every finding, as a reviewer would, with a note.
     for finding in report.findings:
         resp = client.post(f"{base}/decisions", json={
-            "finding_id": finding.finding_id, "decision": "cleared",
+            "finding_ids": [finding.finding_id], "decision": "cleared",
             "note": "Checked against the paperwork.", "reviewer": WHO})
         assert resp.status_code == 200, resp.text
     for category in Category:
@@ -111,13 +111,13 @@ def test_error_statuses(job) -> None:
     base = f"/api/jobs/{job_id}/review"
     fid = report.findings[0].finding_id
     post = client.post
-    assert post(f"{base}/decisions", json={"finding_id": "F999", "decision": "cleared",
+    assert post(f"{base}/decisions", json={"finding_ids": ["F999"], "decision": "cleared",
                                            "note": "x", "reviewer": WHO}).status_code == 404
-    assert post(f"{base}/decisions", json={"finding_id": fid, "decision": "action_required",
+    assert post(f"{base}/decisions", json={"finding_ids": [fid], "decision": "action_required",
                                            "note": "", "reviewer": WHO}).status_code == 422
-    assert post(f"{base}/decisions", json={"finding_id": fid, "decision": "maybe",
+    assert post(f"{base}/decisions", json={"finding_ids": [fid], "decision": "maybe",
                                            "note": "x", "reviewer": WHO}).status_code == 422
-    assert post(f"{base}/decisions", json={"finding_id": fid, "decision": "cleared", "note": "x",
+    assert post(f"{base}/decisions", json={"finding_ids": [fid], "decision": "cleared", "note": "x",
                                            "reviewer": {"name": "A", "initials": "1"}}
                 ).status_code == 422
     assert post(f"{base}/signoffs", json={"category": "logos", "confirm": False,
@@ -133,16 +133,16 @@ def test_reopening_allows_a_changed_decision_and_is_audited(job) -> None:
     cat = category_of(member)
     for f in report.findings:
         if category_of(f) is cat:
-            client.post(f"{base}/decisions", json={"finding_id": f.finding_id,
+            client.post(f"{base}/decisions", json={"finding_ids": [f.finding_id],
                         "decision": "cleared", "note": "ok", "reviewer": WHO})
     assert client.post(f"{base}/signoffs", json={"category": cat.value, "confirm": True,
                                                  "reviewer": WHO}).status_code == 200
-    locked = client.post(f"{base}/decisions", json={"finding_id": member.finding_id,
+    locked = client.post(f"{base}/decisions", json={"finding_ids": [member.finding_id],
                          "decision": "action_required", "note": "second thoughts", "reviewer": WHO})
     assert locked.status_code == 409 and CATEGORY_LABELS[cat] in locked.json()["detail"]
     assert client.post(f"{base}/reopen", json={"category": cat.value, "reason": "New info",
                                                "reviewer": WHO}).status_code == 200
-    assert client.post(f"{base}/decisions", json={"finding_id": member.finding_id,
+    assert client.post(f"{base}/decisions", json={"finding_ids": [member.finding_id],
                        "decision": "action_required", "note": "second thoughts",
                        "reviewer": WHO}).status_code == 200
     actions = [e["action"] for e in client.get(base).json()["audit"]]
@@ -186,3 +186,57 @@ def test_unmerging_something_never_merged_is_a_404(job) -> None:
     resp = client.post(f"/api/jobs/{job_id}/review/unmerge",
                        json={"finding_id": "nope", "reason": "x", "reviewer": WHO})
     assert resp.status_code == 404
+
+
+def test_one_decision_can_cover_many_findings(job) -> None:
+    client, job_id, report = job
+    base = f"/api/jobs/{job_id}/review"
+    ids = [f.finding_id for f in report.findings]
+    assert len(ids) > 3
+    body = {"finding_ids": [*ids, ids[0]], "decision": "cleared", "note": "Forms held", "reviewer": WHO}
+    state = client.post(f"{base}/decisions", json=body).json()
+    assert set(state["decisions"]) == set(ids) and {d["note"] for d in state["decisions"].values()} == {"Forms held"}
+    assert state["overview"]["cleared"] == len(ids)
+    assert [e["target"] for e in state["audit"]] == [", ".join(ids)]  # one entry, naming each finding once
+
+
+def test_a_decision_on_many_is_all_or_nothing(job) -> None:
+    client, job_id, report = job
+    base = f"/api/jobs/{job_id}/review"
+    ids = [f.finding_id for f in report.findings]
+
+    def refused(finding_ids: list[str], note: str = "ok") -> int:
+        before = client.get(base).json()
+        status = client.post(f"{base}/decisions", json={
+            "finding_ids": finding_ids, "decision": "cleared", "note": note, "reviewer": WHO}).status_code
+        assert client.get(base).json() == before
+        return status
+
+    assert refused([*ids, "F999"]) == 404
+    assert refused(ids, note="") == 422  # some of them cannot be cleared without a reason
+    assert refused([]) == 422
+
+
+def test_a_signed_category_refuses_a_decision_that_reaches_into_it(job) -> None:
+    client, job_id, report = job
+    base = f"/api/jobs/{job_id}/review"
+    cat = category_of(report.findings[0])
+    mine = [f.finding_id for f in report.findings if category_of(f) is cat]
+    rest = [f.finding_id for f in report.findings if category_of(f) is not cat]
+    body = {"decision": "cleared", "note": "ok", "reviewer": WHO}
+    client.post(f"{base}/decisions", json={"finding_ids": mine, **body})
+    client.post(f"{base}/signoffs", json={"category": cat.value, "confirm": True, "reviewer": WHO})
+    assert client.post(f"{base}/decisions", json={"finding_ids": [*rest, mine[0]], **body}).status_code == 409
+    assert set(client.get(base).json()["decisions"]) == set(mine)
+
+
+def test_close_ups_are_small_and_only_for_frames_that_exist(job) -> None:
+    client, job_id, _ = job
+    base = f"/api/jobs/{job_id}/frames"
+    whole = client.get(f"{base}/0")
+    part = client.get(f"{base}/0/close-up", params={"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5})
+    assert part.status_code == 200 and part.headers["content-type"] == "image/jpeg"
+    assert part.headers["cache-control"].startswith("private") and part.content != whole.content
+    assert client.get(f"{base}/9999/close-up", params={"x": 0, "y": 0, "w": 1, "h": 1}).status_code == 404
+    for bad in ({"x": -1}, {"w": 0}, {"h": 2}, {"y": "nan"}):
+        assert client.get(f"{base}/0/close-up", params={"x": 0, "y": 0, "w": 1, "h": 1, **bad}).status_code == 422

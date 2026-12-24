@@ -11,9 +11,9 @@
   <span class="push wide" id="review-pill"></span>
   {% if urls.pdf %}<a class="wide" id="pdf-link" href="{{ urls.pdf }}"><span id="pdf-label">Download PDF</span></a>{% endif %}
   <button type="button" id="avatar">Your initials</button>
-  {% if review_enabled %}<a class="btn wide" id="to-signoff" href="#signoff">Sign off</a>{% endif %}
+  {% if review_enabled %}<a class="btn" id="to-signoff" href="#signoff">Sign off</a>{% endif %}
 </nav>
-<main>
+<main id="watch">
   <h1 class="sr">{{ report.title }}</h1>
   <div class="stage">
     <div class="player">
@@ -32,7 +32,7 @@
 
   <div class="line" id="line" role="slider" tabindex="0" aria-label="Programme timeline" aria-valuemin="0" aria-valuemax="{{ report.media.duration_s|round|int }}" aria-valuenow="0"></div>
   <div class="ends num" aria-hidden="true"><span>00:00:00</span><span>{{ timecode_total }}</span></div>
-  <div class="tabrow"><div class="tabs" id="tabs" role="group" aria-label="Categories"></div>
+  <div class="tabrow"><nav class="tabs" aria-label="Sign-off sections"></nav>
     <button type="button" class="btn" id="open-list">Full list</button></div>
 
   <section class="why" id="detail" aria-label="Evidence"></section>
@@ -41,8 +41,6 @@
     <div><h2>At a glance</h2><ul id="keypoints"></ul></div>
     {% if gaps %}<div><h2>Not covered by this scan</h2><ul class="gaps">{% for notice in gaps %}<li>{{ notice }}</li>{% endfor %}</ul></div>{% endif %}
   </section>
-
-  {% if review_enabled %}<section id="signoff" aria-label="Reviewer sign-off"></section>{% endif %}
 
   <section class="more">
     <h2 class="sr">Behind this report</h2>
@@ -72,6 +70,13 @@
     {% if review_enabled %}<details><summary>Audit trail <span class="dim" id="audit-count"></span></summary><div id="audit-body"></div></details>{% endif %}
   </section>
   <p class="foot dim">The scan finds things to check. A person always makes the decision.</p>
+</main>
+
+<main id="sections" hidden>
+  <h1 class="sr">Sign off {{ report.title }}</h1>
+  <nav class="tabs large" aria-label="Sign-off sections"></nav>
+  <div id="wall"></div>
+  <section class="tray" id="tray" aria-label="What you have picked" hidden></section>
 </main>
 
 <dialog class="panel" id="list" aria-label="Everything found">

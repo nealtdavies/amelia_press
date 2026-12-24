@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -46,11 +47,15 @@ from .review import (
     UnmergeRequest,
 )
 from .series import SeriesReport, build_series_report
+from .shots import crop_frame, frame_path
 from .site import site_router
 from .storage import JobStore
 from .uploads import MAX_FORM_BYTES, extension, save_upload
 
 log = logging.getLogger(__name__)
+CLOSE_UP_CACHE = "private, max-age=3600"  # the viewer's own browser only; the frame behind it never changes
+Share = Annotated[float, Query(ge=0, le=1)]
+Size = Annotated[float, Query(gt=0, le=1)]
 
 
 @contextmanager
@@ -304,7 +309,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def post_decision(job_id: str, user: Member, body: DecisionRequest) -> ReviewState:
         report = _report_or_404(job_id, user)
         with _review_errors_as_http():
-            reviews.decide(report, body.finding_id, body.decision, body.note, _reviewer(user, body.reviewer))
+            reviews.decide_together(report, body.finding_ids, body.decision, body.note,
+                                    _reviewer(user, body.reviewer))
         return reviews.state(report)
 
     @app.post("/api/jobs/{job_id}/review/signoffs")
@@ -335,13 +341,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             reviews.reopen(report, body.category, body.reason, _reviewer(user, body.reviewer))
         return reviews.state(report)
 
-    @app.get("/api/jobs/{job_id}/frames/{index}")
-    def get_frame(job_id: str, index: int, user: Member) -> FileResponse:
+    def _frame_or_404(job_id: str, index: int, user: User) -> Path:
         _job_or_404(job_id, user)
-        path = store.job_dir(job_id) / "frames" / f"frame_{index + 1:06d}.jpg"
+        path = frame_path(store.job_dir(job_id) / "frames", index)
         if index < 0 or not path.is_file():
             raise HTTPException(404, "Frame not found")
-        return FileResponse(path, media_type="image/jpeg")
+        return path
+
+    @app.get("/api/jobs/{job_id}/frames/{index}")
+    def get_frame(job_id: str, index: int, user: Member) -> FileResponse:
+        return FileResponse(_frame_or_404(job_id, index, user), media_type="image/jpeg")
+
+    @app.get("/api/jobs/{job_id}/frames/{index}/close-up")
+    def get_close_up(job_id: str, index: int, user: Member, x: Share, y: Share, w: Size, h: Size) -> Response:
+        """Part of a frame, small enough for a page that shows hundreds of them."""
+        picture = crop_frame(_frame_or_404(job_id, index, user), (x, y, w, h))
+        return Response(picture, media_type="image/jpeg", headers={"Cache-Control": CLOSE_UP_CACHE})
 
     @app.get("/api/series")
     def get_series(user: Member, name: str = Query(..., min_length=1, max_length=200)) -> SeriesReport:

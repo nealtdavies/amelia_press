@@ -19,7 +19,17 @@ from release_me.models import (
     TimeRange,
 )
 from release_me.review import ReviewStore
-from release_me.shots import SHOT_WIDTH_PX, build_shots, frame_path, pick_shot, render_shot
+from release_me.shots import (
+    CARD_ASPECT,
+    CARD_WIDTH_PX,
+    SHOT_WIDTH_PX,
+    build_shots,
+    close_up,
+    crop_frame,
+    frame_path,
+    pick_shot,
+    render_shot,
+)
 from release_me.storage import JobStore
 
 TIMES = [0.0, 2.0, 4.0, 6.0]
@@ -181,3 +191,43 @@ def test_a_child_with_no_box_to_cover_gets_no_picture(tmp_path: Path) -> None:
     state = _state(tmp_path, report)
     shots = build_shots(report, state, _white_frames(tmp_path / "frames"))
     assert list(shots.images) == ["F2"] and shots.eligible == 1
+
+
+WIDE = 16 / 9
+
+
+@pytest.mark.parametrize("box", [_box(2.0, 0.45, 0.4, 0.05, 0.1), _box(2.0, 0.0, 0.0, 0.1, 0.2),
+                                 _box(2.0, 0.9, 0.85, 0.1, 0.15), _box(2.0, 0.1, 0.4, 0.8, 0.1)])
+def test_a_close_up_holds_the_whole_subject_and_stays_inside_the_frame(box) -> None:
+    for kind in (FindingType.PERSON, FindingType.LOGO):
+        shot = close_up(_finding(ftype=kind, boxes=[box]), TIMES, WIDE)
+        left, top, width, height = shot.area
+        assert shot.frame_index == 1 and min(left, top) >= 0
+        assert left + width <= 1 + 1e-9 and top + height <= 1 + 1e-9
+        assert left <= box.x + 1e-9 and top <= box.y + 1e-9
+        assert left + width >= box.x + box.w - 1e-9 and top + height >= box.y + box.h - 1e-9
+        assert (shot.mark is None) is (kind is FindingType.PERSON)  # a face needs no pointing out
+
+
+def test_a_close_up_has_the_shape_of_a_card() -> None:
+    _, _, width, height = close_up(_finding(boxes=[_box(0.0, 0.4, 0.4, 0.1, 0.2)]), TIMES, WIDE).area
+    assert width * WIDE / height == pytest.approx(CARD_ASPECT)
+
+
+def test_a_close_up_prefers_the_frame_the_scan_found_clearest() -> None:
+    boxes = [_box(0.0, 0.1, 0.1, 0.3, 0.4), _box(4.0, 0.6, 0.3, 0.1, 0.2)]  # nearer the camera at 0 s, clearer at 4 s
+    assert close_up(_finding(boxes=boxes, attrs={"thumbnail_frame": "2"}), TIMES, WIDE).frame_index == 2
+    assert close_up(_finding(boxes=boxes), TIMES, WIDE).frame_index == 0
+
+
+def test_a_close_up_without_a_position_shows_the_whole_frame_or_nothing() -> None:
+    whole = close_up(_finding(attrs={"thumbnail_frame": "3"}), TIMES, WIDE)
+    assert (whole.frame_index, whole.area, whole.mark) == (3, (0.0, 0.0, 1.0, 1.0), None)
+    assert close_up(_finding(), TIMES, WIDE) is None
+
+
+def test_cropping_a_frame_gives_a_small_picture(tmp_path: Path) -> None:
+    frames = _frames(tmp_path, 1, (1920, 1080))
+    image = Image.open(io.BytesIO(crop_frame(frame_path(frames, 0), (0.25, 0.25, 0.5, 0.5))))
+    assert image.width == CARD_WIDTH_PX and image.height == 225
+    assert Image.open(io.BytesIO(crop_frame(frame_path(frames, 0), (1.0, 1.0, 0.001, 0.001)))).size  # never empty
