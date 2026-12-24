@@ -1,8 +1,11 @@
+import threading
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from release_me import api
 from release_me.api import create_app
 from release_me.config import Settings
 
@@ -107,3 +110,33 @@ def test_video_over_the_upload_cap_is_rejected_and_cleaned_up(tmp_path: Path) ->
     assert resp.status_code == 413
     jobs = tmp_path / "jobs"
     assert not jobs.exists() or not any(jobs.iterdir())
+
+
+def test_two_scans_never_run_at_the_same_time(tmp_path: Path, sample_video: Path,
+                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    """The analysers are shared and remember the scan in hand, so a second scan waits for the first."""
+    running, most_at_once, real = [], [], api.run_pipeline
+
+    def watched(**kwargs):
+        running.append(kwargs["job_id"])
+        most_at_once.append(len(running))
+        time.sleep(0.3)  # long enough for the other scan to have started, were it allowed to
+        try:
+            return real(**kwargs)
+        finally:
+            running.remove(kwargs["job_id"])
+
+    monkeypatch.setattr(api, "run_pipeline", watched)
+    with _client(tmp_path) as client:
+        jobs = []
+        for title in ("One", "Two"):
+            with sample_video.open("rb") as video:
+                jobs.append(client.post("/api/jobs", data={"title": title},
+                                        files={"video": ("ep.mp4", video, "video/mp4")}).json()["job_id"])
+        starts = [threading.Thread(target=client.post, args=(f"/api/jobs/{job}/checkout",)) for job in jobs]
+        for start in starts:
+            start.start()
+        for start in starts:
+            start.join(timeout=60)
+        assert [client.get(f"/api/jobs/{job}").json()["status"] for job in jobs] == ["complete", "complete"]
+    assert most_at_once == [1, 1]

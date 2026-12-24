@@ -31,11 +31,12 @@ from PIL import Image
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame
 from ..rules import Thresholds
 from ..trademarks import trademark_in
-from .google_api import GoogleApiClient, GoogleApiError
+from .google_api import GoogleApiError
 from .google_vision import (
     MAX_IMAGES_PER_REQUEST,
     MAX_WEB_EVIDENCE,
     Hit,
+    VisionClient,
     _clock,
     _origin,
     _VisionProvider,
@@ -116,17 +117,19 @@ class GooglePictureProvider(_VisionProvider):
     feature = "OBJECT_LOCALIZATION"
     stage = "Pictures and posters in shot"
 
-    def __init__(self, client: GoogleApiClient, contains_face: FaceCheck | None = None,
-                 max_lookups: int = MAX_LOOKUPS) -> None:
+    def __init__(self, client: VisionClient, contains_face: FaceCheck | None = None,
+                 max_lookups: int = MAX_LOOKUPS, *, search_online: bool = True) -> None:
         super().__init__(client)
         self._contains_face = contains_face
         self.max_lookups = max_lookups
+        self.search_online = search_online  # False keeps pictures in Europe: the search is offered only outside it
 
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         pictures = self._group(self._views(hits))
         pictures.sort(key=lambda p: -p.best.area)
         faces = [self._shows_face(p) for p in pictures]
-        lookups = [p for p, face in zip(pictures, faces, strict=True) if not face][:self.max_lookups]
+        searchable = [p for p, face in zip(pictures, faces, strict=True) if not face]
+        lookups = searchable[:self.max_lookups] if self.search_online else []
         replies = self._look_up([p.best.crop for p in lookups])
         online = {id(p): reply for p, reply in zip(lookups, replies, strict=True)}
         items: list[DetectedItem] = []
@@ -144,12 +147,11 @@ class GooglePictureProvider(_VisionProvider):
                 small[face].append(picture)
         items.sort(key=lambda i: i.appearances[0].start_s)
         unsearched = sum(not faces[i] and online.get(id(p)) is None for i, p in enumerate(pictures))
-        if unsearched:
+        if unsearched and self.search_online:  # otherwise the report already says none were searched
             self.notices.append(f"{self.stage}: {unsearched} picture(s) were not checked for a copy online.")
         return items + [self._background_item(group, face, frames) for face, group in small.items() if group]
 
-    @staticmethod
-    def _background_item(pictures: list[_Picture], face: bool, frames: list[Frame]) -> DetectedItem:
+    def _background_item(self, pictures: list[_Picture], face: bool, frames: list[Frame]) -> DetectedItem:
         pictures = sorted(pictures, key=lambda p: p.views[0].position)
         views = [v for p in pictures for v in p.views]
         seen = ", ".join(dict.fromkeys(_clock(frames[p.views[0].position].timestamp_s) for p in pictures))
@@ -165,7 +167,8 @@ class GooglePictureProvider(_VisionProvider):
                 f"Small pictures on walls or shelves, first seen at {seen}. "
                 + ("Faces are visible in them or in front of them, so they were not searched for online. Check "
                    "whether any is a family photograph that needs permission."
-                   if face else "Those searched for online had no copy there.")))])
+                   if face else "Those searched for online had no copy there." if self.search_online
+                   else "They were not searched for online. Check who made them.")))])
 
     def _views(self, hits: list[Hit]) -> list[_View]:
         views = []

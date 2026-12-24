@@ -173,6 +173,9 @@ class CallPlan:
     # (input tokens, output tokens, searches) reported by the vendor for the whole fact stage.
     # Set after the stage has run; until then, and for vendors that report nothing, estimates are used.
     measured_facts: tuple[int, int, int] | None = None
+    # (input tokens, output tokens) the AI picture check used. Set when it looked at the frames in place of
+    # Vision's logo, landmark and object services, which are then not paid for.
+    measured_pictures: tuple[int, int] | None = None
 
     def cost(self, budget_usd: float) -> CostSummary:
         tokens_in = self.gemini_input_tokens_fixed + self.fact_claims * self.claim_input_tokens
@@ -184,17 +187,19 @@ class CallPlan:
             outside = (tokens_in * PRICES["gemini_input"].usd_per_unit
                        + tokens_out * PRICES["gemini_output"].usd_per_unit
                        + searches * PRICES["web_search"].usd_per_unit) if self.fact_claims else 0.0
+        ai = self.measured_pictures is not None
+        seen_in, seen_out = self.measured_pictures or (0, 0)
         lines = [
             line("rekognition_image", self.celebrity_faces),
-            line("vision_logo", self.logo_frames),
-            line("vision_landmark", self.landmark_frames),
+            line("vision_logo", 0 if ai else self.logo_frames),
+            line("vision_landmark", 0 if ai else self.landmark_frames),
             line("vision_web", self.web_frames + self.picture_lookups),
-            line("vision_object", self.object_frames),
+            line("vision_object", 0 if ai else self.object_frames),
             line("vision_text", self.text_frames + self.logo_readings),
             line("transcribe", self.transcribe_seconds),
             line("acrcloud", self.music_requests),
-            line("gemini_input", tokens_in),
-            line("gemini_output", tokens_out),
+            line("gemini_input", tokens_in + seen_in),
+            line("gemini_output", tokens_out + seen_out),
             line("web_search", searches),
             line("compute", self.compute_hours),
             line("storage", self.storage_gb_months),
@@ -219,6 +224,8 @@ class CallPlan:
 # because it feeds child-identification checks (CHD-05/06) and on-screen facts.
 # Fact checking is never trimmed (HSE-03): claim extraction is a fixed cost, and
 # verification is paid outside the budget for every claim found.
+# The checks that look at frames, by price key.
+FRAME_STAGES = frozenset({"vision_logo", "vision_landmark", "vision_web", "vision_object", "vision_text"})
 _TRIM_ORDER = ("web_frames", "object_frames", "landmark_frames", "logo_frames", "celebrity_faces",
                "text_frames", "music_requests")
 _PRICE_OF = {"web_frames": "vision_web", "object_frames": "vision_object",
@@ -239,17 +246,25 @@ def plan_calls(
     public_figures: bool = True,
     fact_checking: bool = True,
     music: bool = True,
-    pictures: bool = True,
+    connected: frozenset[str] = FRAME_STAGES,
 ) -> CallPlan:
-    """Allocate paid calls within the caps, then trim until the job fits the budget."""
+    """Allocate paid calls within the caps, then trim until the job fits the budget.
+
+    ``connected`` holds the price keys of the picture checks that will actually run: nothing is planned, costed
+    or reported as examined for one that is not connected.
+    """
+    def frames(key: str, cap: int) -> int:
+        return min(unique_frames, cap) if key in connected else 0
+
     plan = CallPlan(
-        logo_frames=min(unique_frames, caps.logo_frames),
-        landmark_frames=min(unique_frames, caps.landmark_frames),
-        web_frames=min(unique_frames, caps.web_frames),
-        object_frames=min(unique_frames, caps.object_frames) if pictures else 0,
-        picture_lookups=min(unique_frames, caps.picture_lookups) if pictures else 0,
-        logo_readings=min(unique_frames, caps.logo_readings) if pictures else 0,
-        text_frames=min(unique_frames, caps.text_frames),
+        logo_frames=frames("vision_logo", caps.logo_frames),
+        landmark_frames=frames("vision_landmark", caps.landmark_frames),
+        web_frames=frames("vision_web", caps.web_frames),
+        object_frames=frames("vision_object", caps.object_frames),
+        # A picture is looked up only where both the picture check and the online search run.
+        picture_lookups=frames("vision_web", caps.picture_lookups) if "vision_object" in connected else 0,
+        logo_readings=frames("vision_logo", caps.logo_readings),
+        text_frames=frames("vision_text", caps.text_frames),
         celebrity_faces=min(face_clusters, caps.celebrity_faces) if public_figures else 0,
         music_requests=min(math.ceil(duration_s / MUSIC_WINDOW_S), caps.music_requests)
         if has_audio and music else 0,

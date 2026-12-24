@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .base import AudioProvider, ProviderSet
+from .base import AudioProvider, ProviderSet, VisualItemProvider
 from .mock import (MockArtworkProvider, MockFactCheckProvider, MockLocationProvider,
                    MockLogoProvider, MockMusicProvider, MockSpeechProvider, MockTextProvider)
 from .mock import build_mock_set
@@ -43,18 +43,27 @@ def build_local_set(face_model_dir: Path | None, music_vendor: str = "mock") -> 
     )
 
 
+WORLDWIDE_ENV = "RELEASE_ME_GOOGLE_WORLDWIDE"  # "testing": Vision's global checks too, never for customers
+NO_ONLINE_COPIES_NOTICE = ("Online copies of pictures and archive footage were NOT checked: Google offers that "
+                           "search only outside Europe.")
+NO_PICTURE_SERVICE_NOTICE = ("Logos, places and pictures on walls were NOT checked: no service that keeps them in "
+                             "Europe is set up.")
 OUTSIDE_EUROPE_NOTICE = ("Logos, places, published images and pictures are checked on Google's global service, which "
                          "may process those frames outside Europe. Speech and text are processed in Europe.")
 
 
 def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") -> ProviderSet:
-    """Real analysis: faces on our own servers; logos, locations, artwork matching, on-screen text
-    and speech through Google Cloud. Nothing here is mocked: a stage with no service connected (music
-    with vendor 'mock', fact checking) is absent, and the report says it was not checked."""
+    """Real analysis: faces on our own servers; on-screen text, speech and, with Gemini set up, logos,
+    places and pictures through Google Cloud in the EU. Nothing here is mocked: a stage with no service
+    connected (music with vendor 'mock', fact checking) is absent, and the report says it was not checked.
+
+    ``RELEASE_ME_GOOGLE_WORLDWIDE=testing`` uses Cloud Vision's global logo, landmark, picture and online-copy
+    services instead. They are not offered in Europe, so this is refused on a live server."""
     import os
 
+    from .gemini_sight import PICTURE_MODEL_ENV, EuropeanSight
     from .google_api import PROJECT_ENV, GoogleApiClient, GoogleApiError
-    from .google_facts import TEST_KEY_NOTICE, GoogleFactCheckProvider
+    from .google_facts import GoogleFactCheckProvider
     from .google_pictures import GooglePictureProvider
     from .google_speech import DEFAULT_LANGUAGE, LANGUAGE_ENV, GoogleSpeechProvider
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
@@ -63,6 +72,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     from ..badges import ClothingBadges, OwlBadgeBackend
     from ..age import OnnxAgeBackend
     from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
+    from .vertex import DEFAULT_MODEL, TEST_KEY_NOTICE, connect_from_env, require_testing
 
     if face_model_dir is None:
         raise ValueError("Provider set 'google' requires RELEASE_ME_FACE_MODEL_DIR "
@@ -71,18 +81,40 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     if not client.project:
         raise GoogleApiError(f"{PROJECT_ENV} is not set: it is part of Google's European addresses (docs/GOOGLE.md)")
     picture_model = OwlBadgeBackend(face_model_dir)
-    facts = GoogleFactCheckProvider.from_env()  # None until fact checking is configured
-    test_key = [TEST_KEY_NOTICE] if facts is not None and not facts.in_europe else []
+    worldwide = os.environ.get(WORLDWIDE_ENV, "").strip().lower()
+    if worldwide not in ("", "testing"):
+        raise GoogleApiError(f"{WORLDWIDE_ENV} must be 'testing' or left empty")
+    if worldwide:
+        require_testing(WORLDWIDE_ENV)
+    gemini = connect_from_env()  # None until Gemini is configured: no fact checks, no AI picture check
+    facts = GoogleFactCheckProvider.from_env(gemini) if gemini else None
+    spotter = FaceSpotter(face_model_dir)
+    sight = None
+    visual: list[VisualItemProvider]
+    if worldwide:
+        visual = [GoogleLogoProvider(client), GoogleWebProvider(client), GooglePictureProvider(client, spotter),
+                  GoogleLandmarkProvider(client), GoogleTextProvider(client)]
+        notices = [OUTSIDE_EUROPE_NOTICE]
+    elif gemini:
+        model = os.environ.get(PICTURE_MODEL_ENV, DEFAULT_MODEL)
+        sight = EuropeanSight(client, gemini.client, gemini.url(model))
+        visual = [GoogleLogoProvider(sight), GooglePictureProvider(sight, spotter, search_online=False),
+                  GoogleLandmarkProvider(sight), GoogleTextProvider(sight)]
+        notices = [NO_ONLINE_COPIES_NOTICE]
+    else:
+        visual = [GoogleTextProvider(client)]
+        notices = [NO_PICTURE_SERVICE_NOTICE, NO_ONLINE_COPIES_NOTICE]
+    if gemini and not gemini.in_europe:
+        notices.append(TEST_KEY_NOTICE)
     return ProviderSet(
         name="google",
         faces=LocalFaceProvider(OpenCVFaceBackend(face_model_dir), age=OnnxAgeBackend(face_model_dir)),
-        visual=[GoogleLogoProvider(client), GoogleWebProvider(client),
-                GooglePictureProvider(client, FaceSpotter(face_model_dir)), GoogleLandmarkProvider(client),
-                GoogleTextProvider(client)],
+        visual=visual,
         audio=[] if music_vendor == "mock" else [build_music_provider(music_vendor)],
         speech=GoogleSpeechProvider(client, language=os.environ.get(LANGUAGE_ENV, DEFAULT_LANGUAGE)),
         facts=facts,
-        notices=[OUTSIDE_EUROPE_NOTICE, *test_key],
+        notices=notices,
+        sight=sight,
         badges=ClothingBadges(picture_model, lettering_reader(client)),
         animals=AnimalCheck(picture_model),
         read_page=page_reader(client),

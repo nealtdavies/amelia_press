@@ -51,6 +51,14 @@ def merge_marks(items: list[DetectedItem]) -> list[DetectedItem]:
     return merged
 
 
+def character_mark(name: str) -> str:
+    """A recognised character or mascot with its owner, where known: "Mickey Mouse (Disney)"."""
+    if name.casefold() in CHARACTERS:
+        shown, owner = CHARACTERS[name.casefold()]
+        return f"{shown} ({owner})"
+    return name
+
+
 def trademark_in(web: dict[str, Any]) -> tuple[str, float] | None:
     """The trade mark a ``webDetection`` answer names, as "Mickey Mouse (Disney)", with Google's score."""
     entities = sorted(((float(e.get("score", 0.0)), str(e["description"]).strip())
@@ -58,8 +66,7 @@ def trademark_in(web: dict[str, Any]) -> tuple[str, float] | None:
     likely = [(score, name) for score, name in entities if score >= MIN_ENTITY_SCORE]
     for score, name in likely:
         if name.casefold() in CHARACTERS:
-            shown, owner = CHARACTERS[name.casefold()]
-            return f"{shown} ({owner})", score
+            return character_mark(name), score
     for score, name in likely:
         if (match := _BRAND_LOGO.match(name)) and match["brand"].casefold() in {n.casefold() for _, n in likely}:
             return match["brand"], score  # Google names the brand itself as well as its logo

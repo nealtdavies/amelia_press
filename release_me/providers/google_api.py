@@ -71,7 +71,34 @@ def _google_message(body: bytes) -> str:
     return (text or "no error detail returned")[:ERROR_TEXT_LIMIT]
 
 
+def in_parallel(call: Callable[[dict[str, Any]], dict[str, Any]], payloads: Iterable[dict[str, Any]],
+                workers: int | None = None) -> Iterator[dict[str, Any] | GoogleApiError]:
+    """``call`` on each payload, a few at once, giving the replies (or errors) in the order of the payloads.
+
+    ``payloads`` is read only as calls are made, so a long programme is never all in memory.
+    """
+    def attempt(payload: dict[str, Any]) -> dict[str, Any] | GoogleApiError:
+        try:
+            return call(payload)
+        except GoogleApiError as exc:
+            return exc
+
+    workers = workers or PARALLEL_CALLS
+    source = iter(payloads)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        waiting = deque(pool.submit(attempt, p) for p in islice(source, workers * 2))
+        while waiting:
+            done = waiting.popleft().result()
+            for payload in islice(source, 1):
+                waiting.append(pool.submit(attempt, payload))
+            yield done
+
+
 class GoogleApiClient:
+    source = "Google Cloud Vision"  # named in each finding's evidence
+    logo_measure = "best score"
+    place_measure = "best match"
+
     def __init__(self, api_key: str = "", *, token: Callable[[], str] | None = None, project: str = "",
                  transport: Transport = urllib_transport, timeout_s: float = 90.0, max_attempts: int = 4,
                  sleep: Callable[[float], None] = time.sleep) -> None:
@@ -100,25 +127,8 @@ class GoogleApiClient:
 
     def post_many(self, url: str, payloads: Iterable[dict[str, Any]], workers: int | None = None
                   ) -> Iterator[dict[str, Any] | GoogleApiError]:
-        """The reply (or the error) for each payload, in order, with a few calls in flight at once.
-
-        ``payloads`` is read only as calls are made, so a long programme is never all in memory.
-        """
-        def call(payload: dict[str, Any]) -> dict[str, Any] | GoogleApiError:
-            try:
-                return self.post_json(url, payload)
-            except GoogleApiError as exc:
-                return exc
-
-        workers = workers or PARALLEL_CALLS
-        source = iter(payloads)
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            waiting = deque(pool.submit(call, p) for p in islice(source, workers * 2))
-            while waiting:
-                done = waiting.popleft().result()
-                for payload in islice(source, 1):
-                    waiting.append(pool.submit(call, payload))
-                yield done
+        """The reply (or the error) for each payload, in order, with a few calls in flight at once."""
+        return in_parallel(lambda payload: self.post_json(url, payload), payloads, workers)
 
     def __repr__(self) -> str:  # never reveal the key, even in a debugger or a log line
         return "GoogleApiClient(credentials=<hidden>)"

@@ -59,6 +59,13 @@ lowest-priced of the Gemini 4 models on the price page (product owner: "the chea
 model"). Change it with `RELEASE_ME_FACT_MODEL`. The report shows the tokens and searches actually
 used, once fact checking has run.
 
+**Logos, places and pictures in Europe.** With the AI model doing these (`RELEASE_ME_GOOGLE_AI=eu`), Cloud
+Vision's logo, landmark and object lines above are not paid for; the model's tokens are, at the same Gemini
+prices. **Not yet measured**, so the worst case above does not hold for that set-up until it is: each frame is
+about 1,120 input tokens for the picture ([image
+guide](https://docs.cloud.google.com/gemini/platform/models/capabilities/image-understanding)) plus the question and
+the answer, and the budget cap still trims frames by Cloud Vision's prices.
+
 **Every fact is checked, so fact checks sit outside the $6 budget.** Product owner:
 "If the programme is full of facts, it needs to cover all. No avoidance". There is no
 claim cap, and nothing is trimmed or skipped to save money. The budget guard still

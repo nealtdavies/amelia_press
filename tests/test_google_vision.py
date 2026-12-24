@@ -185,7 +185,7 @@ def test_an_appearance_ends_when_the_picture_is_known_to_have_changed() -> None:
 
 def test_landmark_reply_keeps_the_coordinates() -> None:
     frames = _frames(1)
-    [item] = GoogleLandmarkProvider(None).parse([_hit(0, frames, _reply("vision_landmark"), (640, 426))], frames)
+    [item] = GoogleLandmarkProvider(_reader()).parse([_hit(0, frames, _reply("vision_landmark"), (640, 426))], frames)
     assert (item.label, item.finding_type) == ("Eiffel Tower", FindingType.LOCATION)
     assert item.attributes["lat"] == "48.85837" and item.attributes["lng"] == "2.29448"
 

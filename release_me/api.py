@@ -5,10 +5,12 @@ Run locally:  uvicorn release_me.api:app --reload
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -125,7 +127,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def _price(duration_s: float) -> int:
         return quote_pence(duration_s, settings.block_minutes, settings.price_per_block_pence)
 
-    def _process(job_id: str) -> None:
+    # The analysers are built once and keep notes about the scan in hand (what to black out, what was used),
+    # so scans run one at a time. Those waiting stay "queued" and hold no web-server thread.
+    scan_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan")
+
+    async def _process(job_id: str) -> None:
+        await asyncio.get_running_loop().run_in_executor(scan_worker, _scan, job_id)
+
+    def _scan(job_id: str) -> None:
         job = store.set_status(job_id, JobStatus.PROCESSING)
         work = store.job_dir(job_id)
         try:

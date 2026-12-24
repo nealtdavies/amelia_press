@@ -29,29 +29,17 @@ import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote
 
 from ..models import Claim, ClaimOrigin, DetectedItem, SourceCheck, SourceStance, TranscriptSegment
-from .google_api import PROJECT_ENV, GoogleApiClient, GoogleApiError
+from .google_api import GoogleApiClient, GoogleApiError
+from .vertex import DEFAULT_MODEL, Connection, Usage, connect_from_env, model_url, reply_parts
 
-VERTEX_KEY_ENV = "RELEASE_ME_VERTEX_API_KEY"  # testing only: Google accepts this key on its global address alone
-FACT_CHECK_ENV = "RELEASE_ME_FACT_CHECK"  # "eu": check facts in the EU, signed in as the server's own account
 MODEL_ENV = "RELEASE_ME_FACT_MODEL"
-DEFAULT_MODEL = "gemini-4-hydrogen"
 SEARCH_TOOL_ENV = "RELEASE_ME_FACT_SEARCH"
 # "enterpriseWebSearch" keeps no customer data; "googleSearch" keeps logs for a few days.
 SEARCH_TOOLS = ("enterpriseWebSearch", "googleSearch")
-VERTEX_URL = "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent"
-# The EU multi-region (https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations).
-EU_VERTEX_URL = ("https://aiplatform.eu.rep.googleapis.com/v1/projects/{project}/locations/eu/publishers/google/"
-                 "models/{model}:generateContent")
-CLOUD_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
-TEST_KEY_NOTICE = ("Facts were checked with a test key on Google's global service, which may process the words "
-                   "outside Europe.")
-
 BATCH_SEGMENTS = 250  # transcript lines per extraction call; keeps every line in close view
 VERIFY_WORKERS = 6
 _STANCE = re.compile(r"^\W*(SUPPORTS|CONTRADICTS|UNCLEAR)\b[:\s-]*", re.I)
@@ -99,63 +87,12 @@ _CLAIM_SCHEMA = {
 }
 
 
-def server_account_token() -> Callable[[], str]:
-    """A fresh access token for the account this server runs as (Google's Application Default Credentials:
-    https://docs.cloud.google.com/docs/authentication/application-default-credentials). No key file is needed."""
-    try:
-        import google.auth
-        from google.auth.exceptions import GoogleAuthError
-        from google.auth.transport.requests import Request
-
-        credentials, _ = google.auth.default(scopes=[CLOUD_SCOPE])
-    except ImportError:
-        raise GoogleApiError("Fact checking needs the 'google' extra: pip install .[google]") from None
-    except GoogleAuthError:
-        raise GoogleApiError("This server has no Google account to sign in as, so facts cannot be checked") from None
-    lock = threading.Lock()
-
-    def token() -> str:
-        with lock:
-            try:
-                if not credentials.valid:
-                    credentials.refresh(Request())
-            except GoogleAuthError:
-                raise GoogleApiError("Google did not accept the server's account") from None
-            return str(credentials.token)
-    return token
-
-
-@dataclass
-class Usage:
-    """What Google reported using, so the report shows the real cost and not an estimate."""
-
-    input_tokens: int = 0
-    output_tokens: int = 0
-    searches: int = 0
-
-    def add(self, reply: dict[str, Any]) -> None:
-        meta = reply.get("usageMetadata") or {}
-        self.input_tokens += int(meta.get("promptTokenCount", 0)) + int(meta.get("toolUsePromptTokenCount", 0))
-        self.output_tokens += int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0))
-        for candidate in reply.get("candidates", []):
-            self.searches += len((candidate.get("groundingMetadata") or {}).get("webSearchQueries", []))
-
-
 @dataclass(frozen=True)
 class _Line:
     text: str
     origin: ClaimOrigin
     start_s: float
     end_s: float
-
-
-def _reply_parts(reply: dict[str, Any]) -> list[str]:
-    candidates = reply.get("candidates") or []
-    if not candidates:
-        reason = (reply.get("promptFeedback") or {}).get("blockReason", "no answer returned")
-        raise GoogleApiError(f"Gemini gave no answer ({reason})")
-    parts = (candidates[0].get("content") or {}).get("parts") or []
-    return ["" if p.get("thought") else str(p.get("text", "")) for p in parts]
 
 
 def _source_url(web: dict[str, Any]) -> str:
@@ -170,7 +107,7 @@ def _source_url(web: dict[str, Any]) -> str:
 
 def parse_sources(reply: dict[str, Any]) -> list[SourceCheck]:
     """Sources Google returned and linked to a SUPPORTS / CONTRADICTS / UNCLEAR line."""
-    parts = _reply_parts(reply)
+    parts = reply_parts(reply)
     grounding = reply["candidates"][0].get("groundingMetadata") or {}
     chunks = grounding.get("groundingChunks", [])
     found: dict[tuple[str, SourceStance], SourceCheck] = {}
@@ -208,8 +145,7 @@ class GoogleFactCheckProvider:
             raise ValueError(f"{SEARCH_TOOL_ENV} must be one of: {', '.join(SEARCH_TOOLS)}")
         self._client = client
         self.in_europe = in_europe
-        self._url = (EU_VERTEX_URL.format(project=quote(client.project, safe=""), model=model) if in_europe
-                     else VERTEX_URL.format(model=model))
+        self._url = model_url(model, client.project, in_europe)
         self._search_tool = search_tool
         self.title = "Untitled"  # set by the pipeline; helps resolve "here" and "the show"
         self.notices: list[str] = []
@@ -217,25 +153,13 @@ class GoogleFactCheckProvider:
         self._lock = threading.Lock()
 
     @classmethod
-    def from_env(cls) -> GoogleFactCheckProvider | None:
-        """The provider, or ``None`` when fact checking is not configured."""
-        model = os.environ.get(MODEL_ENV, DEFAULT_MODEL)
-        search = os.environ.get(SEARCH_TOOL_ENV, SEARCH_TOOLS[0])
-        wanted = os.environ.get(FACT_CHECK_ENV, "").strip().lower()
-        if wanted not in ("", "eu"):
-            raise GoogleApiError(f"{FACT_CHECK_ENV} must be 'eu' or left empty")
-        if wanted == "eu":
-            project = os.environ.get(PROJECT_ENV, "").strip()
-            if not project:
-                raise GoogleApiError(f"{PROJECT_ENV} is not set")
-            client = GoogleApiClient(token=server_account_token(), project=project, timeout_s=180.0)
-            return cls(client, model, search, in_europe=True)
-        if not os.environ.get(VERTEX_KEY_ENV, "").strip():
+    def from_env(cls, connection: Connection | None = None) -> GoogleFactCheckProvider | None:
+        """The provider, or ``None`` when no way to Gemini is configured (``vertex.connect_from_env``)."""
+        connection = connection or connect_from_env()
+        if connection is None:
             return None
-        if os.environ.get("RELEASE_ME_BASE_URL", "").startswith("https://"):
-            raise GoogleApiError(f"{VERTEX_KEY_ENV} uses Google's global address and is for testing on one computer "
-                                 f"only. On a live server set {FACT_CHECK_ENV}=eu instead.")
-        return cls(GoogleApiClient.from_env(env_name=VERTEX_KEY_ENV, timeout_s=180.0), model, search)
+        return cls(connection.client, os.environ.get(MODEL_ENV, DEFAULT_MODEL),
+                   os.environ.get(SEARCH_TOOL_ENV, SEARCH_TOOLS[0]), in_europe=connection.in_europe)
 
     def _ask(self, prompt: str, **extra: Any) -> dict[str, Any]:
         reply = self._client.post_json(
@@ -262,7 +186,7 @@ class GoogleFactCheckProvider:
             try:
                 reply = self._ask(EXTRACT_PROMPT.format(title=self.title, lines=numbered), generationConfig={
                     "responseMimeType": "application/json", "responseSchema": _CLAIM_SCHEMA})
-                rows = json.loads("".join(_reply_parts(reply)))
+                rows = json.loads("".join(reply_parts(reply)))
                 if not isinstance(rows, list):
                     raise ValueError("not a list")
             except (GoogleApiError, ValueError) as exc:

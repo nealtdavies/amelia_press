@@ -5,34 +5,48 @@ Select it with `RELEASE_ME_PROVIDER_SET=google`.
 
 ## What is real
 
-| Stage | Service | Code |
+| Stage | Service in the EU | Code |
 |---|---|---|
 | Faces | Our own servers (OpenCV YuNet + SFace). **Never sent to Google.** | `providers/local_faces.py` |
-| Logos | Cloud Vision `LOGO_DETECTION` | `providers/google_vision.py` |
-| Archive shots and stills already online | Cloud Vision `WEB_DETECTION` (whole frame) | `providers/google_vision.py` |
-| Pictures and posters in shot | Cloud Vision `OBJECT_LOCALIZATION`, then `WEB_DETECTION` on each picture | `providers/google_pictures.py` |
-| Locations | Cloud Vision `LANDMARK_DETECTION` (name, latitude and longitude) | `providers/google_vision.py` |
-| On-screen text (captions, signs, plates) | Cloud Vision `TEXT_DETECTION` | `providers/google_vision.py` |
+| On-screen text (captions, signs, plates) and signed forms | Cloud Vision text reading | `providers/google_vision.py` |
 | Speech | Speech-to-Text v1, standard model | `providers/google_speech.py` |
-| Facts | Gemini on Vertex AI with web search. **Built, but never run live: it needs a server account or a test key (below).** | `providers/google_facts.py` |
+| Logos, characters, places, pictures on walls | Gemini on Vertex AI, one question per frame. **Never run against the live model yet.** | `providers/gemini_sight.py` |
+| Facts | Gemini on Vertex AI with web search. **Never run against the live model yet.** | `providers/google_facts.py` |
+| Archive shots and stills already online | **Not available in Europe**, so not checked | |
 
 ## Where material is processed
 
-The product owner's rule is that customer material stays in Europe. Google can do that for some of the work and not
-all of it. Checked on 24 December 2026 against Google's pages and, for Vision and Speech, against the live services.
+The product owner's rule is that customer material stays in Europe (here meaning the EU: there is no UK address for
+text reading or for the AI model). Checked on 24 December 2026 against Google's pages and, for Vision and Speech,
+against the live services.
 
-| Sent to Google | Address used | Stays in Europe? |
+| Sent to Google | Address | Stays in the EU? |
 |---|---|---|
 | Speech | `eu-speech.googleapis.com` | **Yes** ([endpoints](https://docs.cloud.google.com/speech-to-text/docs/v1/endpoints)) |
 | Frames and forms read for text | `eu-vision.googleapis.com` | **Yes** ([OCR](https://docs.cloud.google.com/vision/docs/ocr)) |
-| Frames checked for logos, places, published copies and pictures | `vision.googleapis.com` | **No.** The EU address answers `Feature ... not supported in regional endpoints` for `LOGO_DETECTION`, `LANDMARK_DETECTION`, `WEB_DETECTION` and `OBJECT_LOCALIZATION` |
-| Words for fact checking, `RELEASE_ME_FACT_CHECK=eu` | `aiplatform.eu.rep.googleapis.com` | **The model, yes** ([residency](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency), [locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)). Google's [web search page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/grounding/web-grounding-enterprise) says it stores no customer data; we found no statement of where the search runs |
-| Words for fact checking, with a test key | `aiplatform.googleapis.com` | **No.** Google accepts a key on its global address only ([express mode](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/vertex-ai-express-mode-api-reference)) |
+| Frames and words for the AI model (`RELEASE_ME_GOOGLE_AI=eu`) | `aiplatform.eu.rep.googleapis.com` | **The model, yes** ([residency](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency), [locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)). Google's [web search page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/grounding/web-grounding-enterprise), used for fact checking, says it stores no customer data; we found no statement of where the search runs |
 
-Every report from the `google` set says which parts may have been processed outside Europe. The test key is refused
-when `RELEASE_ME_BASE_URL` starts with `https://`, so it cannot be used on a live server.
+Cloud Vision's own logo, landmark, picture (`OBJECT_LOCALIZATION`) and online-copy (`WEB_DETECTION`) services are
+offered only on its global address: the EU one answers `Feature ... not supported in regional endpoints`. So the AI
+model does the first three, and the search for online copies is not done; the report says so.
 
-The UK has no address for Vision or for the fact model, so "Europe" here means the EU.
+### Testing only
+
+Both settings below send material outside Europe. Both are refused when `RELEASE_ME_BASE_URL` starts with
+`https://`, and every report made with them says so. Use test programmes only.
+
+* `RELEASE_ME_GOOGLE_WORLDWIDE=testing`: Cloud Vision's global logo, landmark, picture and online-copy services,
+  as used on the test programmes so far.
+* `RELEASE_ME_VERTEX_API_KEY`: the AI model with a key. Google accepts a key on its global address only
+  ([express mode](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/vertex-ai-express-mode-api-reference)).
+
+### What is not yet known about the AI picture check
+
+* How often it is right, and how it compares with Cloud Vision's logo and landmark services.
+* Its confidence figure is the model's own, not a measured score. The thresholds below were chosen for Cloud
+  Vision's scores and have not been checked against the model's.
+* Its cost per programme. The report shows what was actually used; until that is measured, the budget cap is
+  worked out with Cloud Vision's prices.
 
 ## What is not done yet
 
@@ -40,7 +54,7 @@ Each of these appears in the report as a notice, never silently.
 
 * **Music** is not identified until a vendor is chosen (Soundmouse is parked). Notice: "Music was NOT identified".
 * **Facts** are not checked until fact checking is set up (below). Notice: "Facts stated in the programme were NOT checked" (HSE-03).
-* **Unframed art** (murals, sculpture, prints without a frame) is not found: the picture stage looks for frames and posters.
+* **Unframed art** (sculpture, prints without a frame) may be missed: the AI model is asked for murals too, Cloud Vision only for frames and posters.
 * **A face the detector misses** is not blacked out. The report says so.
 * **OCR confidence**: Vision reports none, so a fixed 0.85 is recorded.
 * **Hold times** are over-stated: a detection is taken to last until the next analysed frame, capped at 10 s. This errs towards flagging.
@@ -73,9 +87,10 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 
 ## Privacy
 
-* Before any frame goes to Google, the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). So is anything that might be a face but was not sure enough to report (detector score 0.5 to 0.8). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.
+* Before any frame goes to Google (Vision or the AI model), the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). So is anything that might be a face but was not sure enough to report (detector score 0.5 to 0.8). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.
 * Speech-to-Text is called **without data logging**, which is the default; the request carries no logging or model-improvement field. Nothing is opted in.
 * A picture with a face in it, or in front of it, is never sent for a web search (`FaceSpotter` errs towards "yes").
+* The AI model is told not to identify, name or describe any person.
 * The key travels only in the `X-Goog-Api-Key` header, never in a URL, and is hidden from logs, errors and `repr`.
 * Customer programmes need a paid, business Google Cloud account. The free trial is for test or own footage only.
 
@@ -87,12 +102,13 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
    The age model must be in the same folder ([FACES.md](FACES.md)).
 4. Set `RELEASE_ME_GOOGLE_PROJECT` to the project id. It is part of the European addresses; the server will not start without it.
 5. Optional: `RELEASE_ME_SPEECH_LANGUAGE` (default `en-GB`).
-6. Fact checking on a live server: run the server as a service account that has only the Vertex AI User role (no key
-   file), `pip install 'release-me[google]'`, and set `RELEASE_ME_FACT_CHECK=eu`. The code signs in with Google's
+6. The AI model on a live server: run the server as a service account that has only the Vertex AI User role (no key
+   file), `pip install 'release-me[google]'`, and set `RELEASE_ME_GOOGLE_AI=eu`. The code signs in with Google's
    [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials).
-7. Fact checking for a test on one computer, with no customer material: a second key, bound to a service account, as
-   `RELEASE_ME_VERTEX_API_KEY`. Vertex AI refuses the key above ("API keys are not supported by this API").
-   Optional for both: `RELEASE_ME_FACT_MODEL` and `RELEASE_ME_FACT_SEARCH`.
+   Without it, logos, places, pictures and facts are not checked and the report says so.
+7. The AI model in a test on one computer: a second key, bound to a service account, as `RELEASE_ME_VERTEX_API_KEY`
+   (see Testing only). Vertex AI refuses the key above ("API keys are not supported by this API").
+   Optional: `RELEASE_ME_PICTURE_MODEL`, `RELEASE_ME_FACT_MODEL` and `RELEASE_ME_FACT_SEARCH`.
 
 ## Limits found by testing the live services
 
@@ -107,4 +123,4 @@ Vision $1.50 per 1,000 images (web $3.50, object localisation $2.25); Speech $0.
 
 ## Tests
 
-`tests/test_google_api.py`, `test_google_vision.py`, `test_google_pictures.py`, `test_google_speech.py`, `test_masking.py` and `test_google_set.py` run without a key or network. Their reply fixtures in `tests/fixtures/` were recorded from the live services. `test_google_facts.py` is the exception: its replies are built from Google's published API definition. `test_google_set.py` runs a whole pipeline against a fake Google and checks that no unmasked face is ever sent.
+`tests/test_google_api.py`, `test_google_vision.py`, `test_google_pictures.py`, `test_google_speech.py`, `test_masking.py`, `test_gemini_sight.py` and `test_google_set.py` run without a key or network. Their reply fixtures in `tests/fixtures/` were recorded from the live services. `test_google_facts.py` and `test_gemini_sight.py` are the exceptions: its replies are built from Google's published API definition. `test_google_set.py` runs a whole pipeline against a fake Google and checks that no unmasked face is ever sent.

@@ -12,14 +12,16 @@ from release_me.listing import ScanLevels, apply_levels
 from release_me.models import AgeBand, Box, Frame, PersonCandidate, TimeRange
 from release_me.pipeline import MOCK_NOTICE, WORDLESS_BRANDS_NOTICE, run_pipeline
 from release_me.summary import split_notices
-from release_me.providers import (AVAILABLE, OUTSIDE_EUROPE_NOTICE, ProviderSet, build_google_set,
-                                  get_provider_set)
+from release_me.providers import (AVAILABLE, NO_ONLINE_COPIES_NOTICE, NO_PICTURE_SERVICE_NOTICE,
+                                  OUTSIDE_EUROPE_NOTICE, WORLDWIDE_ENV, ProviderSet, build_google_set,
+                                  get_provider_set, vertex)
+from release_me.providers.gemini_sight import EuropeanSight
 from release_me.providers.google_api import GoogleApiClient, GoogleApiError
-from release_me.providers.google_facts import TEST_KEY_NOTICE
 from release_me.providers.google_pictures import GooglePictureProvider
 from release_me.providers.google_speech import GoogleSpeechProvider
 from release_me.providers.google_vision import (GoogleLandmarkProvider, GoogleLogoProvider,
                                                 GoogleTextProvider, GoogleWebProvider)
+from release_me.providers.vertex import GOOGLE_AI_ENV, TEST_KEY_NOTICE, VERTEX_KEY_ENV
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,21 +52,73 @@ def test_the_set_needs_the_local_face_models(monkeypatch: pytest.MonkeyPatch) ->
         get_provider_set("google", None)
 
 
-@pytest.mark.skipif(not (ROOT / "models" / "face_detection_yunet_2023mar.onnx").exists(),
-                    reason="local face models not downloaded")
-def test_the_set_is_real_end_to_end_with_nothing_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
+needs_models = pytest.mark.skipif(not (ROOT / "models" / "face_detection_yunet_2023mar.onnx").exists(),
+                                  reason="local face models not downloaded")
+
+
+@pytest.fixture
+def google_settings(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """The Vision and Speech key and project, and nothing else set."""
     monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
     monkeypatch.setenv("RELEASE_ME_GOOGLE_PROJECT", "demo-project")
-    monkeypatch.delenv("RELEASE_ME_VERTEX_API_KEY", raising=False)
-    monkeypatch.delenv("RELEASE_ME_FACT_CHECK", raising=False)
+    for name in (GOOGLE_AI_ENV, VERTEX_KEY_ENV, WORLDWIDE_ENV, "RELEASE_ME_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(vertex, "server_account_token", lambda: lambda: "token")
+    return monkeypatch
+
+
+def _kinds(providers: ProviderSet) -> list[type]:
+    return [type(v) for v in providers.visual]
+
+
+@needs_models
+def test_with_no_ai_model_only_text_is_read_and_nothing_can_leave_europe(google_settings) -> None:
     providers = build_google_set(ROOT / "models")
     assert providers.name == "google"
-    assert [type(v) for v in providers.visual] == [GoogleLogoProvider, GoogleWebProvider, GooglePictureProvider,
-                                                   GoogleLandmarkProvider, GoogleTextProvider]
+    assert _kinds(providers) == [GoogleTextProvider]
     assert isinstance(providers.speech, GoogleSpeechProvider)
-    assert providers.audio == [] and providers.facts is None  # no invented music or fact checks
+    assert providers.audio == [] and providers.facts is None and providers.sight is None  # nothing invented
+    assert providers.notices == [NO_PICTURE_SERVICE_NOTICE, NO_ONLINE_COPIES_NOTICE]
     assert "not-a-real-key" not in repr(providers.speech) + repr(providers.visual)
+
+
+@needs_models
+def test_the_ai_model_in_europe_does_logos_places_and_pictures(google_settings) -> None:
+    google_settings.setenv(GOOGLE_AI_ENV, "eu")
+    providers = build_google_set(ROOT / "models")
+    assert _kinds(providers) == [GoogleLogoProvider, GooglePictureProvider, GoogleLandmarkProvider,
+                                 GoogleTextProvider]  # no search for online copies
+    assert isinstance(providers.sight, EuropeanSight)
+    assert providers.visual[1].search_online is False
+    assert providers.facts is not None and providers.facts.in_europe
+    assert providers.notices == [NO_ONLINE_COPIES_NOTICE]
+
+
+@needs_models
+def test_using_a_test_key_is_said_in_every_report(google_settings) -> None:
+    google_settings.setenv(VERTEX_KEY_ENV, "not-a-real-key-either")
+    google_settings.setenv("RELEASE_ME_BASE_URL", "http://localhost:8000")
+    assert build_google_set(ROOT / "models").notices == [NO_ONLINE_COPIES_NOTICE, TEST_KEY_NOTICE]
+
+
+@needs_models
+def test_the_worldwide_checks_are_asked_for_by_name_and_said_in_the_report(google_settings) -> None:
+    google_settings.setenv(WORLDWIDE_ENV, "testing")
+    providers = build_google_set(ROOT / "models")
+    assert _kinds(providers) == [GoogleLogoProvider, GoogleWebProvider, GooglePictureProvider,
+                                 GoogleLandmarkProvider, GoogleTextProvider]
     assert providers.notices == [OUTSIDE_EUROPE_NOTICE]
+
+
+@needs_models
+def test_the_worldwide_checks_are_refused_on_a_live_server(google_settings) -> None:
+    google_settings.setenv(WORLDWIDE_ENV, "testing")
+    google_settings.setenv("RELEASE_ME_BASE_URL", "https://releaseme.example")
+    with pytest.raises(GoogleApiError, match="testing on one computer"):
+        build_google_set(ROOT / "models")
+    google_settings.setenv(WORLDWIDE_ENV, "yes")
+    with pytest.raises(GoogleApiError, match=WORLDWIDE_ENV):
+        build_google_set(ROOT / "models")
 
 
 # ---- a whole run against a fake Google
@@ -140,7 +194,7 @@ def test_only_google_vision_and_speech_are_contacted(sample_video: Path, tmp_pat
     assert google.hosts == {"vision.googleapis.com", "eu-vision.googleapis.com", "eu-speech.googleapis.com"}
 
 
-def test_text_is_read_in_europe_and_only_what_europe_lacks_goes_elsewhere(sample_video: Path,
+def test_in_worldwide_testing_text_is_still_read_in_europe(sample_video: Path,
                                                                            tmp_path: Path) -> None:
     google = FakeGoogle()
     _run(sample_video, tmp_path, google)
@@ -208,12 +262,32 @@ def test_title_graphics_and_flags_are_set_aside_and_a_weak_place_is_only_for_tho
     assert bridge.attributes["corroboration"].startswith("speech at 0:00")
 
 
-@pytest.mark.skipif(not (ROOT / "models" / "face_detection_yunet_2023mar.onnx").exists(),
-                    reason="local face models not downloaded")
-def test_checking_facts_with_a_test_key_is_said_in_every_report(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RELEASE_ME_GOOGLE_API_KEY", "not-a-real-key")
-    monkeypatch.setenv("RELEASE_ME_GOOGLE_PROJECT", "demo-project")
-    monkeypatch.setenv("RELEASE_ME_VERTEX_API_KEY", "not-a-real-key-either")
-    monkeypatch.delenv("RELEASE_ME_FACT_CHECK", raising=False)
-    monkeypatch.setenv("RELEASE_ME_BASE_URL", "http://localhost:8000")
-    assert build_google_set(ROOT / "models").notices == [OUTSIDE_EUROPE_NOTICE, TEST_KEY_NOTICE]
+def test_a_scan_with_the_ai_model_costs_what_the_model_used(sample_video: Path, tmp_path: Path) -> None:
+    sent: list[str] = []
+
+    def google(url, headers, body, timeout):
+        sent.append(url.split("/")[2])
+        if "aiplatform" in url:
+            found = json.dumps({"logos": [], "characters": [], "places": [], "pictures": []})
+            return 200, json.dumps({"candidates": [{"content": {"parts": [{"text": found}]}}],
+                                    "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 100}}).encode()
+        if "speech" in url:
+            return 200, (FIXTURES / "speech_brooklyn.json").read_bytes()
+        return 200, json.dumps({"responses": [{} for _ in json.loads(body)["requests"]]}).encode()
+
+    client = GoogleApiClient("fake-key", project="demo-project", transport=google, sleep=lambda s: None)
+    sight = EuropeanSight(client, client, vertex.model_url("gemini-4-hydrogen", "demo-project", True))
+    providers = ProviderSet(name="google", faces=FakeFaces(), audio=[], facts=None, sight=sight,
+                            visual=[GoogleLogoProvider(sight), GoogleLandmarkProvider(sight),
+                                    GoogleTextProvider(sight)],
+                            speech=GoogleSpeechProvider(client), notices=[NO_ONLINE_COPIES_NOTICE])
+    report = run_pipeline(job_id="g", title="Google test", video=sample_video, work_dir=tmp_path, releases=[],
+                          providers=providers, scene_threshold=0.4, allow_public_figures=False, budget_usd=6.0)
+    assert set(sent) == {"aiplatform.eu.rep.googleapis.com", "eu-vision.googleapis.com", "eu-speech.googleapis.com"}
+    frames = sent.count("aiplatform.eu.rep.googleapis.com")
+    lines = {line.key: line for line in report.cost.lines}
+    assert lines["gemini_input"].quantity == 1000 * frames and lines["gemini_output"].quantity == 100 * frames
+    assert lines["vision_logo"].usd == lines["vision_landmark"].usd == lines["vision_object"].usd == 0
+    assert NO_ONLINE_COPIES_NOTICE in split_notices(report.notices)[0]  # shown as a gap, never folded away
+    assert lines["vision_web"].quantity == 0  # no online search is connected, so none is costed or claimed
+    assert not any("published images" in n for n in report.notices)

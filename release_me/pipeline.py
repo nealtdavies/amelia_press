@@ -53,7 +53,7 @@ from .models import (
 )
 from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
 from .own_graphics import own_graphics_windows, remove_own_graphics
-from .pricing import MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
+from .pricing import FRAME_STAGES, MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
 from .providers.google_api import GoogleApiError
 from .rules import Thresholds
@@ -430,15 +430,17 @@ def _read_opening(lineup: Lineup, people: list[PersonCandidate], unsure: list[Bo
 
 
 def _coverage_notices(plan: CallPlan, shots: int, faces: int, info: MediaInfo, *,
-                      pictures: bool = True, public_figures: bool = True, music: bool = True) -> list[str]:
+                      connected: frozenset[str] = FRAME_STAGES, public_figures: bool = True,
+                      music: bool = True) -> list[str]:
     """Say so whenever a paid stage looked at fewer items than the programme has, whether the cap
     or the budget caused it. Coverage that is silently partial would read as an all-clear. Stages that
     are not connected at all are left out: another notice already says they were not done."""
     notices = []
-    partial = [(label, checked) for label, checked, used in (
-        ("logos", plan.logo_frames, True), ("locations", plan.landmark_frames, True),
-        ("published images", plan.web_frames, True), ("pictures and posters", plan.object_frames, pictures),
-        ("on-screen text", plan.text_frames, True)) if used and checked < shots]
+    partial = [(label, checked) for label, checked, key in (
+        ("logos", plan.logo_frames, "vision_logo"), ("locations", plan.landmark_frames, "vision_landmark"),
+        ("published images", plan.web_frames, "vision_web"), ("pictures and posters", plan.object_frames,
+                                                             "vision_object"),
+        ("on-screen text", plan.text_frames, "vision_text")) if key in connected and checked < shots]
     if partial:
         notices.append(f"Of {shots} distinct shots, the number examined was: "
                        + ", ".join(f"{label} {checked}" for label, checked in partial)
@@ -504,7 +506,7 @@ def run_pipeline(
         source_gb=source_gb, budget_usd=budget_usd, caps=caps,
         has_audio=info.has_audio, public_figures=allow_public_figures,
         fact_checking=providers.facts is not None, music=bool(providers.audio),
-        pictures=any(vp.price_key == "vision_object" for vp in providers.visual),
+        connected=frozenset(vp.price_key for vp in providers.visual),
     )
     allowance = {"vision_logo": plan.logo_frames, "vision_landmark": plan.landmark_frames,
                  "vision_web": plan.web_frames, "vision_object": plan.object_frames,
@@ -512,6 +514,8 @@ def run_pipeline(
 
     # Paid stages, each limited to the planner's allowance.
     providers.faces.lookup_public_figures(lookup, plan.celebrity_faces)
+    if providers.sight:
+        providers.sight.begin_scan()
     items: list[DetectedItem] = []
     provider_notices: list[str] = [*providers.notices, *getattr(providers.faces, "notices", [])]
     extra_units: dict[str, int] = {}
@@ -540,6 +544,8 @@ def run_pipeline(
     finally:
         shutil.rmtree(mask_dir, ignore_errors=True)  # masked copies exist only for the job
     plan.picture_lookups = extra_units.get("vision_web", 0)
+    if providers.sight:
+        plan.measured_pictures = (providers.sight.usage.input_tokens, providers.sight.usage.output_tokens)
     plan.logo_readings = extra_units.get("vision_text", 0) + clock_readings
     for ap in providers.audio:
         items.extend(ap.analyse(audio, info.duration_s, plan.music_requests))
@@ -610,7 +616,7 @@ def run_pipeline(
                        "(CHD-08: possible minors are never sent to third parties).")
     notices.extend(_coverage_notices(
         plan, len(keyframes), len(lookup), info, music=bool(providers.audio), public_figures=allow_public_figures,
-        pictures=any(vp.price_key == "vision_object" for vp in providers.visual)))
+        connected=frozenset(vp.price_key for vp in providers.visual)))
     if cost.trimmed:
         dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
         notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")

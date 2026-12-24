@@ -152,3 +152,13 @@ def test_stages_with_no_service_connected_cost_nothing() -> None:
                       fact_checking=False, music=False)
     by_key = {line.key: line for line in plan.cost(6.0).lines}
     assert by_key["acrcloud"].usd == by_key["gemini_input"].usd == by_key["gemini_output"].usd == 0
+
+
+def test_only_connected_checks_are_planned_and_costed() -> None:
+    plan = plan_calls(duration_s=FORTY_FIVE_MIN, unique_frames=500, face_clusters=0, source_gb=0, budget_usd=6.0,
+                      connected=frozenset({"vision_text"}))
+    assert plan.text_frames == 300
+    assert plan.logo_frames == plan.landmark_frames == plan.web_frames == plan.object_frames == 0
+    assert plan.picture_lookups == plan.logo_readings == 0
+    lines = {line.key: line for line in plan.cost(6.0).lines}
+    assert lines["vision_logo"].usd == lines["vision_web"].usd == lines["vision_object"].usd == 0

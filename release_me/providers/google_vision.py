@@ -31,11 +31,11 @@ import io
 import math
 import re
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageStat
@@ -44,7 +44,7 @@ from ..clock import Word
 from ..keyframes import COVERAGE_INTERVAL_S
 from ..models import Box, DetectedItem, Evidence, FindingType, Frame, TimeRange
 from ..signs import COMMON_WORDS
-from ..trademarks import TRADEMARK_LABEL, trademark_in
+from ..trademarks import TRADEMARK_LABEL, character_mark, trademark_in
 from .google_api import GoogleApiClient, GoogleApiError
 
 MAX_IMAGES_PER_REQUEST = 16
@@ -149,6 +149,21 @@ def _batches(frames: list[Frame]) -> Iterator[list[tuple[int, Frame, bytes, tupl
         yield batch
 
 
+class VisionClient(Protocol):
+    """What an analyser needs from whoever answers its requests (``GoogleApiClient`` or ``EuropeanSight``)."""
+
+    source: str
+    logo_measure: str
+    place_measure: str
+
+    def vision_url(self, feature: str) -> str: ...
+
+    def post_json(self, url: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def post_many(self, url: str, payloads: Iterable[dict[str, Any]]
+                  ) -> Iterator[dict[str, Any] | GoogleApiError]: ...
+
+
 class _VisionProvider:
     """One Vision feature applied to the analysed frames."""
 
@@ -158,7 +173,7 @@ class _VisionProvider:
     feature: str
     stage: str  # shown in notices, e.g. "Logo detection"
 
-    def __init__(self, client: GoogleApiClient) -> None:
+    def __init__(self, client: VisionClient) -> None:
         self._client = client
         self.notices: list[str] = []
         self.extra_units: dict[str, int] = {}  # paid follow-up calls made while parsing, by price key
@@ -237,6 +252,7 @@ _FLAG = re.compile(r"\b(flag|union jack)\b", re.I)
 # were wrong (a jar of Vegemite was "Marmite", 0.73; a blur was "HNI Corporation", 0.77).
 LOGO_SURE_SCORE = 0.80
 MIN_NAME_CHARS = 4
+CHARACTER_MIN_SCORE = 0.5
 _COMMON_NAME_WORDS = frozenset({"radio", "company", "corporation", "group", "international", "national", "center",
                                 "centre", "club", "store", "television", "news", "party"})
 NAME_LIKENESS = 0.85
@@ -384,6 +400,7 @@ class GoogleLogoProvider(_VisionProvider):
     def parse(self, hits: list[Hit], frames: list[Frame]) -> list[DetectedItem]:
         found: dict[str, _Logo] = {}
         flags: set[str] = set()
+        marks: dict[str, _Logo] = {}  # characters and mascots, which only the AI picture check reports
         for hit in hits:
             for ann in hit.reply.get("logoAnnotations", []):
                 label = str(ann.get("description", "")).strip()
@@ -401,6 +418,16 @@ class GoogleLogoProvider(_VisionProvider):
                     if score > logo.score:
                         logo.best = (hit.frame.path, box)
                 logo.score = max(logo.score, score)
+            for ann in hit.reply.get("trademarkAnnotations", []):
+                score = float(ann.get("score", 0.0))
+                if score < CHARACTER_MIN_SCORE:
+                    continue
+                label = character_mark(str(ann["description"]))
+                mark = marks.setdefault(label.casefold(), _Logo(label, ""))
+                mark.positions.append(hit.position)
+                mark.score = max(mark.score, score)
+                if box := box_from_poly(ann.get("boundingPoly", {}), hit.size, hit.frame.timestamp_s):
+                    mark.boxes.append(box)
         if flags:
             self.notices.append(f"{self.stage}: flags were found but are not treated as branding: "
                                 f"{', '.join(sorted(flags))}.")
@@ -411,6 +438,8 @@ class GoogleLogoProvider(_VisionProvider):
                     or (e.score >= LOGO_SURE_SCORE and not lettering_disagrees(e.label, e.lettering))]
         unclear = join_known([e for e in logos if e not in reliable], reliable)
         items = [self._item(e, frames) for e in reliable]
+        items += [trademark_item(m.label, m.positions, m.score, frames, m.boxes,
+                                 found_by=f"{self._client.source} recognised") for m in marks.values()]
         if unclear:
             items.append(self._unclear_item(unclear, frames))
         return items
@@ -434,8 +463,7 @@ class GoogleLogoProvider(_VisionProvider):
                 logo.lettering = _plain_text(reply)
                 logo.name_confirmed = name_is_written(logo.label, logo.lettering)
 
-    @staticmethod
-    def _item(e: _Logo, frames: list[Frame]) -> DetectedItem:
+    def _item(self, e: _Logo, frames: list[Frame]) -> DetectedItem:
         share = max((b.w * b.h for b in e.boxes), default=None)
         attributes = {k: v for k, v in (("mid", e.mid), ("also_matched_as", ", ".join(e.also)),
                                         ("lettering", e.lettering)) if v}
@@ -444,7 +472,7 @@ class GoogleLogoProvider(_VisionProvider):
             confidence=min(1.0, e.score), appearances=appearance_ranges(e.positions, frames), boxes=e.boxes,
             max_frame_share=round(share, 4) if share is not None else None, attributes=attributes,
             evidence=[Evidence(kind="logo_model", detail=(
-                f"Google Cloud Vision logo detection: best score {e.score:.2f} "
+                f"{self._client.source} logo detection: {self._client.logo_measure} {e.score:.2f} "
                 f"in {len(set(e.positions))} analysed frame(s)"
                 + (f"; the lettering on it reads \"{e.lettering}\"" if e.name_confirmed else "")))])
 
@@ -514,7 +542,7 @@ class GoogleLandmarkProvider(_VisionProvider):
                 label=e["label"], finding_type=FindingType.LOCATION, confidence=min(1.0, e["score"]),
                 appearances=appearance_ranges(e["positions"], frames), boxes=e["boxes"], attributes=attributes,
                 evidence=[Evidence(kind="landmark_model", detail=(
-                    f"Google Cloud Vision landmark detection: best match {e['score']:.0%} "
+                    f"{self._client.source} landmark detection: {self._client.place_measure} {e['score']:.0%} "
                     f"in {len(set(e['positions']))} analysed frame(s)"))]))
         return items
 
@@ -560,14 +588,15 @@ def _origin(hosts: list[str]) -> str:
 
 
 def trademark_item(name: str, positions: list[int], score: float, frames: list[Frame],
-                   boxes: list[Box] | None = None) -> DetectedItem:
+                   boxes: list[Box] | None = None, found_by: str = "Google's web answer for this picture names"
+                   ) -> DetectedItem:
     """A finding for brand imagery that was recognised without a logo or a name on it (HSE-07)."""
     return DetectedItem(
         label=f"{TRADEMARK_LABEL}{name}", finding_type=FindingType.LOGO, confidence=min(1.0, score),
         appearances=appearance_ranges(positions, frames), boxes=boxes or [],
         attributes={"brand_kind": "trademark"},
         evidence=[Evidence(kind="web_source", detail=(
-            f"Google's web answer for this picture names {name} (score {score:.2f}). Check it by eye."))])
+            f"{found_by} {name} (score {score:.2f}). Check it by eye."))])
 
 
 class GoogleWebProvider(_VisionProvider):

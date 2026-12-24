@@ -39,6 +39,7 @@ from ..models import (
     SourceCheck,
     TranscriptSegment,
 )
+from .gemini_sight import EuropeanSight
 
 
 @runtime_checkable
@@ -125,8 +126,10 @@ class ProviderSet:
         read_page: Callable[[bytes], str] | None = None,
         read_words: Callable[[bytes], tuple[list[Word], float]] | None = None,
         notices: list[str] | None = None,
+        sight: EuropeanSight | None = None,
     ) -> None:
         self.name = name
+        self.sight = sight  # the AI picture check, when in use: its real cost goes on the report
         self.notices = notices or []  # said in every report this set makes, such as where material is processed
         self.faces = faces
         self.visual = visual
