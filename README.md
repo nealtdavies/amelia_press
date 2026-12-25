@@ -12,7 +12,7 @@ clearance status.
 > and s9 (children)**, the **Ofcom Broadcasting Code** (s1, s7, s8, s9) and house policy (anyone
 > under 18 or clearly young is a child; incidental adults; facts need three independent sources),
 > each flag citing its clause. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
-> [`docs/COSTS.md`](docs/COSTS.md) and [`docs/COMPLIANCE_RULES.md`](docs/COMPLIANCE_RULES.md).
+> [`docs/COSTS.md`](docs/COSTS.md), [`docs/HOSTING_COSTS.md`](docs/HOSTING_COSTS.md) and [`docs/COMPLIANCE_RULES.md`](docs/COMPLIANCE_RULES.md).
 
 ## Requirements
 
