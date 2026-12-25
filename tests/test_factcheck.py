@@ -82,7 +82,8 @@ def test_unapproved_sources_are_listed_but_not_counted() -> None:
     assert [e.kind for e in r.evidence] == ["unapproved_supports", "unapproved_supports"]
     assert not r.outside_against
     assert len(r.outside_for) == 2 and r.outside_for == sorted(r.outside_for)
-    assert f"Indicative only: agreement from outside your approved list ({', '.join(r.outside_for)})." in r.flags[0].message
+    sites = ", ".join(r.outside_for)
+    assert f"Indicative only: agreement from outside your approved list ({sites})." in r.flags[0].message
 
 
 @pytest.mark.parametrize(("approved", "status"), [
