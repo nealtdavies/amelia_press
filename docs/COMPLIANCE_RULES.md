@@ -123,14 +123,14 @@ suffering and distress (8.16–8.19), and questioning under-16s on private matte
 | OFC-5.1 | Due accuracy in news | 5.1: "News, in whatever form, must be reported with due accuracy and presented with due impartiality." | The tool does not know whether a programme is news; reviewers apply it | Human |
 | OFC-7.9 | Material facts and fairness | 7.9: "Before broadcasting a factual programme, including programmes examining past events, broadcasters should take reasonable care to satisfy themselves that: … material facts have not been presented, disregarded or omitted in a way that is unfair to an individual or organisation" | Omissions can't be detected automatically | Human |
 
-**What counts as approved.** The default list in `release_me/factcheck.py`: official bodies, heritage bodies, museums, and universities (any `ac.uk` or `edu` address, each institution counting once). A source off the list never counts, but if it disagrees the reviewer is told, and a fact that would otherwise be verified is put back to *needs review*.
+**What counts as approved.** The default list in `release_me/factcheck.py`: official bodies, heritage bodies, museums, universities (any `ac.uk` or `edu` address, each institution counting once), and, added by the product owner on 2026-12-25, the Cotswolds National Landscape, the Rare Breeds Survival Trust, the BBC, Britannica, The Times, The Guardian, The Telegraph, The Independent and the Financial Times. Newspapers can repeat one another, so a reviewer should check that three agreeing sources are not one story told three times. Wikipedia and sites that copy it never support a fact. A source off the list never counts, but if it disagrees the reviewer is told, and a fact that would otherwise be verified is put back to *needs review*.
 
 **Private people.** A statement about a private person, or one that names them, is not a fact to search: the model is told to set it aside. As a second guard, a claim holding the first and last name of a contributor (from the release forms or the names list) is never searched; it is listed for the production to confirm. The guard does not recognise a first name or surname on its own.
 
 **Approved sources** (`factcheck.DEFAULT_SOURCES`) are a starting list of official and
 primary bodies: ONS, GOV.UK, legislation.gov.uk, The National Archives, UK Parliament, NHS,
 Met Office, Bank of England, Historic England, Companies House, Electoral Commission, WHO,
-UN, EU, OECD and World Bank. **Each customer should replace it with their own list.**
+UN, EU, OECD and World Bank, plus those named above. **Each customer should replace it with their own list.**
 Independence is counted by **organisation**: `www.nhs.uk` and `digital.nhs.uk` are one
 source. A host counts only if it is an approved domain or a subdomain of one, over HTTPS,
 so look-alikes such as `evilons.gov.uk` or `ons.gov.uk.example.com` never count. Other

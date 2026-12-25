@@ -13,7 +13,8 @@ fact shown, needs triple verification from authorised sources where possible."
   never counted.
 
 The registry below is a starting default: official and primary bodies, heritage
-bodies, museums, and universities. Each customer should replace it with their own
+bodies, museums, universities, and the broadcaster, reference work and national
+newspapers the product owner added. Wikipedia is never used as support. Each customer should replace it with their own
 approved list (``sources`` argument). Every named address was checked against the
 body's own site or a search listing (December 2026). Under ``ac.uk`` registration
 is restricted by Jisc (https://www.jisc.ac.uk/domain-registry) and under ``edu``
@@ -48,6 +49,8 @@ from .models import (
 )
 
 REQUIRED_SOURCES = 3  # HSE-03 "triple verification"
+# The owner's choice: Wikipedia, and sites that copy it, never back a fact, even as an indication.
+BARRED_DOMAINS = ("wikipedia.org", "wikipedia.com", "wikiwand.com")
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,16 @@ DEFAULT_SOURCES: tuple[ApprovedSource, ...] = (
     ApprovedSource("Natural History Museum", ("nhm.ac.uk",)),
     ApprovedSource("Victoria and Albert Museum", ("vam.ac.uk",)),
     ApprovedSource("Yorkshire Museum", ("yorkshiremuseum.org.uk",)),
+    # Specialist bodies, broadcasters, reference and national newspapers, added by the owner
+    ApprovedSource("Cotswolds National Landscape", ("cotswolds-nl.org.uk",)),
+    ApprovedSource("Rare Breeds Survival Trust", ("rbst.org.uk",)),
+    ApprovedSource("BBC", ("bbc.co.uk", "bbc.com")),
+    ApprovedSource("Britannica", ("britannica.com",)),
+    ApprovedSource("The Times", ("thetimes.com", "thetimes.co.uk")),
+    ApprovedSource("The Guardian", ("theguardian.com",)),
+    ApprovedSource("The Telegraph", ("telegraph.co.uk",)),
+    ApprovedSource("The Independent", ("independent.co.uk",)),
+    ApprovedSource("Financial Times", ("ft.com",)),
     # Universities and research bodies
     ApprovedSource("University or research body", ("ac.uk", "edu"), each_member=True),
 )
@@ -163,6 +176,11 @@ class ClaimAssessment:
     outside_for: list[str] = field(default_factory=list)  # and that agree: indicative only, never counted
 
 
+def _barred(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    return any(host == d or host.endswith("." + d) for d in BARRED_DOMAINS)
+
+
 def not_searched(claim: Claim, name: str) -> ClaimAssessment:
     """A claim that names a contributor: it stays on the report, but their name is never put into a search."""
     kind = "spoken" if claim.origin is ClaimOrigin.SPEECH else "on-screen"
@@ -187,6 +205,8 @@ def assess_claim(
     agreeing: set[str] = set()
     evidence: list[Evidence] = []
     for check in checks:
+        if check.stance is not SourceStance.CONTRADICTS and _barred(check.url):
+            continue  # a disagreement is still shown: it is a warning, not support
         org = organisation_of(check.url, sources)
         said_there = f' ("{check.excerpt}")' if check.excerpt else ""
         link = check.page or check.url

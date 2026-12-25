@@ -75,7 +75,7 @@ def test_three_universities_verify_but_three_departments_of_one_do_not() -> None
 
 
 def test_unapproved_sources_are_listed_but_not_counted() -> None:
-    r = assess_claim(CLAIM, [_src("https://en.wikipedia.org/wiki/X"),
+    r = assess_claim(CLAIM, [_src("https://www.historic-uk.com/X"),
                              _src("https://example.com/x")])
     assert r.status is VerificationStatus.UNVERIFIED
     assert r.clearance is ClearanceStatus.UNCLEARED
@@ -84,6 +84,28 @@ def test_unapproved_sources_are_listed_but_not_counted() -> None:
     assert len(r.outside_for) == 2 and r.outside_for == sorted(r.outside_for)
     sites = ", ".join(r.outside_for)
     assert f"Indicative only: agreement from outside your approved list ({sites})." in r.flags[0].message
+
+
+@pytest.mark.parametrize(("url", "organisation"), [
+    ("https://www.bbc.co.uk/history/a", "BBC"), ("https://www.bbc.com/news/a", "BBC"),
+    ("https://www.britannica.com/place/a", "Britannica"), ("https://www.thetimes.com/a", "The Times"),
+    ("https://www.theguardian.com/a", "The Guardian"), ("https://www.telegraph.co.uk/a", "The Telegraph"),
+    ("https://www.independent.co.uk/a", "The Independent"), ("https://www.ft.com/a", "Financial Times"),
+    ("https://www.rbst.org.uk/a", "Rare Breeds Survival Trust"),
+    ("https://cotswolds-nl.org.uk/a", "Cotswolds National Landscape"),
+    ("https://notbbc.co.uk/a", None), ("https://bbc.co.uk.example.com/a", None),
+])
+def test_the_owners_added_sources_are_approved(url: str, organisation: str | None) -> None:
+    assert organisation_of(url) == organisation
+
+
+@pytest.mark.parametrize("url", ["https://en.wikipedia.org/wiki/X", "https://www.wikiwand.com/en/X",
+                                 "https://wikipedia.com/wiki/X"])
+def test_wikipedia_never_backs_a_fact(url: str) -> None:
+    r = assess_claim(CLAIM, [_src(url)])
+    assert r.status is VerificationStatus.UNVERIFIED and not r.outside_for and not r.evidence
+    warned = assess_claim(CLAIM, [_src(url, SourceStance.CONTRADICTS)])  # still worth a warning
+    assert warned.outside_against and warned.evidence[0].kind == "unapproved_contradicts"
 
 
 @pytest.mark.parametrize(("approved", "status"), [

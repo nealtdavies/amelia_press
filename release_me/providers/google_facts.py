@@ -79,7 +79,7 @@ STATEMENT: {claim}
 
 Search the web, using no more than {limit} searches in total.
 Prefer these bodies where they cover the subject: {domains}. Look for at least
-{required} independent organisations.
+{required} independent organisations. Do not use Wikipedia or sites that copy it.
 
 Then write one line for each source you found that addresses the statement, and nothing else:
 SUPPORTS: <what that source says, with its figure or date>
