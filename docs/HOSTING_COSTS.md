@@ -29,6 +29,13 @@ Before relying on it:
 * The server would hold customers' videos with a second company besides Google.
 * Off Google's own servers, the European AI and fact checking need a Google key file on the server.
 
+**Where the material is held.** OVHcloud is a French company with data centres in several countries; the location is
+chosen when ordering, so choose the UK one (Erith, London). Its contract says it will not move that location without
+approval, but that it and its subcontractors may work on content remotely, as needed for the service, security and
+maintenance. Its automatic backups stay in the same data centre, so keep a second copy of the database and forms in
+Google's London storage (pennies a month). Analysis is done by Google in the **EU**, not the UK, wherever the server
+is: Google offers no UK address for text reading or the AI model ([GOOGLE.md](GOOGLE.md)).
+
 ### Alternative: a Google server in London
 
 | Per month | Pilot | Launch | Launch, 1-year commitment |
@@ -127,6 +134,7 @@ customer to ask for both.
 | Figure | Sources |
 |---|---|
 | OVHcloud VPS-4 (UK) | https://www.ovhcloud.com/en-gb/vps/vps-uk/ and https://trackvps.com/ovh-vps |
+| OVHcloud location and backups | Data processing agreement (UK) https://storage.gra.cloud.ovh.net/v1/AUTH_325716a587c64897acbef9a4a4726e38/contracts/7765b07-OVH_Data_Protection_Agreement-GB-6.0.pdf and https://www.ovhcloud.com/en-gb/vps/options/ |
 | OVHcloud dedicated SYS-1 | https://eco.ovhcloud.com/en-gb/ (one source) |
 | ICO free tools | https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2024/08/we-launch-new-tool-to-generate-privacy-notices and https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/guide-to-accountability-and-governance/data-protection-impact-assessments |
 | London server prices | https://gcloud-compute.com/c4-standard-8.html and https://www.devzero.io/instances/gcp/c4-standard-8 (both $0.451/h); Google's https://cloud.google.com/products/compute/pricing/general-purpose holds the same rate. c4-standard-4: https://gcloud-compute.com/c4-standard-4.html ($0.225/h, half the 8-CPU rate) |
