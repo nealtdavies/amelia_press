@@ -741,7 +741,9 @@
       return split([["Sources disagree", verdict("disputed")],
         ["Disagreement from outside your approved list", f => f.attributes.disputed_outside_list],
         ["Not searched: names a contributor", f => f.attributes.not_searched],
-        ["Some support, not enough", verdict("partially_verified")], ["Nothing found to support it", rest]]);
+        ["Some support, not enough", verdict("partially_verified")],
+        ["Only sources outside your approved list agree", f => verdict("unverified")(f) && f.attributes.supported_outside_list],
+        ["Nothing found to support it", rest]]);
     }
     return [{ title: "To check", items: open }];
   }

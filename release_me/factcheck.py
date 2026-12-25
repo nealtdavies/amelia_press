@@ -160,6 +160,7 @@ class ClaimAssessment:
     flags: list[RuleFlag]
     evidence: list[Evidence]
     outside_against: list[str] = field(default_factory=list)  # sites off the approved list that disagree
+    outside_for: list[str] = field(default_factory=list)  # and that agree: indicative only, never counted
 
 
 def not_searched(claim: Claim, name: str) -> ClaimAssessment:
@@ -183,14 +184,18 @@ def assess_claim(
     supporting: dict[str, SourceCheck] = {}
     contradicting: dict[str, SourceCheck] = {}
     outside: set[str] = set()
+    agreeing: set[str] = set()
     evidence: list[Evidence] = []
     for check in checks:
         org = organisation_of(check.url, sources)
         said_there = f' ("{check.excerpt}")' if check.excerpt else ""
         link = check.page or check.url
         if org is None:
+            site = (urlsplit(check.url).hostname or check.url).removeprefix("www.")
             if check.stance is SourceStance.CONTRADICTS:
-                outside.add((urlsplit(check.url).hostname or check.url).removeprefix("www."))
+                outside.add(site)
+            elif check.stance is SourceStance.SUPPORTS:
+                agreeing.add(site)
             evidence.append(Evidence(kind=f"unapproved_{check.stance.value}",
                                      detail=f"Not on your approved list, so not counted: {check.title}{said_there}",
                                      source_url=link))
@@ -224,6 +229,8 @@ def assess_claim(
     else:
         status, clearance = VerificationStatus.UNVERIFIED, ClearanceStatus.UNCLEARED
         msg = f"No approved source found for this {kind} fact. Verify before broadcast."
+        if agreeing:
+            msg += f" Indicative only: {', '.join(sorted(agreeing))} appear to agree, but are not on your list."
         severity = Severity.HIGH
     if outside:
         msg += f" Disagreement from outside your approved list: {', '.join(sorted(outside))}. Check it."
@@ -232,4 +239,4 @@ def assess_claim(
     return ClaimAssessment(status=status, clearance=clearance, supporting=sorted(supporting),
                            contradicting=sorted(contradicting),
                            flags=[flag("HSE-03", severity, msg)], evidence=evidence,
-                           outside_against=sorted(outside))
+                           outside_against=sorted(outside), outside_for=sorted(agreeing))
