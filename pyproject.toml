@@ -19,6 +19,7 @@ dependencies = [
     "authlib>=1.6,<2",
     "httpx2>=2.0",
     "itsdangerous>=2.2,<3",
+    "tldextract>=5.4,<6",
 ]
 
 [project.optional-dependencies]

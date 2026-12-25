@@ -93,7 +93,7 @@ class SpeechProvider(Protocol):
 
 @runtime_checkable
 class FactCheckProvider(Protocol):
-    """Finds factual claims and checks each against approved sources (HSE-03).
+    """Finds factual claims and checks each against independent sources (HSE-03).
 
     ``extract_claims`` reads the transcript and on-screen text and returns every
     claim found, with no limit (HSE-03: "No avoidance"). ``verify`` searches

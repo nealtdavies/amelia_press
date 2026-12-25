@@ -381,12 +381,11 @@ def _fact_findings(
             attributes={
                 "origin": claim.origin.value,
                 "verification": result.status.value,
-                "approved_sources_supporting": str(len(result.supporting)),
+                "sources_supporting": str(len(result.supporting)),
                 "supported_by": ", ".join(result.supporting) or "none",
                 "contradicted_by": ", ".join(result.contradicting) or "none",
                 **({"not_searched": name} if name else {}),
                 **({"disputed_outside_list": ", ".join(result.outside_against)} if result.outside_against else {}),
-                **({"supported_outside_list": ", ".join(result.outside_for)} if result.outside_for else {}),
                 **({"thumbnail_frame": str(f)}
                    if (f := _nearest_frame(frames, claim.start_s)) is not None else {}),
             },

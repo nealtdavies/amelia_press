@@ -3,27 +3,29 @@
 House policy HSE-03: "Anything that isa verbal fact said by someone or written
 fact shown, needs triple verification from authorised sources where possible."
 
-* A claim is **verified** when at least three *independent* approved sources
-  support it and none contradicts it.
+* A claim is **verified** when at least three *independent* sources support it and
+  no trusted source contradicts it.
+* Any website can be a source, so that a local fact can rest on local sites,
+  except Wikipedia and its copies, social media, forums and self-published pages
+  (``BARRED_DOMAINS``). Those never back a fact.
 * Independence is counted by **organisation**, not web address: two pages of the
-  same body (``www.nhs.uk`` and ``digital.nhs.uk``) are one source.
-* Any approved source that contradicts the claim makes it **disputed**,
-  whatever the others say.
-* Sources outside the approved list are kept as context for the reviewer but
-  never counted.
+  same body (``www.nhs.uk`` and ``digital.nhs.uk``) are one source. For a site not
+  on the trusted list the organisation is its registered domain, read with the
+  Public Suffix List (https://publicsuffix.org).
+* At most one tabloid newspaper counts towards the three (``TABLOIDS``).
+* Any **trusted** source that contradicts the claim makes it **disputed**,
+  whatever the others say. A contradiction from any other site is shown and the
+  claim goes to review.
 
-The registry below is a starting default: official and primary bodies, heritage
-bodies, museums, universities, and the broadcaster, reference work and national
-newspapers the product owner added. Wikipedia is never used as support. Each customer should replace it with their own
-approved list (``sources`` argument). Every named address was checked against the
+The trusted list below is a starting default: official and primary bodies,
+heritage bodies, museums, universities, and the broadcaster, reference work and
+national newspapers the product owner added. Each customer should replace it with
+their own (``sources`` argument). Every named address was checked against the
 body's own site or a search listing (December 2026). Under ``ac.uk`` registration
 is restricted by Jisc (https://www.jisc.ac.uk/domain-registry) and under ``edu``
 by EDUCAUSE (https://www.educause.edu/edu-domain-administration). ``service.gov.uk``
 is kept for government services
 (https://www.gov.uk/service-manual/technology/get-a-domain-name).
-
-A source outside the list never counts towards verification, but when one disagrees
-the reviewer is told.
 
 A claim that names a contributor is not searched for at all (``named_in``).
 """
@@ -35,6 +37,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from urllib.parse import urlsplit
+
+import tldextract
 
 from .compliance import flag
 from .models import (
@@ -49,8 +53,21 @@ from .models import (
 )
 
 REQUIRED_SOURCES = 3  # HSE-03 "triple verification"
-# The owner's choice: Wikipedia, and sites that copy it, never back a fact, even as an indication.
-BARRED_DOMAINS = ("wikipedia.org", "wikipedia.com", "wikiwand.com")
+# Never support a fact, even as one of the three: the owner's choice on Wikipedia, and places where anyone
+# can publish anything.
+BARRED_DOMAINS = (
+    "wikipedia.org", "wikipedia.com", "wikiwand.com", "fandom.com",
+    "facebook.com", "instagram.com", "x.com", "twitter.com", "tiktok.com", "youtube.com", "linkedin.com",
+    "pinterest.com", "reddit.com", "quora.com", "medium.com", "blogspot.com", "blogspot.co.uk", "wordpress.com",
+    "tripadvisor.com", "tripadvisor.co.uk",
+)
+# Together these count as one source at most. Each address answered under its own masthead (December 2026).
+TABLOIDS = (
+    "thesun.co.uk", "thescottishsun.co.uk", "dailymail.co.uk", "dailymail.com", "mirror.co.uk", "express.co.uk",
+    "dailystar.co.uk", "dailyrecord.co.uk", "metro.co.uk", "nypost.com",
+)
+# The list that comes with the library: nothing is downloaded while the service runs.
+_SUFFIXES = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 
 @dataclass(frozen=True)
@@ -168,17 +185,19 @@ def named_in(text: str, names: Iterable[str]) -> str | None:
 class ClaimAssessment:
     status: VerificationStatus
     clearance: ClearanceStatus
-    supporting: list[str]  # distinct approved organisations
-    contradicting: list[str]
+    supporting: list[str]  # distinct organisations
+    contradicting: list[str]  # trusted organisations only
     flags: list[RuleFlag]
     evidence: list[Evidence]
-    outside_against: list[str] = field(default_factory=list)  # sites off the approved list that disagree
-    outside_for: list[str] = field(default_factory=list)  # and that agree: indicative only, never counted
+    outside_against: list[str] = field(default_factory=list)  # sites off the trusted list that disagree
 
 
-def _barred(url: str) -> bool:
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    return any(host == d or host.endswith("." + d) for d in BARRED_DOMAINS)
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower().rstrip(".")
+
+
+def _under(host: str, domains: tuple[str, ...]) -> bool:
+    return any(host == d or host.endswith("." + d) for d in domains)
 
 
 def not_searched(claim: Claim, name: str) -> ClaimAssessment:
@@ -199,64 +218,71 @@ def assess_claim(
     required: int = REQUIRED_SOURCES,
 ) -> ClaimAssessment:
     """Apply HSE-03 to the sources found for one claim."""
-    supporting: dict[str, SourceCheck] = {}
-    contradicting: dict[str, SourceCheck] = {}
+    supporting: dict[str, str] = {}  # what makes it independent -> the name shown
+    trusted: set[str] = set()
+    contradicting: set[str] = set()
     outside: set[str] = set()
-    agreeing: set[str] = set()
     evidence: list[Evidence] = []
     for check in checks:
-        if check.stance is not SourceStance.CONTRADICTS and _barred(check.url):
+        host = _host(check.url)
+        barred = _under(host, BARRED_DOMAINS)
+        if barred and check.stance is not SourceStance.CONTRADICTS:
             continue  # a disagreement is still shown: it is a warning, not support
         org = organisation_of(check.url, sources)
         said_there = f' ("{check.excerpt}")' if check.excerpt else ""
         link = check.page or check.url
-        if org is None:
-            site = (urlsplit(check.url).hostname or check.url).removeprefix("www.")
+        site = _SUFFIXES(host).top_domain_under_public_suffix
+        counted = check.stance is SourceStance.SUPPORTS
+        if org is not None:
+            kind, detail = f"source_{check.stance.value}", f"{org}: {check.title}{said_there}"
+            if counted:
+                supporting[org] = org
+                trusted.add(org)
+            elif check.stance is SourceStance.CONTRADICTS:
+                contradicting.add(org)
+        elif counted and site and urlsplit(check.url).scheme == "https":
+            kind, detail = "source_supports", f"{check.title}{said_there}"  # Google's title is the site's name
+            if _under(host, TABLOIDS):
+                supporting.setdefault("tabloid", site)
+            else:
+                supporting[site] = site
+        else:
+            kind, detail = f"unapproved_{check.stance.value}", f"{check.title}{said_there}"
             if check.stance is SourceStance.CONTRADICTS:
-                outside.add(site)
-            elif check.stance is SourceStance.SUPPORTS:
-                agreeing.add(site)
-            evidence.append(Evidence(kind=f"unapproved_{check.stance.value}",
-                                     detail=f"Not on your approved list, so not counted: {check.title}{said_there}",
-                                     source_url=link))
-            continue
-        if check.stance is SourceStance.SUPPORTS:
-            supporting.setdefault(org, check)
-        elif check.stance is SourceStance.CONTRADICTS:
-            contradicting.setdefault(org, check)
-        evidence.append(Evidence(
-            kind=f"source_{check.stance.value}",
-            detail=f"{org}: {check.title}{said_there}",
-            source_url=link,
-        ))
+                outside.add(site or host or check.url)
+                detail = f"Not on your trusted list: {detail}"
+            elif counted:
+                detail = f"Not counted, the address cannot be checked: {detail}"
+        if check.stance is SourceStance.UNCLEAR:
+            detail = f"Does not say either way: {detail}"
+        evidence.append(Evidence(kind=kind, detail=detail, source_url=link))
 
     kind = "spoken" if claim.origin is ClaimOrigin.SPEECH else "on-screen"
     n = len(supporting)
     if contradicting:
         status, clearance = VerificationStatus.DISPUTED, ClearanceStatus.UNCLEARED
         msg = (f"This {kind} fact is contradicted by {', '.join(sorted(contradicting))}"
-               f" ({n} approved source(s) support it). Correct or remove before broadcast.")
+               f" ({n} source(s) support it). Correct or remove before broadcast.")
         severity = Severity.HIGH
     elif n >= required:
         status, clearance = VerificationStatus.VERIFIED, ClearanceStatus.LIKELY_CLEARED
-        msg = f"This {kind} fact is supported by {n} independent approved sources."
+        msg = (f"This {kind} fact is supported by {n} independent sources, "
+               f"{len(trusted) or 'none'} of them on your trusted list.")
         severity = Severity.INFO
     elif n:
         status, clearance = VerificationStatus.PARTIAL, ClearanceStatus.NEEDS_REVIEW
-        msg = (f"This {kind} fact is supported by only {n} of the {required} independent approved "
+        msg = (f"This {kind} fact is supported by only {n} of the {required} independent "
                "sources required. Find further sources, or record why that is not possible.")
         severity = Severity.WARN
     else:
         status, clearance = VerificationStatus.UNVERIFIED, ClearanceStatus.UNCLEARED
-        msg = f"No approved source found for this {kind} fact. Verify before broadcast."
-        if agreeing:
-            msg += f" Indicative only: agreement from outside your approved list ({', '.join(sorted(agreeing))})."
+        msg = f"No source found for this {kind} fact. Verify before broadcast."
         severity = Severity.HIGH
     if outside:
-        msg += f" Disagreement from outside your approved list: {', '.join(sorted(outside))}. Check it."
+        msg += f" Disagreement from outside your trusted list: {', '.join(sorted(outside))}. Check it."
         if status is VerificationStatus.VERIFIED:  # still verified, but a person should look
             clearance, severity = ClearanceStatus.NEEDS_REVIEW, Severity.WARN
-    return ClaimAssessment(status=status, clearance=clearance, supporting=sorted(supporting),
+    return ClaimAssessment(status=status, clearance=clearance, supporting=sorted(supporting.values()),
                            contradicting=sorted(contradicting),
                            flags=[flag("HSE-03", severity, msg)], evidence=evidence,
-                           outside_against=sorted(outside), outside_for=sorted(agreeing))
+                           outside_against=sorted(outside))

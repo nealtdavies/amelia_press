@@ -73,13 +73,15 @@ List a repeated claim once. If there are none, return an empty list.
 LINES
 {lines}"""
 
-VERIFY_PROMPT = """Check this statement from a broadcast programme against official and primary sources.
+VERIFY_PROMPT = """Check this statement from a broadcast programme against reliable, independent sources.
 
 STATEMENT: {claim}
 
 Search the web, using no more than {limit} searches in total.
 Prefer these bodies where they cover the subject: {domains}. Look for at least
-{required} independent organisations. Do not use Wikipedia or sites that copy it.
+{required} independent organisations. For a local or regional matter, look for local and regional sources,
+such as councils, local newspapers and local organisations. Use no more than one tabloid newspaper.
+Do not use Wikipedia or sites that copy it, social media, forums or self-published blogs.
 
 Then write one line for each source you found that addresses the statement, and nothing else:
 SUPPORTS: <what that source says, with its figure or date>

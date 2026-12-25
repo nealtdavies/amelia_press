@@ -74,16 +74,51 @@ def test_three_universities_verify_but_three_departments_of_one_do_not() -> None
     assert assess_claim(CLAIM, one).status is VerificationStatus.PARTIAL
 
 
-def test_unapproved_sources_are_listed_but_not_counted() -> None:
-    r = assess_claim(CLAIM, [_src("https://www.historic-uk.com/X"),
-                             _src("https://example.com/x")])
-    assert r.status is VerificationStatus.UNVERIFIED
-    assert r.clearance is ClearanceStatus.UNCLEARED
-    assert [e.kind for e in r.evidence] == ["unapproved_supports", "unapproved_supports"]
-    assert not r.outside_against
-    assert len(r.outside_for) == 2 and r.outside_for == sorted(r.outside_for)
-    sites = ", ".join(r.outside_for)
-    assert f"Indicative only: agreement from outside your approved list ({sites})." in r.flags[0].message
+def test_any_site_can_be_a_source_so_local_facts_rest_on_local_sites() -> None:
+    r = assess_claim(CLAIM, [_src("https://www.gloucestershirelive.co.uk/a"), _src("https://www.burford.gov.uk/b"),
+                             _src("https://www.burfordhistory.org.uk/c")])
+    assert r.status is VerificationStatus.VERIFIED and r.clearance is ClearanceStatus.LIKELY_CLEARED
+    assert r.supporting == ["burford.gov.uk", "burfordhistory.org.uk", "gloucestershirelive.co.uk"]
+    assert "supported by 3 independent sources, none of them on your trusted list" in r.flags[0].message
+    assert {e.kind for e in r.evidence} == {"source_supports"}
+
+
+def test_the_message_says_how_many_are_trusted() -> None:
+    r = assess_claim(CLAIM, [_src("https://www.bbc.co.uk/a"), _src("https://example.org/b"),
+                             _src("https://example.net/c")])
+    assert "3 independent sources, 1 of them on your trusted list" in r.flags[0].message
+
+
+def test_one_site_counts_once_however_many_addresses_it_has() -> None:
+    r = assess_claim(CLAIM, [_src("https://example.co.uk/1"), _src("https://news.example.co.uk/2"),
+                             _src("https://www.example.co.uk/3")])
+    assert r.status is VerificationStatus.PARTIAL and r.supporting == ["example.co.uk"]
+
+
+def test_only_one_tabloid_counts_towards_the_three() -> None:
+    three = [_src("https://www.thesun.co.uk/a"), _src("https://www.dailymail.com/b"),
+             _src("https://www.mirror.co.uk/c")]
+    r = assess_claim(CLAIM, three)
+    assert r.status is VerificationStatus.PARTIAL and r.supporting == ["thesun.co.uk"]
+    assert len(r.evidence) == 3  # all are still shown to the reviewer
+    mixed = assess_claim(CLAIM, [three[0], three[1], _src("https://example.org/d"), _src("https://example.net/e")])
+    assert mixed.status is VerificationStatus.VERIFIED and len(mixed.supporting) == 3
+
+
+@pytest.mark.parametrize("url", ["https://example.org/a", "https://www.ons.gov.uk/a"])
+def test_a_source_that_does_not_settle_it_says_so(url: str) -> None:
+    r = assess_claim(CLAIM, [_src(url, SourceStance.UNCLEAR)])
+    assert r.status is VerificationStatus.UNVERIFIED and not r.outside_against
+    assert r.evidence[0].detail.startswith("Does not say either way: ")
+    assert "trusted list" not in r.evidence[0].detail
+
+
+@pytest.mark.parametrize("url", ["http://example.org/a", "https://localhost/a", "https://192.168.0.1/a",
+                                 "https://co.uk/a"])
+def test_an_address_that_names_no_site_securely_is_not_counted(url: str) -> None:
+    r = assess_claim(CLAIM, [_src(url)])
+    assert r.status is VerificationStatus.UNVERIFIED and r.clearance is ClearanceStatus.UNCLEARED
+    assert [e.kind for e in r.evidence] == ["unapproved_supports"]
 
 
 @pytest.mark.parametrize(("url", "organisation"), [
@@ -99,11 +134,14 @@ def test_the_owners_added_sources_are_approved(url: str, organisation: str | Non
     assert organisation_of(url) == organisation
 
 
-@pytest.mark.parametrize("url", ["https://en.wikipedia.org/wiki/X", "https://www.wikiwand.com/en/X",
-                                 "https://wikipedia.com/wiki/X"])
-def test_wikipedia_never_backs_a_fact(url: str) -> None:
+@pytest.mark.parametrize("url", [
+    "https://en.wikipedia.org/wiki/X", "https://www.wikiwand.com/en/X", "https://wikipedia.com/wiki/X",
+    "https://www.facebook.com/x", "https://www.reddit.com/r/x", "https://x.fandom.com/wiki/y",
+    "https://someone.blogspot.com/x",
+])
+def test_wikipedia_and_places_anyone_can_post_never_back_a_fact(url: str) -> None:
     r = assess_claim(CLAIM, [_src(url)])
-    assert r.status is VerificationStatus.UNVERIFIED and not r.outside_for and not r.evidence
+    assert r.status is VerificationStatus.UNVERIFIED and not r.supporting and not r.evidence
     warned = assess_claim(CLAIM, [_src(url, SourceStance.CONTRADICTS)])  # still worth a warning
     assert warned.outside_against and warned.evidence[0].kind == "unapproved_contradicts"
 
@@ -117,7 +155,7 @@ def test_a_disagreement_from_outside_the_list_is_always_shown(approved: int, sta
     r = assess_claim(CLAIM, [_src(u) for u in ours] + [_src("https://www.scarf.scot/", SourceStance.CONTRADICTS)])
     assert r.status is status and r.outside_against == ["scarf.scot"] and not r.contradicting
     assert r.clearance is not ClearanceStatus.LIKELY_CLEARED
-    assert "Disagreement from outside your approved list: scarf.scot." in r.flags[0].message
+    assert "Disagreement from outside your trusted list: scarf.scot." in r.flags[0].message
     assert r.flags[0].severity.value != "info"
     assert r.evidence[-1].kind == "unapproved_contradicts"
 

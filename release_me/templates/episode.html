@@ -25,7 +25,7 @@
     {% if job.quality %}<p class="{{ 'dim' if job.quality.status.value == 'ok' else 'hot' }}">{{ job.quality.message }}</p>{% endif %}</div>
   <div><p>{% if unchecked %}<b class="hot">{{ unchecked }} form{{ "" if unchecked == 1 else "s" }} still to be checked.</b> Only checked forms are used. {% endif %}Forms are matched when the scan starts, so add them first.</p>
     {% if fact_checking %}<label class="tick"><input type="checkbox" id="fact_check"><span><b>Check the facts</b>
-      <span class="dim">Every fact said or shown is checked against approved sources. {% if job.free_test %}Included in your free test.{% else %}{{ price(prices[1] - prices[0], job.currency) }} extra.{% endif %}</span></span></label>{% endif %}
+      <span class="dim">Every fact said or shown is checked against independent sources. {% if job.free_test %}Included in your free test.{% else %}{{ price(prices[1] - prices[0], job.currency) }} extra.{% endif %}</span></span></label>{% endif %}
     <div class="actions"><button type="button" class="btn main" id="start" data-job="{{ job.job_id }}">{% if job.free_test %}Start the free scan{% else %}Pay and start the scan{% endif %}</button></div>
     <p class="error" id="start-error" role="alert"></p></div></section>
 {% endif %}

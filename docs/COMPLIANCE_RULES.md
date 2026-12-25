@@ -118,27 +118,28 @@ suffering and distress (8.16–8.19), and questioning under-16s on private matte
 
 | ID | Rule | Clause (verbatim) | What the tool does | Status |
 |---|---|---|---|---|
-| HSE-03 | Triple verification of facts | Product owner, 2026-12-19: "Anything that isa verbal fact said by someone or written fact shown, needs triple verification from authorised sources where possible." Later the same day: "If the programme is full of facts, it needs to cover all. No avoidance" | Every check-worthy claim **spoken** (transcript) or **shown** (on-screen text) is searched for **only on approved sources** (up to 3 searches per claim). **Verified** (*likely cleared*, info): 3 or more independent approved organisations support it and none contradicts it. **Partially verified** (*needs review*, warn): 1–2 support it, and the reviewer records why no more could be found ("where possible"). **Disputed** (*uncleared*, high): any approved source contradicts it. **Unverified** (*uncleared*, high): no approved source found. **Every claim found is checked**: no cap, and fact checks are never limited by the job budget. Parallel: OFC-2.2 | Implemented |
+| HSE-03 | Triple verification of facts | Product owner, 2026-12-19: "Anything that isa verbal fact said by someone or written fact shown, needs triple verification from authorised sources where possible." Later the same day: "If the programme is full of facts, it needs to cover all. No avoidance" | Every check-worthy claim **spoken** (transcript) or **shown** (on-screen text) is searched for on the web (up to 3 searches per claim). **Verified** (*likely cleared*, info): 3 or more independent sources support it and no trusted source contradicts it; the report says how many of them are trusted. **Partially verified** (*needs review*, warn): 1–2 support it, and the reviewer records why no more could be found ("where possible"). **Disputed** (*uncleared*, high): any trusted source contradicts it. **Unverified** (*uncleared*, high): no source found. **Every claim found is checked**: no cap, and fact checks are never limited by the job budget. Parallel: OFC-2.2 | Implemented |
 | OFC-2.2 | Factual programmes must not mislead | 2.2: "Factual programmes or items or portrayals of factual matters must not materially mislead the audience." | Parallel of HSE-03 | Implemented |
 | OFC-5.1 | Due accuracy in news | 5.1: "News, in whatever form, must be reported with due accuracy and presented with due impartiality." | The tool does not know whether a programme is news; reviewers apply it | Human |
 | OFC-7.9 | Material facts and fairness | 7.9: "Before broadcasting a factual programme, including programmes examining past events, broadcasters should take reasonable care to satisfy themselves that: … material facts have not been presented, disregarded or omitted in a way that is unfair to an individual or organisation" | Omissions can't be detected automatically | Human |
 
-**What counts as approved.** The default list in `release_me/factcheck.py`: official bodies, heritage bodies, museums, universities (any `ac.uk` or `edu` address, each institution counting once), and, added by the product owner on 2026-12-25, the Cotswolds National Landscape, the Rare Breeds Survival Trust, the BBC, Britannica, The Times, The Guardian, The Telegraph, The Independent and the Financial Times. Newspapers can repeat one another, so a reviewer should check that three agreeing sources are not one story told three times. Wikipedia and sites that copy it never support a fact. A source off the list never counts, but if it disagrees the reviewer is told, and a fact that would otherwise be verified is put back to *needs review*.
+**What counts as a source** (product owner, 2026-12-25: a regional fact has to rest on regional sites). Any website, except Wikipedia and its copies, social media, forums and self-published pages (`factcheck.BARRED_DOMAINS`), which never support a fact. At most one tabloid newspaper counts towards the three (`factcheck.TABLOIDS`). A contradiction from a site that is not trusted does not make a fact disputed, but the reviewer is told and a fact that would otherwise be verified goes back to *needs review*. **Limit to know:** sites copy one another, so three agreeing sources are not proof; check the report's count of trusted ones.
 
 **Private people.** A statement about a private person, or one that names them, is not a fact to search: the model is told to set it aside. As a second guard, a claim holding the first and last name of a contributor (from the release forms or the names list) is never searched; it is listed for the production to confirm. The guard does not recognise a first name or surname on its own.
 
-**Approved sources** (`factcheck.DEFAULT_SOURCES`) are a starting list of official and
-primary bodies: ONS, GOV.UK, legislation.gov.uk, The National Archives, UK Parliament, NHS,
-Met Office, Bank of England, Historic England, Companies House, Electoral Commission, WHO,
-UN, EU, OECD and World Bank, plus those named above. **Each customer should replace it with their own list.**
+**Trusted sources** (`factcheck.DEFAULT_SOURCES`) are a starting list: official and primary bodies, heritage
+bodies, museums, universities (any `ac.uk` or `edu` address, each institution counting once), the Cotswolds National
+Landscape, the Rare Breeds Survival Trust, the BBC, Britannica, The Times, The Guardian, The Telegraph, The
+Independent and the Financial Times. **Each customer should replace it with their own list.**
 Independence is counted by **organisation**: `www.nhs.uk` and `digital.nhs.uk` are one
-source. A host counts only if it is an approved domain or a subdomain of one, over HTTPS,
-so look-alikes such as `evilons.gov.uk` or `ons.gov.uk.example.com` never count. Other
-sources (for example Wikipedia) are shown to the reviewer but not counted.
+source, and a site not on the list counts once however many addresses it has (its registered
+domain, from the [Public Suffix List](https://publicsuffix.org)). Only HTTPS addresses count,
+and look-alikes such as `evilons.gov.uk` or `ons.gov.uk.example.com` are never taken for the
+trusted body.
 
-Limits: what counts as check-worthy is decided by the claim-extraction model; claims
-beyond the cap (20 by default) are not checked; a source's stance is read by a model and
-must be confirmed by the reviewer before relying on a "verified" result.
+Limits: what counts as check-worthy is decided by the claim-extraction model, and a source's
+stance is read by a model and must be confirmed by the reviewer before relying on a
+"verified" result.
 
 ## Release document fields for minors
 
