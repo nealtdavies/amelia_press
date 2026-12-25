@@ -65,6 +65,14 @@ def test_looking_young_and_looking_twenty_something_are_counted_apart() -> None:
         (Severity.HIGH, ["P1", "P2", "P3"]), (Severity.WARN, ["P1"]), (Severity.INFO, ["P2", "P3"])]
 
 
+def test_fact_points_speak_of_trusted_and_independent_sources() -> None:
+    points = key_points(_report(
+        _finding("F1", FindingType.FACT, "A.", verification="disputed"),
+        _finding("F2", FindingType.FACT, "B.", verification="partially_verified")))
+    assert [p.text for p in points] == ["1 fact contradicted by a trusted source.",
+                                        "1 fact of 2 could not be confirmed by three independent sources."]
+
+
 def test_a_clean_programme_has_no_key_points() -> None:
     assert key_points(_report()) == []
 

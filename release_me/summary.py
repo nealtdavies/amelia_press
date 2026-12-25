@@ -130,9 +130,9 @@ def key_points(report: Report) -> list[KeyPoint]:
     facts = [f for f in report.findings if f.finding_type is FindingType.FACT]
     disputed = [f for f in facts if f.attributes.get("verification") == "disputed"]
     unproven = [f for f in facts if f.attributes.get("verification") in ("unverified", "partially_verified")]
-    add(Severity.HIGH, disputed, f"{_plural(len(disputed), 'fact')} contradicted by an official source.")
+    add(Severity.HIGH, disputed, f"{_plural(len(disputed), 'fact')} contradicted by a trusted source.")
     add(Severity.WARN, unproven, f"{_plural(len(unproven), 'fact')} of {len(facts)} could not be confirmed by three "
-        "official sources.")
+        "independent sources.")
     places = [f for f in report.findings if f.finding_type is FindingType.LOCATION]
     add(Severity.INFO, places, f"{_plural(len(places), 'place')} suggested, to be confirmed: "
         f"{_names(places).replace(SUGGESTED, '')}.")

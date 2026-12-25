@@ -156,7 +156,7 @@ form > label + .field + label, form > .field + .hint + label, .byhand form label
   .pitch p { font-size: 17px; }
   .hero { min-height: 100svh; }
   .hero .art { left: calc(50vw - 490px); }
-  .episodes li > a:first-child { grid-template-columns: minmax(0, 1fr) auto; gap: 14px 16px; padding: 22px 0; }
+  .episodes li > a:first-child { grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 14px 16px; padding: 22px 0; }
   .episodes .line { grid-column: 1 / -1; grid-row: 2; }
   .episodes strong { font-size: 22px; }
   .episodes .more { margin-right: -12px; margin-left: 2px; }
