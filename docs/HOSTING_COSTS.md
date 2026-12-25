@@ -1,14 +1,35 @@
 # Release Me: cost to run the service
 
-Prepared 25 December 2026. Server prices are Google Cloud list prices for London (`europe-west2`), before VAT and
-before any discount unless stated. US dollars are converted at **£0.78 to $1** (25 December 2026, §7). Prices change:
-check them again before committing to anything. Per-programme Google AI costs are detailed in [COSTS.md](COSTS.md).
+Prepared 25 December 2026. Prices are list prices before VAT and before any discount unless stated. US dollars are
+converted at **£0.78 to $1** (25 December 2026, §7). Prices change: check them again before committing to anything.
+Per-programme Google AI costs are detailed in [COSTS.md](COSTS.md).
 
 ## 1. Recommendation
 
-One London server holding the website, the database, the files and the scans, which is what the code does today.
-No separate web hosting is needed. Start at the "Launch" size; a smaller server is enough for a trial with a few
-friendly customers, and changing size needs only a restart.
+One server holding the website, the database, the files and the scans, which is what the code does today. No separate
+web hosting is needed. It does not have to be a Google server: Google is still used for the analysis, and only that
+is paid per programme.
+
+**Start on an OVHcloud VPS-4 in the UK**, about **£25 to £30 a month** all in.
+
+| Per month | Cost |
+|---|---|
+| OVHcloud VPS-4: 8 shared cores, 24 GB, 200 GB disk, weekly backup and traffic included | £17 to £21 |
+| Domain (`.tv`, spread over the year) | about £3 |
+| ICO data protection fee (spread over the year) | about £4 |
+| **Total** | **about £25 to £30** |
+
+£17.34 is OVHcloud's "from" price; paying month by month is expected to be nearer £21.
+
+Before relying on it:
+
+* **The processor is shared, and it has not been timed.** Rent one month and time one programme first.
+* If it is too slow, OVHcloud's dedicated SYS-1 (6 real cores, 2 x 512 GB disks) is £26.69 a month plus £26.69 to
+  set up. Check it is offered in the UK when ordering.
+* The server would hold customers' videos with a second company besides Google.
+* Off Google's own servers, the European AI and fact checking need a Google key file on the server.
+
+### Alternative: a Google server in London
 
 | Per month | Pilot | Launch | Launch, 1-year commitment |
 |---|---|---|---|
@@ -16,7 +37,7 @@ friendly customers, and changing size needs only a restart.
 | Disk | 200 GB: £19 | 500 GB: £47 | £47 |
 | Public address | £3 | £3 | £3 |
 | Backups (database and forms) | £2 | £2 | £2 |
-| Domain (`.tv`, spread over the year) | £4 | £4 | £4 |
+| Domain | £4 | £4 | £4 |
 | Business email, one user (optional) | £7 | £7 | £7 |
 | **Total** | **about £163** | **about £319** | **about £224** |
 
@@ -31,8 +52,8 @@ friendly customers, and changing size needs only a restart.
 | Storage and downloads | under 10p | under 10p |
 | **Left to pay the monthly costs** | **about £17** | **about £24** |
 
-At the Launch total, about **19 standard programmes a month** cover the running costs (13 if all buy fact
-checking). Pilot: about 10.
+On the recommended server, **2 programmes a month** cover the running costs. On the Google server: about 10 (Pilot)
+or 19 (Launch).
 
 The Google range is £2.90 to £3.30 measured with Cloud Vision on four programmes, plus about £1.15 (estimated from
 only 10 real frames) where the European AI model looks at the pictures. Fact checking is an estimate. Music
@@ -60,10 +81,9 @@ two steps that read the whole file (2-minute H.264 test file).
 
 * **Today the site runs one scan at a time.** That is about 3 programmes an hour. Ten arriving together means the
   last waits about 3 hours.
-* **Two at once** on the 8-CPU server needs a code change. CPU is the limit, not memory.
-* **Beyond that**: extra worker servers switched on only while there is work, at about 35p an hour each
-  (c4-standard-8), so 10p to 15p a programme. This needs a queue, a shared database and cloud file storage, none of
-  which is built.
+* **Two at once** on an 8-core server needs a code change. CPU is the limit, not memory.
+* **Beyond that**: a bigger server, or extra worker servers switched on only while there is work. Workers need a
+  queue, a shared database and cloud file storage, none of which is built.
 * No graphics card is needed.
 
 ## 4. Storage and retention
@@ -76,8 +96,8 @@ two steps that read the whole file (2-minute H.264 test file).
   deleted with the upload.
 * The upload limit is 16 GB (17.2 billion bytes). A 45-minute 50 Mbps master is about 18 GB and would be refused:
   ask for a viewing copy (8 Mbps or more, about 3 to 5 GB), or raise the limit once uploads can resume.
-* Disk is shared by waiting uploads (up to 16 GB each) and kept programmes. 500 GB holds about 10 waiting uploads
-  and 600 kept programmes.
+* Disk is shared by waiting uploads (up to 16 GB each) and kept programmes. 200 GB holds about 5 waiting uploads
+  and 200 kept programmes.
 
 ## 5. One-off and yearly costs
 
@@ -85,17 +105,19 @@ two steps that read the whole file (2-minute H.264 test file).
 |---|---|
 | Domain `releaseme.tv` | £30 to £50 a year at ordinary rates; a registry "premium" name can cost much more |
 | ICO data protection fee | £52 a year (£47 by direct debit) for a small organisation |
-| Solicitor: terms of service and privacy notice | about £1,700 to £2,300 plus VAT |
-| Data protection impact assessment for face matching | no published price: get a quote |
+| Privacy notice and data protection assessment, to start | free: ICO's notice generator and assessment template |
+| Solicitor: terms of service and privacy notice (when income allows) | about £1,700 to £2,300 plus VAT |
 | Professional indemnity and cyber insurance | roughly £500 to £1,300 a year: get quotes |
 | Website certificate | free (Let's Encrypt) |
 
-The solicitor and insurance figures come from firms' advertised prices, not quotes for this business.
+The solicitor and insurance figures come from firms' advertised prices, not quotes for this business. The ICO tools
+do not write the contract a customer needs for handing over personal data, and face matching is sensitive: expect a
+customer to ask for both.
 
 ## 6. Google trial credit
 
-* The trial credit can pay for the server while it lasts. It must be used within 90 days of sign-up: the console
-  showed **£195 left, ending 20 March 2027**.
+* The trial credit pays for the scans: at £3 to £4.50 each, about 40 programmes. It must be used within 90 days of
+  sign-up: the console showed **£195 left, ending 20 March 2027**.
 * Upgrade to a paid account before any customer uploads anything (customer programmes are confidential). Unused
   credit is kept after upgrading, until it ends.
 * While on the trial, quota increases cannot be requested.
@@ -104,6 +126,9 @@ The solicitor and insurance figures come from firms' advertised prices, not quot
 
 | Figure | Sources |
 |---|---|
+| OVHcloud VPS-4 (UK) | https://www.ovhcloud.com/en-gb/vps/vps-uk/ and https://trackvps.com/ovh-vps |
+| OVHcloud dedicated SYS-1 | https://eco.ovhcloud.com/en-gb/ (one source) |
+| ICO free tools | https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2024/08/we-launch-new-tool-to-generate-privacy-notices and https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/guide-to-accountability-and-governance/data-protection-impact-assessments |
 | London server prices | https://gcloud-compute.com/c4-standard-8.html and https://www.devzero.io/instances/gcp/c4-standard-8 (both $0.451/h); Google's https://cloud.google.com/products/compute/pricing/general-purpose holds the same rate. c4-standard-4: https://gcloud-compute.com/c4-standard-4.html ($0.225/h, half the 8-CPU rate) |
 | C4 servers take Hyperdisk only | https://docs.cloud.google.com/compute/docs/general-purpose-machines |
 | Disk $0.12 per GB a month (London, balanced disk; used as the planning rate) | https://cloud.google.com/compute/disks-image-pricing and https://gcloud-compute.com/diskpricing.html |
