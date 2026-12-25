@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from release_me.api import create_app
-from release_me.billing import quote_pence, scan_price_pence
+from release_me.billing import quote_pence, rate_text, scan_price_pence
 from release_me.config import Settings
 from release_me.intake import IntakeError, assess_quality, check_duration
 from release_me.models import MediaInfo, QualityStatus
@@ -69,28 +69,37 @@ def test_a_bitrate_that_cannot_be_measured_is_unknown_not_a_failure() -> None:
     assert check.status is QualityStatus.UNKNOWN and check.mbps is None
 
 
-# ---- quote: GBP 25 for 45 minutes, by the started minute
+# ---- quote: 50p a minute, by the started minute
 
 @pytest.mark.parametrize(("seconds", "pence"), [
-    (1, 56), (60, 56), (61, 112), (44 * 60, 2445), (45 * 60, 2500), (45 * 60 + 1, 2556), (THREE_HOURS, 10000),
+    (1, 50), (60, 50), (61, 100), (45 * 60, 2250), (45 * 60 + 1, 2300), (THREE_HOURS, 9000),
 ])
-def test_quote_is_in_proportion_by_the_started_minute(seconds, pence) -> None:
-    assert quote_pence(seconds, 2500, 45) == pence
+def test_quote_is_per_started_minute(seconds, pence) -> None:
+    assert quote_pence(seconds, 50, 1) == pence
 
 
 def test_the_price_and_its_length_are_settings_not_assumptions() -> None:
     assert quote_pence(45 * 60, 500, 15) == 1500 and quote_pence(30 * 60, 3000, 60) == 1500
+    assert quote_pence(44 * 60, 2500, 45) == 2445  # part of a block is charged in proportion, up to the penny
 
 
-def test_fact_checking_makes_a_45_minute_scan_thirty_pounds() -> None:
+@pytest.mark.parametrize(("pence", "minutes", "currency", "words"), [
+    (50, 1, "gbp", "50p a minute"), (100, 1, "gbp", "£1 a minute"), (150, 1, "gbp", "£1.50 a minute"),
+    (2500, 45, "gbp", "£25 for every 45 minutes"), (50, 1, "usd", "0.50 USD a minute"),
+])
+def test_a_rate_is_written_as_people_say_it(pence, minutes, currency, words) -> None:
+    assert rate_text(pence, minutes, currency) == words
+
+
+def test_fact_checking_makes_it_75_pence_a_minute() -> None:
     s = Settings.from_env()
-    assert (scan_price_pence(s, 45 * 60, False), scan_price_pence(s, 45 * 60, True)) == (2500, 3000)
-    assert scan_price_pence(s, 61, True) == 134  # two started minutes of 3000p for 45
+    assert (scan_price_pence(s, 45 * 60, False), scan_price_pence(s, 45 * 60, True)) == (2250, 3375)
+    assert scan_price_pence(s, 61, True) == 150  # two started minutes at 75p
 
 
 def test_defaults_are_the_agreed_product_settings() -> None:
     s = Settings.from_env()
-    assert (s.price_pence, s.price_minutes, s.fact_price_pence) == (2500, 45, 500)
+    assert (s.price_pence, s.price_minutes, s.fact_price_pence) == (50, 1, 25)
     assert (s.min_bitrate_mbps, s.recommended_bitrate_mbps) == (8, 10)
     assert s.max_duration_s == THREE_HOURS
     # 3 hours at the recommended 10 Mbps is 13.5 GB, so the size cap must leave room for it.

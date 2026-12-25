@@ -144,7 +144,7 @@ def test_signing_out_and_being_removed_both_end_access_at_once(client, provider,
     assert client.get("/team", follow_redirects=False).headers["location"] == "/sign-in?next=%2Fteam"
     front = client.get("/")
     assert front.status_code == 200 and "Acme" not in front.text
-    assert "£25 for a 45-minute programme" in front.text and "£30" in front.text
+    assert all(words in front.text for words in ("50p a minute", "£22.50", "75p a minute", "£33.75"))
 
 
 def test_the_session_cookie_is_hidden_from_scripts_and_cannot_be_edited(client, provider) -> None:

@@ -185,6 +185,6 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 ## 7. Open decisions for the product owner
 
 1. Music-ID vendor decision (largest, only unverified cost line): adapter layer and test harness are built, see [MUSIC.md](MUSIC.md); needs real clips run through the vendors.
-2. Pricing model: implemented as £25.00 for a 45-minute programme and £30.00 with fact checking, chosen at checkout; other lengths pay in proportion by the started minute; all configurable. The alternative is a subscription. To do with real payments: give the fact checking charge back when facts could not be checked.
+2. Pricing model: implemented as 50p a started minute, or 75p with fact checking, chosen at checkout (45 minutes is £22.50 or £33.75); configurable. The alternative is a subscription. To do with real payments: give the fact checking charge back when facts could not be checked.
 3. Freelancer bank (offline and online editors): what it should do is still to be agreed.
 4. Legal position on public-figure recognition per territory.

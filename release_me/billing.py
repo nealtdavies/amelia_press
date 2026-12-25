@@ -23,7 +23,7 @@ def quote_pence(duration_s: float, price_pence: int, per_minutes: int) -> int:
     """``price_pence`` buys ``per_minutes`` of programme; other lengths pay in proportion.
 
     Charged by the started minute, minimum one, and rounded up to the whole penny. At the default
-    GBP 25 for 45 minutes: 45 minutes costs 2500p, 44 minutes 2445p and 90 minutes 5000p.
+    50p a minute: 45 minutes costs 2250p, and 45 minutes 1 second costs 2300p.
     """
     minutes = max(1, math.ceil(duration_s / 60))
     return (minutes * price_pence + per_minutes - 1) // per_minutes  # whole numbers, so no rounding drift
@@ -33,6 +33,13 @@ def scan_price_pence(settings: Settings, duration_s: float, fact_check: bool) ->
     """What a scan costs the customer. Fact checking is an extra, scaled by length in the same way."""
     extra = settings.fact_price_pence if fact_check else 0
     return quote_pence(duration_s, settings.price_pence + extra, settings.price_minutes)
+
+
+def rate_text(pence: int, minutes: int, currency: str) -> str:
+    """"50p a minute", or "£25 for every 45 minutes"."""
+    small = currency.lower() == "gbp" and pence < 100
+    amount = f"{pence}p" if small else price_text(pence, currency).replace(".00", "")
+    return f"{amount} a minute" if minutes == 1 else f"{amount} for every {minutes} minutes"
 
 
 def price_text(pence: int, currency: str) -> str:

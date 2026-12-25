@@ -25,7 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .accounts import AccountError, AccountStore, Identity, User
-from .billing import scan_price_pence
+from .billing import rate_text, scan_price_pence
 from .config import Settings
 from .limits import BodyLimit
 from .pages import render_page
@@ -192,6 +192,9 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_ch
         if request.url.path == "/" and request.method == "GET":
             return HTMLResponse(render_page(
                 "landing.html", title="Know before you broadcast", free_minutes=settings.free_test_minutes,
+                rate=rate_text(settings.price_pence, settings.price_minutes, settings.currency),
+                fact_rate=rate_text(settings.price_pence + settings.fact_price_pence, settings.price_minutes,
+                                    settings.currency),
                 example_price=scan_price_pence(settings, 45 * 60, False),
                 example_fact_price=scan_price_pence(settings, 45 * 60, True) if fact_checking else None,
                 currency=settings.currency))

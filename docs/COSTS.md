@@ -78,10 +78,9 @@ itself; the fact-check cost depends only on how many facts the programme holds. 
 report shows it separately ("fact checks $X, outside the budget") and adds a notice
 that all facts were checked. A programme with no speech and no on-screen text skips
 extraction. The token volumes are planning estimates until measured on real programmes, and the search price
-still needs confirming for Vertex AI. **Pricing implication:** a 45-minute programme earns £25.00, or £30.00 with
-fact checking, against a worst-case scan of $5.89 (about £4.60 at £0.78 to the dollar, December 2026) before fact
-checks. The fact-check extra of £5.00 is close to what one fact-heavy programme cost to check (about £3.90), so
-watch it on real programmes.
+still needs confirming for Vertex AI. **Pricing implication:** at 50p a minute a 45-minute programme earns £22.50, or £33.75 at
+75p with fact checking, against a worst-case scan of $5.89 (about £4.60 at £0.78 to the dollar, December 2026) before
+fact checks. The fact-check extra of £11.25 compares with about £3.90 to check one fact-heavy programme.
 
 The caps are covered by `tests/test_pricing.py`.
 

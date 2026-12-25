@@ -26,7 +26,7 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
     assert resp.status_code == 201, resp.text
     job = resp.json()
     assert job["status"] == "awaiting_payment"
-    assert job["quote_pence"] == 56  # 6 s -> one started minute of GBP 25 for 45
+    assert job["quote_pence"] == 50  # 6 s -> one started minute at 50p
     assert job["quality"]["status"] == "low"  # the 6 s sample is a tiny, heavily compressed clip
 
     # TestClient runs background tasks before returning the response.
@@ -62,12 +62,12 @@ def _uploaded(client: TestClient, video: Path) -> dict:
         return client.post("/api/jobs", data={"title": "Show"}, files={"video": ("ep.mp4", v, "video/mp4")}).json()
 
 
-@pytest.mark.parametrize(("sent", "bought", "pence"), [(None, False, 56), ("false", False, 56), ("true", True, 67)])
+@pytest.mark.parametrize(("sent", "bought", "pence"), [(None, False, 50), ("false", False, 50), ("true", True, 75)])
 def test_facts_are_checked_only_when_bought(tmp_path: Path, sample_video: Path, sent: str | None,
                                             bought: bool, pence: int) -> None:
     client = _client(tmp_path)
     job = _uploaded(client, sample_video)
-    assert (job["quote_pence"], job["fact_check"]) == (56, False)  # priced without the extra until it is chosen
+    assert (job["quote_pence"], job["fact_check"]) == (50, False)  # priced without the extra until it is chosen
     resp = client.post(f"/api/jobs/{job['job_id']}/checkout", data={"fact_check": sent} if sent else None)
     assert resp.status_code == 200, resp.text
     done = client.get(f"/api/jobs/{job['job_id']}").json()
@@ -93,7 +93,7 @@ def test_fact_checking_is_never_sold_where_it_cannot_be_done(tmp_path: Path, sam
     refused = client.post(f"/api/jobs/{job['job_id']}/checkout", data={"fact_check": "true"})
     assert refused.status_code == 422 and "not available" in refused.json()["detail"]
     left = client.get(f"/api/jobs/{job['job_id']}").json()
-    assert (left["status"], left["quote_pence"]) == ("awaiting_payment", 56)
+    assert (left["status"], left["quote_pence"]) == ("awaiting_payment", 50)
     assert client.post(f"/api/jobs/{job['job_id']}/checkout").status_code == 200
 
 
