@@ -25,7 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from .accounts import AccountError, AccountStore, Identity, User
-from .billing import quote_pence
+from .billing import scan_price_pence
 from .config import Settings
 from .limits import BodyLimit
 from .pages import render_page
@@ -116,7 +116,7 @@ def _check(settings: Settings) -> None:
             raise ValueError(f"RELEASE_ME_SESSION_SECRET must be at least {MIN_SECRET_CHARS} random characters")
 
 
-def install(app: FastAPI, settings: Settings, accounts: AccountStore) -> None:
+def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_checking: bool) -> None:
     """Sessions, sign-in routes, and the checks every request goes through."""
     _check(settings)
     app.state.accounts = accounts
@@ -193,7 +193,8 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore) -> None:
             return HTMLResponse(render_page(
                 "landing.html", title="Know before you broadcast", free_minutes=settings.free_test_minutes,
                 block_minutes=settings.block_minutes, block_price=settings.price_per_block_pence,
-                example_price=quote_pence(45 * 60, settings.block_minutes, settings.price_per_block_pence),
+                example_price=scan_price_pence(settings, 45 * 60, False),
+                example_fact_price=scan_price_pence(settings, 45 * 60, True) if fact_checking else None,
                 currency=settings.currency))
         here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse(f"/sign-in?next={quote(here, safe='')}", 303)

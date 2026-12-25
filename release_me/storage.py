@@ -64,16 +64,20 @@ class JobStore:
             conn.execute("DELETE FROM jobs WHERE job_id = ?", (job_id,))
         shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
 
-    def queue(self, job_id: str) -> bool:
-        """Move a job from awaiting payment to queued. Only one of two clicks at once can win."""
+    def change_unpaid(self, job_id: str, **changes: object) -> bool:
+        """Change a job only while it is awaiting payment. Read and write are one step, so nothing else gets between."""
         with self.db.write() as conn:
             row = conn.execute("SELECT body FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
             job = Job.model_validate_json(row[0]) if row else None
             if job is None or job.status is not JobStatus.AWAITING_PAYMENT:
                 return False
-            job.status, job.updated_at = JobStatus.QUEUED, utcnow()
+            job = job.model_copy(update={**changes, "updated_at": utcnow()})
             conn.execute("UPDATE jobs SET body = ? WHERE job_id = ?", (job.model_dump_json(), job_id))
         return True
+
+    def queue(self, job_id: str, **changes: object) -> bool:
+        """Move a job from awaiting payment to queued. Only one of two clicks at once can win."""
+        return self.change_unpaid(job_id, status=JobStatus.QUEUED, **changes)
 
     # ---- reports
     def save_report(self, report: Report) -> None:

@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 
 from .accounts import INVITE_DAYS, AccountError, AccountStore, Role, User, clean_text
 from .auth import Member, SignedIn
+from .billing import scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
 from .formreader import FORM_EXTENSIONS, page_count, page_picture, read_form
 from .listing import LEVEL_CHOICES, Level, ScanLevels
@@ -165,7 +166,11 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
     def episode_page(episode_id: str, user: Member) -> str:
         project, episode = projects.episode(episode_id, user.company_id)
         job = job_of(episode)
+        prices = None
+        if job is not None and job.status is JobStatus.AWAITING_PAYMENT:
+            prices = [scan_price_pence(settings, job.duration_s or 0.0, facts) for facts in (False, True)]
         return page("episode.html", user, episode.title, project=project, episode=episode, job=job,
+                    prices=prices, fact_checking=providers.facts is not None,
                     standing=standing_of(job), busy=job is not None and job.status in BUSY,
                     can_upload=job is None or job.status in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED),
                     files=projects.files(project.project_id, episode_id), forms_url=f"/episodes/{episode_id}/forms",

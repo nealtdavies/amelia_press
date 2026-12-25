@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from release_me import scans
+from release_me import api, scans
 from release_me.api import create_app
 from release_me.config import Settings
+from release_me.providers.base import ProviderSet
 
 
 def _client(tmp_path: Path) -> TestClient:
@@ -54,6 +55,46 @@ def test_full_flow(tmp_path: Path, sample_video: Path, sample_releases: Path) ->
     assert csv_resp.text.startswith('"finding_id","type"')
     assert f"/api/jobs/{job['job_id']}/redactions.csv" in page.text
     assert client.post(f"/api/jobs/{job['job_id']}/checkout").status_code == 409
+
+
+def _uploaded(client: TestClient, video: Path) -> dict:
+    with video.open("rb") as v:
+        return client.post("/api/jobs", data={"title": "Show"}, files={"video": ("ep.mp4", v, "video/mp4")}).json()
+
+
+@pytest.mark.parametrize(("sent", "bought", "pence"), [(None, False, 100), ("false", False, 100), ("true", True, 150)])
+def test_facts_are_checked_only_when_bought(tmp_path: Path, sample_video: Path, sent: str | None,
+                                            bought: bool, pence: int) -> None:
+    client = _client(tmp_path)
+    job = _uploaded(client, sample_video)
+    assert (job["quote_pence"], job["fact_check"]) == (100, False)  # priced without the extra until it is chosen
+    resp = client.post(f"/api/jobs/{job['job_id']}/checkout", data={"fact_check": sent} if sent else None)
+    assert resp.status_code == 200, resp.text
+    done = client.get(f"/api/jobs/{job['job_id']}").json()
+    assert (done["status"], done["fact_check"], done["quote_pence"]) == ("complete", bought, pence)
+    report = client.get(f"/api/jobs/{job['job_id']}/report").json()
+    assert any(f["finding_type"] == "fact" for f in report["findings"]) is bought
+    assert any("fact checking was not ordered" in n for n in report["notices"]) is not bought
+    assert any(line["key"] == "gemini_input" and line["quantity"] for line in report["cost"]["lines"]) is bought
+
+
+def test_fact_checking_is_never_sold_where_it_cannot_be_done(tmp_path: Path, sample_video: Path,
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    real = api.get_provider_set
+
+    def without_facts(*args: object) -> ProviderSet:
+        providers = real(*args)
+        providers.facts = None
+        return providers
+
+    monkeypatch.setattr(api, "get_provider_set", without_facts)
+    client = _client(tmp_path)
+    job = _uploaded(client, sample_video)
+    refused = client.post(f"/api/jobs/{job['job_id']}/checkout", data={"fact_check": "true"})
+    assert refused.status_code == 422 and "not available" in refused.json()["detail"]
+    left = client.get(f"/api/jobs/{job['job_id']}").json()
+    assert (left["status"], left["quote_pence"]) == ("awaiting_payment", 100)
+    assert client.post(f"/api/jobs/{job['job_id']}/checkout").status_code == 200
 
 
 def test_rejects_bad_inputs(tmp_path: Path) -> None:

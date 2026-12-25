@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from . import auth, media
 from .accounts import AccountError, AccountStore, User
 from .auth import Member
-from .billing import CheckoutResult, get_billing_gateway, price_text, quote_pence
+from .billing import CheckoutResult, get_billing_gateway, price_text, scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
 from .db import Database
 from .intake import IntakeError, assess_quality, check_duration
@@ -96,7 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Release Me", version="0.5.0", lifespan=lifespan,
                   openapi_url="/openapi.json" if settings.auth_mode == "dev" else None)
     install_assets(app)
-    auth.install(app, settings, accounts)
+    auth.install(app, settings, accounts, fact_checking=providers.facts is not None)
     app.include_router(site_router(settings, store, accounts, projects, reviews, providers))
 
     def _job_or_404(job_id: str, user: User) -> Job:
@@ -123,8 +123,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return Reviewer(name=typed.name, initials=typed.initials)
         return Reviewer(name=user.name, initials=typed.initials, user_id=user.user_id)
 
-    def _price(duration_s: float) -> int:
-        return quote_pence(duration_s, settings.block_minutes, settings.price_per_block_pence)
+    def _price(duration_s: float, fact_check: bool = False) -> int:
+        return scan_price_pence(settings, duration_s, fact_check)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -184,6 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job_id=job_id, title=episode.title if episode else (title or "").strip(),
             status=JobStatus.AWAITING_PAYMENT, video_filename=Path(video.filename or "").name,
             duration_s=info.duration_s, quote_pence=0 if free else _price(info.duration_s), free_test=free,
+            fact_check=False,  # an extra, chosen at checkout
             quality=assess_quality(info, source.stat().st_size, settings.min_bitrate_mbps,
                                    settings.recommended_bitrate_mbps),
             currency=settings.currency, company_id=user.company_id, episode_id=episode_id,
@@ -204,22 +205,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return job
 
     @app.post("/api/jobs/{job_id}/checkout")
-    def checkout(job_id: str, user: Member, background: BackgroundTasks) -> dict[str, object]:
+    def checkout(job_id: str, user: Member, background: BackgroundTasks,
+                 fact_check: bool = Form(False)) -> dict[str, object]:
         job = _job_or_404(job_id, user)
         if job.status is not JobStatus.AWAITING_PAYMENT:
             raise HTTPException(409, f"Job is already {job.status.value}")
+        if fact_check and providers.facts is None:  # never charge for what cannot be done
+            raise HTTPException(422, "Fact checking is not available, so it cannot be added.")
+        job.fact_check = fact_check
+        job.quote_pence = 0 if job.free_test else _price(job.duration_s or 0.0, fact_check)
+        choice = {"fact_check": job.fact_check, "quote_pence": job.quote_pence}
         if job.free_test:
-            if not store.queue(job_id):
+            if not store.queue(job_id, **choice):
                 raise HTTPException(409, "This scan has already been started")
             try:
                 accounts.claim_free_test(user, job_id)
             except AccountError:  # used by another upload since this one was priced
-                job.free_test, job.quote_pence = False, _price(job.duration_s or 0.0)
+                job.free_test, job.quote_pence = False, _price(job.duration_s or 0.0, fact_check)
                 store.save(job)  # back to awaiting payment, at the full price
                 raise HTTPException(409, "Your free test has been used since this was priced. The price is now "
                                          f"{price_text(job.quote_pence, job.currency)}.") from None
         result = CheckoutResult(paid=True) if job.free_test else billing.start_checkout(job)
-        if result.paid and (job.free_test or store.queue(job_id)):
+        if not result.paid:
+            store.change_unpaid(job_id, **choice)  # so that what is paid for is what gets run
+        elif job.free_test or store.queue(job_id, **choice):
             background.add_task(scans.process, job_id)
         return {"job_id": job_id, "paid": result.paid, "checkout_url": result.checkout_url}
 

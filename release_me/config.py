@@ -31,6 +31,7 @@ class Settings:
     scene_threshold: float
     price_per_block_pence: int
     block_minutes: int
+    fact_price_per_block_pence: int  # added to the price when fact checking is bought
     currency: str
     billing_mode: str
     provider_set: str
@@ -62,6 +63,7 @@ class Settings:
             scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.15")),
             price_per_block_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_BLOCK_PENCE", "100")),
             block_minutes=int(os.environ.get("RELEASE_ME_BLOCK_MINUTES", "1")),
+            fact_price_per_block_pence=int(os.environ.get("RELEASE_ME_FACT_PRICE_PER_BLOCK_PENCE", "50")),
             currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),
             billing_mode=os.environ.get("RELEASE_ME_BILLING_MODE", "stub"),
             provider_set=os.environ.get("RELEASE_ME_PROVIDER_SET", "mock"),

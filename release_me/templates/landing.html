@@ -35,6 +35,7 @@
   <section id="price" class="split">
     <h2>{{ price(block_price, currency)|replace(".00", "") }} {% if block_minutes == 1 %}a minute{% else %}for every {{ block_minutes }} minutes{% endif %}.</h2>
     <div><p class="lead">A 45-minute programme costs {{ price(example_price, currency)|replace(".00", "") }}. You pay per scan.</p>
+      {% if example_fact_price %}<p class="lead">Fact checking is optional. With it, the same programme costs {{ price(example_fact_price, currency)|replace(".00", "") }}.</p>{% endif %}
       {% if free_minutes %}<p class="lead">Your company's first test, up to {{ free_minutes }} minutes, is free.</p>{% endif %}</div>
   </section>
   <section id="private" class="split">

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from release_me.api import create_app
-from release_me.billing import quote_pence
+from release_me.billing import quote_pence, scan_price_pence
 from release_me.config import Settings
 from release_me.intake import IntakeError, assess_quality, check_duration
 from release_me.models import MediaInfo, QualityStatus
@@ -82,9 +82,16 @@ def test_the_block_length_and_price_are_settings_not_assumptions() -> None:
     assert quote_pence(45 * 60, 15, 500) == 1500 and quote_pence(45 * 60 + 1, 15, 500) == 2000
 
 
+def test_fact_checking_is_an_extra_fifty_pence_a_minute() -> None:
+    s = Settings.from_env()
+    assert (scan_price_pence(s, 45 * 60, False), scan_price_pence(s, 45 * 60, True)) == (4500, 6750)
+    assert scan_price_pence(s, 61, True) == 300  # two started minutes at 150p
+
+
 def test_defaults_are_the_agreed_product_settings() -> None:
     s = Settings.from_env()
     assert (s.price_per_block_pence, s.block_minutes) == (100, 1)
+    assert s.fact_price_per_block_pence == 50
     assert (s.min_bitrate_mbps, s.recommended_bitrate_mbps) == (8, 10)
     assert s.max_duration_s == THREE_HOURS
     # 3 hours at the recommended 10 Mbps is 13.5 GB, so the size cap must leave room for it.

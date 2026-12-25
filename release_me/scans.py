@@ -120,6 +120,7 @@ class ScanRunner:
                 allow_public_figures=settings.allow_public_figure_recognition,
                 budget_usd=settings.budget_usd_per_45_min,
                 series=job.series, transmission_date=job.transmission_date, own_brands=job.own_brands,
+                check_facts=job.fact_check,
             )
             if job.quality is not None and job.quality.status is QualityStatus.LOW:
                 report.notices.append(f"Upload quality: {job.quality.message}")

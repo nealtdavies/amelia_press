@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import re
@@ -480,7 +481,11 @@ def run_pipeline(
     series: str | None = None,
     transmission_date: date | None = None,
     own_brands: Sequence[str] = (),
+    check_facts: bool = True,
 ) -> Report:
+    if not check_facts:  # not bought: nothing is sent to the fact checker and nothing is spent on it
+        providers = copy.copy(providers)
+        providers.facts = None
     log.info("job %s: probing", job_id)
     info = media.probe(video)
     # ``budget_usd`` and ``caps`` are for a 45-minute programme; a longer one gets proportionally more.
@@ -566,8 +571,8 @@ def run_pipeline(
     if not providers.audio:
         provider_notices.append("Music was NOT identified: no music recognition service is connected.")
     if providers.facts is None:
-        provider_notices.append("Facts stated in the programme were NOT checked: no fact-checking service "
-                                "is connected (HSE-03).")
+        why = "no fact-checking service is connected" if check_facts else "fact checking was not ordered for this scan"
+        provider_notices.append(f"Facts stated in the programme were NOT checked: {why} (HSE-03).")
     ocr_items = [i for i in items if i.finding_type is FindingType.IDENTIFIER]
     items, own_notices = remove_own_graphics(items, own_graphics_windows(title, ocr_items), title)
     items = corroborate_locations(items, transcript, ocr_items)

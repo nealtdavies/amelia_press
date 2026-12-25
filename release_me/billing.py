@@ -29,6 +29,12 @@ def quote_pence(duration_s: float, block_minutes: int, price_per_block_pence: in
     return blocks * price_per_block_pence
 
 
+def scan_price_pence(settings: Settings, duration_s: float, fact_check: bool) -> int:
+    """What a scan costs the customer. Fact checking is an extra, charged by the same block as the scan."""
+    extra = settings.fact_price_per_block_pence if fact_check else 0
+    return quote_pence(duration_s, settings.block_minutes, settings.price_per_block_pence + extra)
+
+
 def price_text(pence: int, currency: str) -> str:
     """"£45.00", or "45.00 USD" where we have no sign for the currency."""
     amount = f"{pence / 100:,.2f}"

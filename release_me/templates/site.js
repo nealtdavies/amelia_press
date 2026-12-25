@@ -118,11 +118,22 @@
     try { await navigator.clipboard.writeText(from.value); b.textContent = "Copied"; } catch { b.textContent = "Press copy on your keyboard"; }
   }));
 
+  const facts = $("fact_check");
+  const price = $("price");
+  // A page reloaded or returned to can keep the tick, so the price always follows the box.
+  const showPrice = () => { if (price.dataset.with) price.textContent = facts.checked ? price.dataset.with : price.dataset.without; };
+  if (facts) {
+    facts.addEventListener("change", showPrice);
+    window.addEventListener("pageshow", showPrice);
+  }
+
   const start = $("start");
   if (start) start.addEventListener("click", async () => {
     start.disabled = true;
     try {
-      const { checkout_url } = await (await sendForm(`/api/jobs/${start.dataset.job}/checkout`)).json();
+      const data = new FormData();
+      data.append("fact_check", String(Boolean(facts && facts.checked)));
+      const { checkout_url } = await (await sendForm(`/api/jobs/${start.dataset.job}/checkout`, data)).json();
       if (checkout_url) location.href = checkout_url; else location.reload();
     } catch (e) { $("start-error").textContent = e.message; start.disabled = false; }
   });
