@@ -69,29 +69,28 @@ def test_a_bitrate_that_cannot_be_measured_is_unknown_not_a_failure() -> None:
     assert check.status is QualityStatus.UNKNOWN and check.mbps is None
 
 
-# ---- quote: 100p per started minute
+# ---- quote: GBP 25 for 45 minutes, by the started minute
 
 @pytest.mark.parametrize(("seconds", "pence"), [
-    (1, 100), (60, 100), (61, 200), (45 * 60, 4500), (45 * 60 + 1, 4600), (THREE_HOURS, 18000),
+    (1, 56), (60, 56), (61, 112), (44 * 60, 2445), (45 * 60, 2500), (45 * 60 + 1, 2556), (THREE_HOURS, 10000),
 ])
-def test_quote_is_per_started_minute(seconds, pence) -> None:
-    assert quote_pence(seconds, 1, 100) == pence
+def test_quote_is_in_proportion_by_the_started_minute(seconds, pence) -> None:
+    assert quote_pence(seconds, 2500, 45) == pence
 
 
-def test_the_block_length_and_price_are_settings_not_assumptions() -> None:
-    assert quote_pence(45 * 60, 15, 500) == 1500 and quote_pence(45 * 60 + 1, 15, 500) == 2000
+def test_the_price_and_its_length_are_settings_not_assumptions() -> None:
+    assert quote_pence(45 * 60, 500, 15) == 1500 and quote_pence(30 * 60, 3000, 60) == 1500
 
 
-def test_fact_checking_is_an_extra_fifty_pence_a_minute() -> None:
+def test_fact_checking_makes_a_45_minute_scan_thirty_pounds() -> None:
     s = Settings.from_env()
-    assert (scan_price_pence(s, 45 * 60, False), scan_price_pence(s, 45 * 60, True)) == (4500, 6750)
-    assert scan_price_pence(s, 61, True) == 300  # two started minutes at 150p
+    assert (scan_price_pence(s, 45 * 60, False), scan_price_pence(s, 45 * 60, True)) == (2500, 3000)
+    assert scan_price_pence(s, 61, True) == 134  # two started minutes of 3000p for 45
 
 
 def test_defaults_are_the_agreed_product_settings() -> None:
     s = Settings.from_env()
-    assert (s.price_per_block_pence, s.block_minutes) == (100, 1)
-    assert s.fact_price_per_block_pence == 50
+    assert (s.price_pence, s.price_minutes, s.fact_price_pence) == (2500, 45, 500)
     assert (s.min_bitrate_mbps, s.recommended_bitrate_mbps) == (8, 10)
     assert s.max_duration_s == THREE_HOURS
     # 3 hours at the recommended 10 Mbps is 13.5 GB, so the size cap must leave room for it.

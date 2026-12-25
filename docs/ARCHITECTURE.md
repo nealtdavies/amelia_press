@@ -81,7 +81,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | `release_me/matching.py` | Weighted multi-signal person ↔ release matching |
 | `release_me/pipeline.py` | Orchestration and clearance rules |
 | `release_me/report.py`, `templates/report.html` | Interactive, self-contained HTML report |
-| `release_me/billing.py` | Per-minute quote, billing gateway interface |
+| `release_me/billing.py` | Quote by programme length, billing gateway interface |
 | `release_me/storage.py` | Job repository and per-job workspace |
 | `release_me/db.py` | The one SQLite database, with all-or-nothing writes |
 | `release_me/accounts.py`, `auth.py` | People, companies, invitations, the free test; sign-in and request checks |
@@ -185,6 +185,6 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 ## 7. Open decisions for the product owner
 
 1. Music-ID vendor decision (largest, only unverified cost line): adapter layer and test harness are built, see [MUSIC.md](MUSIC.md); needs real clips run through the vendors.
-2. Pricing model: per started minute (implemented: £1.00, so 45 minutes is £45.00; fact checking is an extra 50p a minute, chosen at checkout, so £67.50 with it; both configurable) vs. subscription. To do with real payments: give the fact checking charge back when facts could not be checked.
+2. Pricing model: implemented as £25.00 for a 45-minute programme and £30.00 with fact checking, chosen at checkout; other lengths pay in proportion by the started minute; all configurable. The alternative is a subscription. To do with real payments: give the fact checking charge back when facts could not be checked.
 3. Freelancer bank (offline and online editors): what it should do is still to be agreed.
 4. Legal position on public-figure recognition per territory.

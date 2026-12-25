@@ -222,8 +222,8 @@ def test_the_first_short_scan_is_free_and_the_second_is_not(site, sample_video) 
     assert "Free test" in sam.get(one).text
     assert sam.post(f"/api/jobs/{first['job_id']}/checkout").status_code == 200
     late = sam.post(f"/api/jobs/{also_free['job_id']}/checkout")
-    assert late.status_code == 409 and "£1.00" in late.json()["detail"]
-    assert "£1.00" in sam.get(two).text and not sam.upload(three, sample_video).json()["free_test"]
+    assert late.status_code == 409 and "£0.56" in late.json()["detail"]
+    assert "£0.56" in sam.get(two).text and not sam.upload(three, sample_video).json()["free_test"]
 
 
 def test_a_longer_programme_is_never_the_free_test(tmp_path, sample_video) -> None:

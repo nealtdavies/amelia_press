@@ -192,7 +192,6 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_ch
         if request.url.path == "/" and request.method == "GET":
             return HTMLResponse(render_page(
                 "landing.html", title="Know before you broadcast", free_minutes=settings.free_test_minutes,
-                block_minutes=settings.block_minutes, block_price=settings.price_per_block_pence,
                 example_price=scan_price_pence(settings, 45 * 60, False),
                 example_fact_price=scan_price_pence(settings, 45 * 60, True) if fact_checking else None,
                 currency=settings.currency))

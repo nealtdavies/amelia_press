@@ -29,9 +29,9 @@ class Settings:
     min_bitrate_mbps: float
     recommended_bitrate_mbps: float
     scene_threshold: float
-    price_per_block_pence: int
-    block_minutes: int
-    fact_price_per_block_pence: int  # added to the price when fact checking is bought
+    price_pence: int  # the price of price_minutes of programme; other lengths pay in proportion
+    price_minutes: int
+    fact_price_pence: int  # added to price_pence when fact checking is bought
     currency: str
     billing_mode: str
     provider_set: str
@@ -61,9 +61,9 @@ class Settings:
             min_bitrate_mbps=float(os.environ.get("RELEASE_ME_MIN_BITRATE_MBPS", "8")),
             recommended_bitrate_mbps=float(os.environ.get("RELEASE_ME_RECOMMENDED_BITRATE_MBPS", "10")),
             scene_threshold=float(os.environ.get("RELEASE_ME_SCENE_THRESHOLD", "0.15")),
-            price_per_block_pence=int(os.environ.get("RELEASE_ME_PRICE_PER_BLOCK_PENCE", "100")),
-            block_minutes=int(os.environ.get("RELEASE_ME_BLOCK_MINUTES", "1")),
-            fact_price_per_block_pence=int(os.environ.get("RELEASE_ME_FACT_PRICE_PER_BLOCK_PENCE", "50")),
+            price_pence=int(os.environ.get("RELEASE_ME_PRICE_PENCE", "2500")),
+            price_minutes=int(os.environ.get("RELEASE_ME_PRICE_MINUTES", "45")),
+            fact_price_pence=int(os.environ.get("RELEASE_ME_FACT_PRICE_PENCE", "500")),
             currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),
             billing_mode=os.environ.get("RELEASE_ME_BILLING_MODE", "stub"),
             provider_set=os.environ.get("RELEASE_ME_PROVIDER_SET", "mock"),
