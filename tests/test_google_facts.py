@@ -104,6 +104,25 @@ def test_three_official_sources_verify_a_claim_end_to_end() -> None:
     assert (provider.usage.input_tokens, provider.usage.output_tokens, provider.usage.searches) == (1000, 50, 2)
 
 
+def test_a_check_asks_for_little_thinking_and_few_searches() -> None:
+    """Left alone the model ran dozens of billed searches for one statement."""
+    provider, transport = _provider(_grounded([("UNCLEAR: no source found.", [])], []))
+    provider.verify(CLAIM, search_domains(), 3)
+    body = transport.sent[0][2]
+    assert body["generationConfig"] == {"thinkingConfig": {"thinkingLevel": "LOW"}}
+    words = body["contents"][0]["parts"][0]["text"]
+    assert "no more than 4 searches" in words and "at least\n3 independent organisations" in words
+
+
+def test_searches_are_counted_as_google_bills_them() -> None:
+    """Each different, non-empty query once, within one answer."""
+    reply = _grounded([("UNCLEAR: x", [])], [])
+    reply["candidates"][0]["groundingMetadata"]["webSearchQueries"] = ["bow age", "bow age", "", "  ", "oak bow"]
+    provider, _ = _provider(reply)
+    provider.verify(CLAIM, search_domains(), 3)
+    assert provider.usage.searches == 2
+
+
 def test_claims_keep_their_time_and_origin_and_private_ones_are_counted_not_searched() -> None:
     speech = [TranscriptSegment(start_s=10, end_s=14, text="It was built in 1698."),
               TranscriptSegment(start_s=20, end_s=22, text="We've got three kids.")]

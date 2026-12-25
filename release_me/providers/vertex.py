@@ -117,4 +117,7 @@ class Usage:
         self.input_tokens += int(meta.get("promptTokenCount", 0)) + int(meta.get("toolUsePromptTokenCount", 0))
         self.output_tokens += int(meta.get("candidatesTokenCount", 0)) + int(meta.get("thoughtsTokenCount", 0))
         for candidate in reply.get("candidates", []):
-            self.searches += len((candidate.get("groundingMetadata") or {}).get("webSearchQueries", []))
+            # Google bills each different, non-empty query (https://ai.google.dev/gemini-api/docs/google-search,
+            # "Counting billed search queries"). Its reply may leave some out, so this can fall short of the bill.
+            queries = (candidate.get("groundingMetadata") or {}).get("webSearchQueries", [])
+            self.searches += len({q.strip() for q in queries if q.strip()})

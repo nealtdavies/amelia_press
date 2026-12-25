@@ -11,7 +11,7 @@ Select it with `RELEASE_ME_PROVIDER_SET=google`.
 | On-screen text (captions, signs, plates) and signed forms | Cloud Vision text reading | `providers/google_vision.py` |
 | Speech | Speech-to-Text v1, standard model | `providers/google_speech.py` |
 | Logos, characters, places, pictures on walls | Gemini on Vertex AI, one question per frame. Tried live only with a test key (below), never in the EU. | `providers/gemini_sight.py` |
-| Facts | Gemini on Vertex AI with web search. **Never run against the live model yet.** | `providers/google_facts.py` |
+| Facts | Gemini on Vertex AI with web search. **Partly run live** (December 2026, test key, one programme): claims read in full, a handful checked. Never yet run in the EU with a server account. | `providers/google_facts.py` |
 | Archive shots and stills already online | **Not available in Europe**, so not checked | |
 
 ## Where material is processed

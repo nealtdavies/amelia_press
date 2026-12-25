@@ -42,6 +42,11 @@ SEARCH_TOOL_ENV = "RELEASE_ME_FACT_SEARCH"
 SEARCH_TOOLS = ("enterpriseWebSearch", "googleSearch")
 BATCH_SEGMENTS = 250  # transcript lines per extraction call; keeps every line in close view
 VERIFY_WORKERS = 6
+# Each search is billed, and the model decides how many to run. Left to think as long as it likes it ran 76 for one
+# statement; at its lowest thinking level, 4 (measured on one statement). The limit in the words is a request, not
+# a guarantee, so the report prices what Google says it ran.
+THINKING_LEVEL = "LOW"
+SEARCH_LIMIT = 4
 _STANCE = re.compile(r"^\W*(SUPPORTS|CONTRADICTS|UNCLEAR)\b[:\s-]*", re.I)
 
 EXTRACT_PROMPT = """You are the fact-checking researcher on a broadcast programme called "{title}".
@@ -70,7 +75,8 @@ VERIFY_PROMPT = """Check this statement from a broadcast programme against offic
 
 STATEMENT: {claim}
 
-Search the web. Prefer these bodies where they cover the subject: {domains}. Look for at least
+Search the web, using no more than {limit} searches in total.
+Prefer these bodies where they cover the subject: {domains}. Look for at least
 {required} independent organisations.
 
 Then write one line for each source you found that addresses the statement, and nothing else:
@@ -213,10 +219,12 @@ class GoogleFactCheckProvider:
         return claims
 
     def verify(self, claim: Claim, domains: list[str], max_searches: int) -> list[SourceCheck]:
-        """``max_searches`` is advisory: Gemini decides its own searches, and the real count is billed
-        and recorded in ``usage``."""
-        reply = self._ask(VERIFY_PROMPT.format(claim=claim.text, domains=", ".join(domains), required=max_searches),
-                          tools=[{self._search_tool: {}}])
+        """``max_searches`` is the number of independent sources to look for. How many searches that takes is
+        the model's decision (see ``SEARCH_LIMIT``); the real count is billed and recorded in ``usage``."""
+        prompt = VERIFY_PROMPT.format(claim=claim.text, domains=", ".join(domains), required=max_searches,
+                                      limit=SEARCH_LIMIT)
+        reply = self._ask(prompt, tools=[{self._search_tool: {}}],
+                          generationConfig={"thinkingConfig": {"thinkingLevel": THINKING_LEVEL}})
         return parse_sources(reply)
 
     def verify_all(self, claims: list[Claim], domains: list[str], max_searches: int
