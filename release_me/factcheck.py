@@ -230,7 +230,7 @@ def assess_claim(
         status, clearance = VerificationStatus.UNVERIFIED, ClearanceStatus.UNCLEARED
         msg = f"No approved source found for this {kind} fact. Verify before broadcast."
         if agreeing:
-            msg += f" Indicative only: {', '.join(sorted(agreeing))} appear to agree, but are not on your list."
+            msg += f" Indicative only: agreement from outside your approved list ({', '.join(sorted(agreeing))})."
         severity = Severity.HIGH
     if outside:
         msg += f" Disagreement from outside your approved list: {', '.join(sorted(outside))}. Check it."
