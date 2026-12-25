@@ -62,7 +62,9 @@ Do NOT list: opinions, plans, questions, jokes, instructions, descriptions of wh
 programme, or advertising patter.
 
 Statements of fact about a private person's own life, family or home are real facts but no published
-source can confirm them: list them with "public": false.
+source can confirm them: list them with "public": false. So is any statement that names a private person
+(a contributor, a neighbour, a member of the public) or says which club, group or workplace they belong to,
+however public it sounds.
 
 For each, write "claim" as one short self-contained sentence, resolving "it", "here" and "they" from
 the surrounding lines, without adding anything that was not said. Give the number of the line it is in.
@@ -136,8 +138,12 @@ def parse_sources(reply: dict[str, Any]) -> list[SourceCheck]:
             web = (chunks[index].get("web") or {}) if 0 <= index < len(chunks) else {}
             url = _source_url(web)
             if url:
+                # Google's link to the page is handed to the reader as given and never followed by us: its terms
+                # forbid collecting these links by program (https://ai.google.dev/gemini-api/terms).
+                uri = str(web.get("uri", ""))
                 found.setdefault((url, stance), SourceCheck(
                     url=url, title=str(web.get("title") or url), stance=stance,
+                    page=uri if uri.startswith("https://") else None,
                     excerpt=text[match.end():].strip()[:300] or None))
     return list(found.values())
 

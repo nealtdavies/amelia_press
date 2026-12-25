@@ -4,7 +4,10 @@ import pytest
 
 from release_me.factcheck import (
     VerificationStatus,
+    DEFAULT_SOURCES,
     assess_claim,
+    named_in,
+    not_searched,
     organisation_of,
     search_domains,
 )
@@ -27,6 +30,16 @@ def _src(url, stance=SourceStance.SUPPORTS) -> SourceCheck:
     ("https://ons.gov.uk.example.com/a", None),  # approved name as a prefix only
     ("http://www.ons.gov.uk/a", None),           # HTTPS only
     ("https://en.wikipedia.org/wiki/X", None),   # not an approved source
+    ("https://www.apply-thing.service.gov.uk/x", "GOV.UK"),
+    ("https://www.english-heritage.org.uk/x", "English Heritage"),
+    ("https://collection.britishmuseum.org/x", "British Museum"),
+    ("https://www.nms.ac.uk/x", "National Museums Scotland"),  # named, so not merely "a university"
+    ("https://www.cam.ac.uk/x", "cam.ac.uk"),
+    ("https://www.maths.cam.ac.uk/x", "cam.ac.uk"),  # a department is the same university
+    ("https://web.mit.edu/x", "mit.edu"),
+    ("https://ac.uk/x", None),                   # the bare ending is nobody
+    ("https://cam.ac.uk.example.com/x", None),
+    ("https://www.fakeac.uk/x", None),
 ])
 def test_organisation_of(url, org) -> None:
     assert organisation_of(url) == org
@@ -35,6 +48,8 @@ def test_organisation_of(url, org) -> None:
 def test_search_domains_are_unique_and_sorted() -> None:
     domains = search_domains()
     assert domains == sorted(set(domains)) and "ons.gov.uk" in domains
+    listed = [d for s in DEFAULT_SOURCES for d in s.domains]
+    assert len(listed) == len(set(listed))  # no address belongs to two bodies
 
 
 def test_three_independent_bodies_verify() -> None:
@@ -52,12 +67,61 @@ def test_same_organisation_counts_once() -> None:
     assert "only 1 of the 3" in r.flags[0].message
 
 
+def test_three_universities_verify_but_three_departments_of_one_do_not() -> None:
+    three = [_src(f"https://www.{n}.ac.uk/a") for n in ("ox", "cam", "gla")]
+    assert assess_claim(CLAIM, three).status is VerificationStatus.VERIFIED
+    one = [_src(f"https://www.{n}.cam.ac.uk/a") for n in ("maths", "arch", "lib")]
+    assert assess_claim(CLAIM, one).status is VerificationStatus.PARTIAL
+
+
 def test_unapproved_sources_are_listed_but_not_counted() -> None:
     r = assess_claim(CLAIM, [_src("https://en.wikipedia.org/wiki/X"),
                              _src("https://example.com/x")])
     assert r.status is VerificationStatus.UNVERIFIED
     assert r.clearance is ClearanceStatus.UNCLEARED
-    assert [e.kind for e in r.evidence] == ["unapproved_source", "unapproved_source"]
+    assert [e.kind for e in r.evidence] == ["unapproved_supports", "unapproved_supports"]
+    assert not r.outside_against
+
+
+@pytest.mark.parametrize(("approved", "status"), [
+    (0, VerificationStatus.UNVERIFIED),
+    (3, VerificationStatus.VERIFIED),  # stays verified, but no longer reads as cleared
+])
+def test_a_disagreement_from_outside_the_list_is_always_shown(approved: int, status: VerificationStatus) -> None:
+    ours = ["https://www.ons.gov.uk/1", "https://www.gov.uk/2", "https://www.nhs.uk/3"][:approved]
+    r = assess_claim(CLAIM, [_src(u) for u in ours] + [_src("https://www.scarf.scot/", SourceStance.CONTRADICTS)])
+    assert r.status is status and r.outside_against == ["scarf.scot"] and not r.contradicting
+    assert r.clearance is not ClearanceStatus.LIKELY_CLEARED
+    assert "Disagreement from outside your approved list: scarf.scot." in r.flags[0].message
+    assert r.flags[0].severity.value != "info"
+    assert r.evidence[-1].kind == "unapproved_contradicts"
+
+
+def test_the_link_shown_is_the_page_and_the_site_decides_approval() -> None:
+    check = SourceCheck(url="https://www.ons.gov.uk/", title="ons.gov.uk", stance=SourceStance.SUPPORTS,
+                        page="https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc")
+    r = assess_claim(CLAIM, [check])
+    assert r.supporting == ["Office for National Statistics"] and r.evidence[0].source_url == check.page
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("Corinne and Kieran Slater are members of the archery club.", "Corinne Slater"),
+    ("Kieran Slater\u2019s garden is half an acre.", "Kieran Slater"),
+    ("KIERAN SLATER, ARCHER", "Kieran Slater"),
+    ("Sean O'Brien keeps bees.", "Sean O'Brien"),
+    ("Zendaya lives here.", "Zendaya"),
+    ("A rose grows on the hill.", None),  # ordinary words that happen to be a name
+    ("The Slater family arrived in 1850.", None),  # a surname alone is left to the extraction rules
+    ("The bow is 6,000 years old.", None),
+])
+def test_named_in(text: str, found: str | None) -> None:
+    assert named_in(text, ["Corinne Slater", "Kieran Slater", "Sean O'Brien", "Zendaya", "Rose Hill", "Jo"]) == found
+
+
+def test_a_claim_naming_a_contributor_is_listed_for_the_production() -> None:
+    r = not_searched(CLAIM, "Corinne Slater")
+    assert r.status is VerificationStatus.UNVERIFIED and r.clearance is ClearanceStatus.NEEDS_REVIEW
+    assert not r.evidence and "was not searched online" in r.flags[0].message
 
 
 def test_any_contradiction_disputes() -> None:

@@ -211,10 +211,11 @@ class SourceStance(str, Enum):
 class SourceCheck(BaseModel):
     """One source consulted for a claim, and what it says about it."""
 
-    url: str
+    url: str  # the publisher's site: decides whether the source is approved
     title: str
     stance: SourceStance
     excerpt: str | None = None
+    page: str | None = None  # a link to the page itself, where the search gives one
 
 
 class DetectedItem(BaseModel):

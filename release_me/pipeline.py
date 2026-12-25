@@ -51,7 +51,7 @@ from .models import (
     TimeRange,
     TranscriptSegment,
 )
-from .factcheck import REQUIRED_SOURCES, assess_claim, search_domains
+from .factcheck import REQUIRED_SOURCES, assess_claim, named_in, not_searched, search_domains
 from .own_graphics import own_graphics_windows, remove_own_graphics
 from .pricing import FRAME_STAGES, MUSIC_WINDOW_S, CallPlan, StageCaps, plan_calls, scale_factor
 from .providers.base import ProviderSet
@@ -337,30 +337,37 @@ def _fact_findings(
     items: list[DetectedItem],
     frames: list[Frame],
     plan: CallPlan,
+    releases: list[ReleaseRecord],
 ) -> list[Finding]:
     """HSE-03: extract every spoken and on-screen claim and verify each one.
 
-    No claim is skipped: there is no cap, and verification is outside the
-    budget guard, so its cost depends on how many facts the programme holds.
-    A programme with no speech and no on-screen text skips extraction.
-    ``plan.fact_claims`` ends as the number of claims checked.
+    There is no cap, and verification is outside the budget guard, so its cost
+    depends on how many facts the programme holds. The one exception is a claim
+    that names a contributor: it is listed for the production to confirm and
+    never searched. A programme with no speech and no on-screen text skips
+    extraction. ``plan.fact_claims`` ends as the number of claims searched.
     """
     on_screen = [i for i in items if i.finding_type is FindingType.IDENTIFIER]
     if providers.facts is None or (not transcript and not on_screen):
         plan.skip_extraction()
         return []
     claims = providers.facts.extract_claims(transcript, on_screen)
-    plan.fact_claims = len(claims)
+    names = [r.full_name for r in releases if r.release_type == "contributor"]
+    held = {c.claim_id: name for c in claims if (name := named_in(c.text, names))}
+    searched = [c for c in claims if c.claim_id not in held]
+    plan.fact_claims = len(searched)
     domains = search_domains()
     verify_all = getattr(providers.facts, "verify_all", None)  # several at a time, where supported
-    checked = (verify_all(claims, domains, plan.searches_per_claim) if verify_all
-               else [providers.facts.verify(c, domains, plan.searches_per_claim) for c in claims])
+    checked = (verify_all(searched, domains, plan.searches_per_claim) if verify_all
+               else [providers.facts.verify(c, domains, plan.searches_per_claim) for c in searched])
+    found = {c.claim_id: sources for c, sources in zip(searched, checked, strict=True)}
     usage = getattr(providers.facts, "usage", None)
     if usage is not None:
         plan.measured_facts = (usage.input_tokens, usage.output_tokens, usage.searches)
     findings: list[Finding] = []
-    for n, (claim, sources) in enumerate(zip(claims, checked, strict=True), start=1):
-        result = assess_claim(claim, sources or [])
+    for n, claim in enumerate(claims, start=1):
+        name = held.get(claim.claim_id)
+        result = not_searched(claim, name) if name else assess_claim(claim, found[claim.claim_id] or [])
         findings.append(Finding(
             finding_id=f"F{n:03d}",
             finding_type=FindingType.FACT,
@@ -376,6 +383,8 @@ def _fact_findings(
                 "approved_sources_supporting": str(len(result.supporting)),
                 "supported_by": ", ".join(result.supporting) or "none",
                 "contradicted_by": ", ".join(result.contradicting) or "none",
+                **({"not_searched": name} if name else {}),
+                **({"disputed_outside_list": ", ".join(result.outside_against)} if result.outside_against else {}),
                 **({"thumbnail_frame": str(f)}
                    if (f := _nearest_frame(frames, claim.start_s)) is not None else {}),
             },
@@ -602,7 +611,7 @@ def run_pipeline(
     findings = build_findings(people, items, releases, frames, transcript, thresholds, own_brands)
     if providers.facts is not None and hasattr(providers.facts, "title"):
         providers.facts.title = title  # context for resolving "here" and "the show"
-    findings += _fact_findings(providers, transcript, ocr_items, frames, plan)
+    findings += _fact_findings(providers, transcript, ocr_items, frames, plan, releases)
     fact_notices = getattr(providers.facts, "notices", [])
     provider_notices.extend(fact_notices)
     matched = {f.release_match.release_id for f in findings if f.release_match}
@@ -624,8 +633,13 @@ def run_pipeline(
     if cost.trimmed:
         dropped = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cost.trimmed.items())
         notices.append(f"Budget cap ${budget_usd:.2f} reached; reduced coverage ({dropped}).")
+    held_facts = sum(1 for f in findings if "not_searched" in f.attributes)
+    if held_facts:
+        notices.append(f"{held_facts} fact(s) name a contributor and were not searched online; the production "
+                       "should confirm them.")
     if plan.fact_claims and not any("could not be checked (" in n for n in fact_notices):
-        notices.append(f"All {plan.fact_claims} fact(s) found were checked (HSE-03). Fact checks "
+        others = " other" if held_facts else ""
+        notices.append(f"All {plan.fact_claims}{others} fact(s) found were checked (HSE-03). Fact checks "
                        f"are not limited by the budget cap: ${cost.outside_budget_usd:.2f}.")
     return Report(
         job_id=job_id,

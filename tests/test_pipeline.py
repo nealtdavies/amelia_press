@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from release_me.models import ClearanceStatus, FindingType, TranscriptSegment
+from release_me.models import Claim, ClaimOrigin, ClearanceStatus, FindingType, ReleaseRecord, TranscriptSegment
 from release_me.pipeline import MOCK_NOTICE, _fact_findings, run_pipeline
 from release_me.pricing import plan_calls
 from release_me.providers.mock import MOCK_SPOKEN_FACTS
@@ -176,7 +176,7 @@ def test_every_claim_is_checked_however_many() -> None:
     many = [TranscriptSegment(start_s=n, end_s=n + 1, text=" ".join(MOCK_SPOKEN_FACTS))
             for n in range(60)]
     plan = _fact_plan()
-    findings = _fact_findings(providers, many, [], [], plan)
+    findings = _fact_findings(providers, many, [], [], plan, [])
     assert len(findings) == plan.fact_claims == 120
     assert all(f.attributes["verification"] in {"verified", "partially_verified"}
                for f in findings)
@@ -185,9 +185,27 @@ def test_every_claim_is_checked_however_many() -> None:
     assert summary.outside_budget_usd > 6.0  # not limited by the budget
 
 
+def test_a_contributors_name_never_reaches_the_search() -> None:
+    providers = get_provider_set("mock")
+    searched: list[str] = []
+    verify = providers.facts.verify
+    providers.facts.verify_all = None
+    providers.facts.verify = lambda c, d, n: searched.append(c.text) or verify(c, d, n)
+    providers.facts.extract_claims = lambda transcript, on_screen: [
+        Claim(claim_id=f"C{n}", text=text, origin=ClaimOrigin.SPEECH, start_s=n, end_s=n + 1)
+        for n, text in enumerate(["Corinne Slater is a member of the archery club.", "The bow is very old."])]
+    releases = [ReleaseRecord(release_id="R1", full_name="Corinne Slater"),
+                ReleaseRecord(release_id="R2", full_name="Very Old", release_type="location")]
+    plan = _fact_plan()
+    held, checked = _fact_findings(providers, [TranscriptSegment(start_s=0, end_s=1, text="x")], [], [], plan, releases)
+    assert searched == ["The bow is very old."] and plan.fact_claims == 1
+    assert held.attributes["not_searched"] == "Corinne Slater" and held.attributes["verification"] == "unverified"
+    assert "not_searched" not in checked.attributes  # a place on a form is not a person
+
+
 def test_no_speech_or_on_screen_text_skips_extraction() -> None:
     plan = _fact_plan()
-    assert _fact_findings(get_provider_set("mock"), [], [], [], plan) == []
+    assert _fact_findings(get_provider_set("mock"), [], [], [], plan, []) == []
     lines = {line.key: line for line in plan.cost(6.0).lines}
     assert lines["gemini_input"].usd == lines["web_search"].usd == 0
 
@@ -195,7 +213,7 @@ def test_no_speech_or_on_screen_text_skips_extraction() -> None:
 def test_programme_without_facts_pays_for_extraction_only() -> None:
     plan = _fact_plan()
     transcript = [TranscriptSegment(start_s=0, end_s=5, text="Welcome back to the show.")]
-    assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan) == []
+    assert _fact_findings(get_provider_set("mock"), transcript, [], [], plan, []) == []
     lines = {line.key: line for line in plan.cost(6.0).lines}
     assert lines["web_search"].quantity == 0 and lines["gemini_input"].quantity > 0
 

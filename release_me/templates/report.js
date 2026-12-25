@@ -738,7 +738,10 @@
     }
     if (cat === "logos") return split([["Shop signs and names", f => f.attributes.brand_kind === "sign"], ["Logos and brands", rest]]).reverse();
     if (cat === "facts") {
-      return split([["Sources disagree", verdict("disputed")], ["Some support, not enough", verdict("partially_verified")], ["Nothing found to support it", rest]]);
+      return split([["Sources disagree", verdict("disputed")],
+        ["Disagreement from outside your approved list", f => f.attributes.disputed_outside_list],
+        ["Not searched: names a contributor", f => f.attributes.not_searched],
+        ["Some support, not enough", verdict("partially_verified")], ["Nothing found to support it", rest]]);
     }
     return [{ title: "To check", items: open }];
   }
@@ -802,8 +805,9 @@
     return h("li", { class: "say" }, h("label", {}, pickBox(f), h("span", {}, h("strong", {}, isFact ? `\u201c${f.label}\u201d` : f.label),
       h("small", { class: "dim" }, about.map(x => h("span", {}, x))), verdictOf(f))),
     h("div", { class: "found" }, lead ? h("p", {}, lead.message) : null,
-      h("ul", {}, f.evidence.map(e => h("li", {}, h("span", { class: e.kind === "source_contradicts" ? "hot" : "dim" },
-        { source_contradicts: "Disagrees: ", source_supports: "Agrees: " }[e.kind] || ""), e.detail, safeLink(e.source_url))))), watchLink(f));
+      h("ul", {}, f.evidence.map(e => h("li", {}, h("span", { class: e.kind.endsWith("_contradicts") ? "hot" : "dim" },
+        e.kind.endsWith("_contradicts") ? "Disagrees: " : e.kind.endsWith("_supports") ? "Agrees: " : ""),
+      e.detail, safeLink(e.source_url))))), watchLink(f));
   }
 
   function wallGroup(title, items, { folded = false, oneByOne = false } = {}) {

@@ -75,6 +75,11 @@ def test_sources_come_from_googles_links_with_the_real_site() -> None:
     assert sources[1].excerpt == "The hall is of 1700."
 
 
+def test_googles_link_to_the_page_is_kept_beside_the_site_and_never_followed() -> None:
+    (source,) = parse_sources(_grounded([("SUPPORTS: x", [0])], ["www.gov.uk"]))
+    assert (source.url, source.page) == ("https://www.gov.uk/", REDIRECT)
+
+
 def test_an_address_the_model_only_writes_down_never_counts() -> None:
     reply = _grounded([("SUPPORTS: https://www.ons.gov.uk/made-up says so.", [])], ["www.ons.gov.uk"])
     assert parse_sources(reply) == []
