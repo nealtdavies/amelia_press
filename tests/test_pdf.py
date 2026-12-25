@@ -12,6 +12,7 @@ from release_me.api import create_app
 from release_me.config import Settings
 from release_me.models import (
     ClearanceStatus,
+    Evidence,
     Finding,
     FindingType,
     MediaInfo,
@@ -82,6 +83,40 @@ def test_untrusted_text_is_escaped(tmp_path: Path) -> None:
     html = render_pdf_html(report, store.state(report), WHEN)
     assert "<script>alert(1)</script>" not in html and "<img src=x" not in html
     assert "&lt;b&gt;bold&lt;/b&gt; &amp; more" in html
+
+
+def _sourced_fact() -> Finding:
+    fact = _finding("F001", FindingType.FACT, label="The town was founded in 1250.")
+    fact.evidence = [
+        Evidence(kind="source_supports", detail="GOV.UK: www.gov.uk", source_url="https://www.gov.uk/a"),
+        Evidence(kind="unapproved_contradicts", detail="Not on your approved list: scarf.scot",
+                 source_url="https://www.scarf.scot/b"),
+        Evidence(kind="source_unclear", detail="NHS: <b>nhs</b>", source_url="javascript:alert(1)"),
+    ]
+    return fact
+
+
+def test_every_source_of_a_fact_is_listed_with_its_link(tmp_path: Path) -> None:
+    logo = _finding("L001")
+    logo.evidence = [Evidence(kind="web", detail="Seen on a shop front", source_url="https://example.com/x")]
+    held = _finding("F002", FindingType.FACT, label="Corinne Slater keeps bees.")
+    held.attributes["not_searched"] = "Corinne Slater"
+    store, report = _setup(tmp_path, [_sourced_fact(), logo, held])
+    html = render_pdf_html(report, store.state(report), WHEN)
+    assert html.count("Needs review, 90%") == 2  # the fact never searched has no score
+    assert '<b>Agrees:</b> GOV.UK: www.gov.uk <a href="https://www.gov.uk/a">Open source</a>' in html
+    assert '<b class="against">Disagrees:</b> Not on your approved list: scarf.scot' in html
+    assert "NHS: &lt;b&gt;nhs&lt;/b&gt;</div>" in html  # escaped, and no link for an address that is not the web
+    assert "javascript:" not in html and "Seen on a shop front" not in html
+
+
+@pytest.mark.skipif(shutil.which("pdfinfo") is None, reason="pdfinfo (poppler) is not installed")
+def test_source_links_can_be_clicked_in_the_pdf(tmp_path: Path) -> None:
+    store, report = _setup(tmp_path, [_sourced_fact()])
+    path = tmp_path / "facts.pdf"
+    path.write_bytes(render_pdf(report, store.state(report), WHEN))
+    links = subprocess.run(["pdfinfo", "-url", str(path)], capture_output=True, text=True, check=True).stdout
+    assert "https://www.gov.uk/a" in links and "https://www.scarf.scot/b" in links and "javascript" not in links
 
 
 def test_long_timecode_lists_are_capped(tmp_path: Path) -> None:

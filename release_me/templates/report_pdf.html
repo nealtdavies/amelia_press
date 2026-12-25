@@ -41,6 +41,9 @@
   .st-needs_review { color: #c2321a; font-weight: 700; }
   .st-cleared { color: #111112; font-weight: 700; }
   .flag { font-size: 8pt; margin-top: 2pt; }
+  .source { font-size: 8pt; margin-top: 2pt; overflow-wrap: anywhere; }
+  .source b.against { color: #c2321a; }
+  .source a { color: inherit; text-decoration: none; border-bottom: 0.5pt solid #8a898e; white-space: nowrap; }
   .flag b { font-family: "DejaVu Sans Mono", monospace; font-size: 7pt; padding: 0 3pt; border-radius: 2pt; background: #ececea; }
   .flag.high b { background: #fdeeea; color: #c2321a; }
   .flag.warn b { background: #fdeeea; color: #c2321a; }
@@ -139,6 +142,7 @@
         {% if f.shot %}<div class="shot"><img src="{{ f.shot }}" alt="Frame for {{ f.id }}"><div class="cap">{{ f.shot_caption }}</div></div>{% endif %}
         {% for fl in f.flags %}<div class="flag {{ fl.severity }}"><b>{{ fl.rule_id }}</b> {{ fl.message }}</div>{% endfor %}
         {% for e in f.evidence %}<div class="small">{{ e }}</div>{% endfor %}
+        {% for s in f.sources %}<div class="source">{% if s.says %}<b{% if s.says == "Disagrees" %} class="against"{% endif %}>{{ s.says }}:</b> {% endif %}{{ s.detail }}{% if s.link %} <a href="{{ s.link }}">Open source</a>{% endif %}</div>{% endfor %}
         {% if f.noted %}<div class="small muted">Also noted: {{ f.noted }}</div>{% endif %}
         {% if f.decision %}<div class="decision"><b>{{ "Cleared" if f.decision.decision.value == "cleared" else "Marked action required" }}</b> by {{ f.decision.reviewer }} ({{ f.decision.initials }}), {{ stamp(f.decision.decided_at) }}{% if f.decision.note %}<br>“{{ f.decision.note }}”{% endif %}</div>{% endif %}</td>
       <td class="mono">{{ f.times }}</td>

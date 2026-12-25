@@ -48,26 +48,6 @@ Both settings below send material outside Europe. Both are refused when `RELEASE
 * Its cost per programme. The report shows what was actually used; until that is measured, the budget cap is
   worked out with Cloud Vision's prices.
 
-## Web search terms
-
-**Product owner's position (25 December 2026): each fact is given, with its sources, to the person who asked, who is
-the end user; if that person then shares the report, that is their choice. The tool stays as built.** Google has not
-confirmed that saving results in a report, or judging them against an approved list, is allowed. The rules below were
-read the same day in the [Service Specific Terms](https://cloud.google.com/terms/service-terms), section 20(k), which
-20(l) also applies to the business web index we use; the [Gemini API terms](https://ai.google.dev/gemini-api/terms)
-say much the same.
-
-| Google's rule | What Release Me does |
-|---|---|
-| Show results only to the person who asked | The person who ran the scan sees them; others in their company can open the report too |
-| Do not cache, analyse or learn from results | Each source is judged against the approved list, and the result is saved in the report |
-| Store results only for narrow purposes (up to two years for chat history or to tune their display; or to meet the law) | The report keeps site names, short excerpts and links for as long as the job is kept |
-| Do not modify results or mix other content into them | Our verdict sits beside them |
-| Do not collect links by program or follow them | Met: the reviewer is given Google's link unopened |
-| Show Google's search suggestions | Not shown, which the [pricing page](https://cloud.google.com/model-garden/pricing) allows at standard pricing under one million searches a day |
-
-Google publishes no lifetime for the links, and users report that they expire, so each source is also named by its site.
-
 ## What is not done yet
 
 Each of these appears in the report as a notice, never silently.

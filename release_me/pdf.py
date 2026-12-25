@@ -43,6 +43,7 @@ _SEVERITY_ORDER = {"high": 0, "warn": 1, "info": 2}
 MAX_TIMECODES = 6  # a logo seen hundreds of times must not print hundreds of ranges
 EXAMPLES_PER_SIGNOFF = 3
 MAX_EVIDENCE = 8  # for a row that gathers several things, what each one is
+_STANCE_TEXT = {"supports": "Agrees", "contradicts": "Disagrees"}
 
 
 class PdfUnavailable(RuntimeError):
@@ -68,6 +69,15 @@ def _times(finding: Finding) -> str:
     return f"{shown} (+{extra} more, see the blur list)" if extra > 0 else shown
 
 
+def _sources(finding: Finding) -> list[dict[str, str | None]]:
+    """Every source behind a fact: what it says about it, who published it and a link to the page."""
+    if finding.finding_type is not FindingType.FACT:
+        return []
+    return [{"says": _STANCE_TEXT.get(e.kind.rpartition("_")[2]), "detail": e.detail,
+             "link": e.source_url if (e.source_url or "").startswith(("https://", "http://")) else None}
+            for e in finding.evidence]
+
+
 def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[str, Any]:
     decision = state.decisions.get(finding.finding_id)
     flags = sorted(finding.flags, key=lambda f: _SEVERITY_ORDER[f.severity.value])
@@ -79,7 +89,8 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
         "scan": _SCAN_TEXT[finding.clearance.value] + (
             f", {round(finding.confidence * 100)}%"
             if (finding.finding_type is not FindingType.PERSON or finding.release_match)
-            and "named_by" not in finding.attributes else ""),  # the name is the reviewer's, not the scan's
+            # A name the reviewer gave, or a fact never searched, has no score from the scan.
+            and not {"named_by", "not_searched"} & finding.attributes.keys() else ""),
         "status": _BUCKET_TEXT[state.buckets[finding.finding_id]],
         "bucket": state.buckets[finding.finding_id].value,
         "decision": decision,
@@ -87,6 +98,7 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
                   for f in flags if f.severity is not Severity.INFO],
         "noted": ", ".join(f.rule_id for f in flags if f.severity is Severity.INFO),
         "evidence": [e.detail for e in finding.evidence[:MAX_EVIDENCE]] if "grouped" in finding.attributes else [],
+        "sources": _sources(finding),
         "match": (f"{finding.release_match.full_name} ({finding.release_match.release_id})"
                   if finding.release_match else None),
         "named_by": finding.attributes.get("named_by"),
