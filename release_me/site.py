@@ -7,6 +7,7 @@ without JavaScript. The company check is in the stores: a project, episode or fo
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date
 from pathlib import Path
@@ -20,11 +21,12 @@ from .accounts import INVITE_DAYS, AccountError, AccountStore, Role, User, clean
 from .auth import Member, SignedIn
 from .billing import scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
-from .formreader import FORM_EXTENSIONS, page_count, page_picture, read_form
+from .formreader import FORM_EXTENSIONS, page_count, page_picture, page_pictures, read_form
 from .listing import LEVEL_CHOICES, Level, ScanLevels
 from .models import Job, JobStatus, ReleaseRecord
 from .naming import NameListError, parse_names
 from .pages import render_page
+from .photos import PhotoError, largest_portrait, single_portrait
 from .projects import LIST_SUFFIX, Episode, Project, ProjectStore, ReleaseFile, parse_brands
 from .providers.base import ProviderSet
 from .releases import ReleaseParseError, parse_releases
@@ -33,6 +35,9 @@ from .standing import Standing, standing
 from .storage import JobStore
 from .uploads import MAX_FORM_BYTES, extension, save_upload
 
+log = logging.getLogger(__name__)
+
+PHOTO_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png"})
 RELEASE_TYPES = {"contributor": "Person", "location": "Location", "material": "Artwork, logo or archive",
                  "music": "Music"}
 BUSY = (JobStatus.QUEUED, JobStatus.PROCESSING)
@@ -200,13 +205,40 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
                 file.records, file.confirmed_by = await run_in_threadpool(parse_releases, path), user.name
             else:
                 file.draft = await run_in_threadpool(read_form, path, providers.read_page)
+                await run_in_threadpool(keep_form_photo, file)
             return projects.save_file(file)
         except ReleaseParseError as exc:
             path.unlink(missing_ok=True)
             raise AccountError(f"{file.filename} could not be used: {exc}", 422) from exc
         except BaseException:
             path.unlink(missing_ok=True)
+            projects.photo_path(file).unlink(missing_ok=True)
             raise
+
+    def keep_form_photo(file: ReleaseFile) -> None:
+        """Cut out the photo on a form, if it has one. Filing the form does not depend on it."""
+        if providers.find_faces is None:
+            return
+        try:
+            photo = largest_portrait(page_pictures(projects.file_path(file)), providers.find_faces)
+        except Exception as exc:  # noqa: BLE001 - an odd file must not stop someone filing a form
+            log.warning("a release form could not be searched for a photo: %s", type(exc).__name__)
+            return
+        if photo:
+            projects.photo_path(file).write_bytes(photo)
+
+    async def new_photo(upload: UploadFile) -> bytes:
+        """A photo added on the confirm page: checked, and reduced to the person's face."""
+        extension(upload, PHOTO_EXTENSIONS, "photo")
+        if providers.find_faces is None:
+            raise AccountError("Photos cannot be used on this server: face finding is not switched on.", 422)
+        data = await upload.read(MAX_FORM_BYTES + 1)
+        if len(data) > MAX_FORM_BYTES:
+            raise AccountError("That photo is too big to upload.", 413)
+        try:
+            return await run_in_threadpool(single_portrait, data, providers.find_faces)
+        except PhotoError as exc:
+            raise AccountError(str(exc), 422) from exc
 
     def after_forms(taken: list[ReleaseFile], page_url: str) -> RedirectResponse:
         to_check = next((f for f in taken if f.draft is not None), None)
@@ -260,7 +292,8 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
         project, file = projects.file(file_id, user.company_id)
         return page("form.html", user, file.filename, project=project, file=file, back=home_of(file),
                     types=RELEASE_TYPES, is_form=(is_form := file.suffix in FORM_EXTENSIONS),
-                    is_list=file.suffix == LIST_SUFFIX,
+                    is_list=file.suffix == LIST_SUFFIX, has_photo=projects.photo_path(file).is_file(),
+                    photos_on=providers.find_faces is not None,
                     pages=page_count(projects.file_path(file)) if is_form else 0,
                     record=file.records[0] if file.records else None)
 
@@ -273,6 +306,14 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
             raise AccountError("That page cannot be shown.", 404)
         return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
+    @router.get("/forms/{file_id}/photo")
+    def form_photo(file_id: str, user: Member) -> FileResponse:
+        _, file = projects.file(file_id, user.company_id)
+        if not projects.photo_path(file).is_file():
+            raise AccountError("There is no photo with this form.", 404)
+        return FileResponse(projects.photo_path(file), media_type="image/jpeg",
+                            headers={"Cache-Control": "private, no-cache"})
+
     @router.get("/forms/{file_id}/original")
     def original(file_id: str, user: Member) -> FileResponse:
         _, file = projects.file(file_id, user.company_id)
@@ -284,9 +325,11 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
                             headers={"Content-Security-Policy": "frame-ancestors 'self'"})
 
     @router.post("/forms/{file_id}")
-    def confirm_form(file_id: str, user: Member, name: FormText, release_type: Annotated[str, Form()],
-                     profession: FormText = "", age: FormText = "", guardian: FormText = "",
-                     is_minor: Annotated[bool, Form()] = False, signed: Annotated[bool, Form()] = False) -> Response:
+    async def confirm_form(
+            file_id: str, user: Member, name: FormText, release_type: Annotated[str, Form()],
+            profession: FormText = "", age: FormText = "", guardian: FormText = "",
+            is_minor: Annotated[bool, Form()] = False, signed: Annotated[bool, Form()] = False,
+            drop_photo: Annotated[bool, Form()] = False, photo: UploadFile | None = File(None)) -> Response:
         _, file = projects.file(file_id, user.company_id)
         if file.suffix not in FORM_EXTENSIONS or release_type not in RELEASE_TYPES:
             raise AccountError("This cannot be changed here.", 422)
@@ -300,6 +343,10 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
             profession=" ".join(profession.split())[:120] or None if person else None,
             is_minor=person and (is_minor or (years is not None and years < 18)),
             consent_by=" ".join(guardian.split())[:120] or None if person else None)
+        if person and photo is not None and photo.filename:
+            projects.photo_path(file).write_bytes(await new_photo(photo))
+        elif drop_photo:
+            projects.photo_path(file).unlink(missing_ok=True)
         projects.save_file(file.model_copy(update={"records": [record], "draft": None, "confirmed_by": user.name}))
         waiting = next((f for f in projects.files(file.project_id, file.episode_id) if f.draft is not None), None)
         return _back(f"/forms/{waiting.file_id}" if waiting else home_of(file))

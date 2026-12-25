@@ -139,6 +139,7 @@ class FaceSpotter:
 
     MIN_SCORE = 0.5
     MIN_SIDE_PX = 480
+    SHEET_SIDES_PX = (320, 640, 1280)
 
     def __init__(self, model_dir: Path) -> None:
         import cv2
@@ -147,6 +148,23 @@ class FaceSpotter:
         self._detector = cv2.FaceDetectorYN.create(
             model=str(model_dir / YUNET_MODEL), config="", input_size=(320, 320),
             score_threshold=self.MIN_SCORE, nms_threshold=0.3, top_k=50)
+
+    def find(self, image: np.ndarray) -> list[np.ndarray]:
+        """Every face on a page or photograph, as ``[x, y, width, height, score]`` rows in its own pixels.
+
+        YuNet finds faces of about 10 to 300 pixels (opencv_zoo, models/face_detection_yunet), so a large picture is
+        searched at several sizes.
+        """
+        longest = max(image.shape[:2])
+        sides = {min(side, longest) for side in self.SHEET_SIDES_PX} | {max(longest, self.MIN_SIDE_PX)}
+        rows: list[np.ndarray] = []
+        for side in sorted(sides):
+            scale = side / longest
+            picture = image if side == longest else self._cv2.resize(image, None, fx=scale, fy=scale)
+            self._detector.setInputSize((picture.shape[1], picture.shape[0]))
+            _, faces = self._detector.detect(picture)
+            rows.extend(np.append(face[:4] / scale, face[-1]) for face in (faces if faces is not None else []))
+        return list(merge_detections(np.array(rows))) if rows else []
 
     def __call__(self, image: np.ndarray) -> bool:
         scale = max(1.0, self.MIN_SIDE_PX / max(image.shape[:2]))

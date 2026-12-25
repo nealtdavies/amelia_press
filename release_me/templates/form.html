@@ -11,7 +11,7 @@
     {% else %}<p class="hot">This file cannot be shown here. Open the original instead.</p>{% endfor %}
     <p class="hint">Counts for {{ "this episode" if file.episode_id else "the whole series" }}. Added by {{ file.uploaded_by }}. <a class="link" href="/forms/{{ file.file_id }}/original" target="_blank" rel="noopener">Open the original</a></p>
   </div>
-  <form method="post" action="/forms/{{ file.file_id }}">
+  <form method="post" action="/forms/{{ file.file_id }}" enctype="multipart/form-data">
     <label for="release_type">What it releases</label>
     <select class="field" id="release_type" name="release_type">{% for id, name in types.items() %}<option value="{{ id }}"{% if v and v.release_type == id %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
     <label for="name">Name of the person, place or item</label>
@@ -21,6 +21,11 @@
       <label for="age">Age (optional)</label><input class="field" id="age" name="age" inputmode="numeric" maxlength="3" value="{{ v.age if v and v.age is not none else '' }}">
       <label class="tick"><input type="checkbox" name="is_minor" value="true"{% if v and v.is_minor %} checked{% endif %}><span>This person is under 18</span></label>
       <label for="guardian">Parent or guardian who signed (for under 18s)</label><input class="field" id="guardian" name="guardian" maxlength="120" value="{{ (file.draft.guardian if file.draft else record.consent_by or '') if v else '' }}">
+      {% if has_photo %}
+      <div class="photo"><img src="/forms/{{ file.file_id }}/photo" alt="The photo of this person"><p class="hint">The scan looks for this face in the video.</p></div>
+      <label class="tick"><input type="checkbox" name="drop_photo" value="true"><span>Do not use this photo</span></label>
+      {% elif photos_on %}<p class="hint">No photo was found on this form.</p>{% endif %}
+      {% if photos_on %}<label for="photo">{{ "Use a different photo (optional)" if has_photo else "Add their photo (optional)" }}</label><input class="field" type="file" id="photo" name="photo" accept="image/jpeg,image/png">{% endif %}
     </div>
     <label class="tick"><input type="checkbox" name="signed" value="true"{% if record and record.signed %} checked{% endif %}><span>I have looked at the form and it is signed</span></label>
     <div class="actions"><button class="btn main">Confirm</button><a class="btn" href="{{ back }}">Later</a></div>

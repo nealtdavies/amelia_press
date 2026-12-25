@@ -5,6 +5,15 @@ the signals that are actually *available* for that pair, so a missing signal
 neither helps nor penalises. A minimum of one identity signal (face similarity
 or name) is required for any match.
 
+A face on its own has to be much more alike before it names anyone than the model's published same-person line
+(cosine 0.363, a score of 0.5): a wrong name on a release is worse than no name, and relatives score high.
+
+Measured 2026-12-25 on six programmes, with stand-in release photos cut from the same shoot (easier than a real
+form photo, so to be checked again on real ones). The right person mostly scored 0.71 to 0.92, and 0.53 to 0.65 in
+very dim or coloured light. The wrong person reached 0.54, or 0.59 where no sighting was clear. Children of one
+family were the exception: one scored 0.76, 0.72 and 0.66 against three of them, so when two are that close nobody
+is named (``rival``).
+
 Weights are initial engineering defaults, to be calibrated against a labelled
 validation set before production use (see docs/ARCHITECTURE.md §6).
 """
@@ -25,7 +34,9 @@ WEIGHTS: dict[str, float] = {
 }
 IDENTITY_SIGNALS = frozenset({"face_similarity", "name_match"})
 MIN_REPORTABLE = 0.35
+FACE_NAMES = 0.65  # the face score at which a release photo alone puts a name on someone
 LIKELY_THRESHOLD = 0.80
+CLOSE_CALL = 0.10  # two people this near each other in likeness cannot be told apart by face
 
 
 def normalise_name(name: str) -> str:
@@ -59,7 +70,7 @@ def score_pair(person: PersonCandidate, release: ReleaseRecord) -> ReleaseMatch 
         s = person.reference_similarity[release.release_id]
         signals["face_similarity"] = s
         evidence.append(Evidence(kind="face_similarity",
-                                 detail=f"Face vs release reference image: {s:.0%}",
+                                 detail=f"Likeness to the photo on their release form: {s:.0%}",
                                  weight=WEIGHTS["face_similarity"]))
 
     names = [(n, src) for n, src in ((person.on_screen_name, "on-screen caption"),
@@ -73,6 +84,9 @@ def score_pair(person: PersonCandidate, release: ReleaseRecord) -> ReleaseMatch 
                                  weight=WEIGHTS["name_match"]))
 
     if not IDENTITY_SIGNALS & signals.keys():
+        return None
+    unclear = person.sightings > 0 and person.clear_sightings == 0  # too small or soft to name anyone from
+    if not names and (signals["face_similarity"] < FACE_NAMES or unclear):
         return None
 
     if release.age is not None:
@@ -99,6 +113,15 @@ def score_pair(person: PersonCandidate, release: ReleaseRecord) -> ReleaseMatch 
         confidence = min(confidence, LIKELY_THRESHOLD - 0.01)
     return ReleaseMatch(release_id=release.release_id, full_name=release.full_name,
                         confidence=round(confidence, 4), evidence=evidence)
+
+
+def rival(matches: list[ReleaseMatch]) -> ReleaseMatch | None:
+    """A second person the face looks almost as much like, when nothing but the face says which of the two it is."""
+    if not matches or any(e.kind == "name_match" for e in matches[0].evidence):
+        return None
+    best = matches[0]
+    return next((m for m in matches[1:] if normalise_name(m.full_name) != normalise_name(best.full_name)
+                 and best.confidence - m.confidence < CLOSE_CALL), None)
 
 
 def rank_matches(person: PersonCandidate, releases: list[ReleaseRecord]) -> list[ReleaseMatch]:

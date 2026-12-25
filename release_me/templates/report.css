@@ -136,6 +136,7 @@ summary.grouphead h3::after { content: "+"; margin-left: 10px; color: var(--dim)
 .say small { margin-top: 7px; }
 .say small span + span::before { content: ", "; }
 .say .found { font-size: 15px; }
+.formphoto { display: block; width: 112px; height: 112px; margin: 12px 0; object-fit: cover; border-radius: 12px; }
 .say .found li { margin-top: 8px; overflow-wrap: anywhere; }
 .say .watch { position: static; align-self: start; background: var(--control); }
 .tray { position: fixed; left: 50%; bottom: 24px; z-index: 4; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; width: max-content; max-width: min(880px, calc(100% - 32px)); padding: 14px 16px 14px 24px; border-radius: 34px; background: #232326; box-shadow: 0 18px 60px #000c; animation: rise .25s cubic-bezier(.2, .8, .2, 1); }

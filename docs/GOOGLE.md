@@ -88,6 +88,7 @@ Game UK, Wife Swap Australia, Supernanny); they are not a validated accuracy fig
 ## Privacy
 
 * Before any frame goes to Google (Vision or the AI model), the face of anyone not confirmed adult is filled black with 25% padding (CHD-08, `masking.py`). So is anything that might be a face but was not sure enough to report (detector score 0.5 to 0.8). Originals are never modified. The masked copies exist only for the job and are deleted afterwards, even if a stage fails.
+* A release form that has to be read (a scan or photo) has every possible face on it painted over first (`photos.py`); the contributor's photo is cut out beforehand and stays on our server.
 * Speech-to-Text is called **without data logging**, which is the default; the request carries no logging or model-improvement field. Nothing is opted in.
 * A picture with a face in it, or in front of it, is never sent for a web search (`FaceSpotter` errs towards "yes").
 * The AI model is told not to identify, name or describe any person.

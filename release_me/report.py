@@ -80,6 +80,7 @@ def render_html(
     signed_in_as: str | None = None,
     released: Sequence[ReleaseRecord] = (),
     show_cost: bool = False,
+    release_url_prefix: str | None = None,
 ) -> str:
     """The interactive report page.
 
@@ -95,14 +96,14 @@ def render_html(
     review_enabled = review is not None and review_url is not None
     state = review if review is not None else static_state(report)
     urls = {"home": home_url, "episode": episode_url, "frames": frame_url_prefix, "proxy": proxy_url,
-            "review": review_url, "redactions": redaction_url, "pdf": pdf_url}
+            "review": review_url, "redactions": redaction_url, "pdf": pdf_url, "releases": release_url_prefix}
     width, height = report.media.width, report.media.height
     page = {
         "report": report.model_dump(mode="json"),
         "review": state.model_dump(mode="json"),
         "review_enabled": review_enabled,
         "signed_in_as": signed_in_as,
-        "released": [{"id": r.release_id, "name": r.full_name, "signed": r.signed,
+        "released": [{"id": r.release_id, "name": r.full_name, "signed": r.signed, "photo": bool(r.reference_image),
                       "about": ", ".join(x for x in (r.profession, f"aged {r.age}" if r.age is not None else None)
                                          if x)} for r in released],
         "rules": {r["rule_id"]: r for r in rules_cited},

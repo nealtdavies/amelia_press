@@ -31,7 +31,7 @@ from .face_grouping import MIN_CLEAR_SIGHTINGS
 from .keyframes import evenly_sample, unique_frames
 from .lineup import LINEUP_MAX_S, Lineup, find_lineup
 from .masking import mask_frames
-from .matching import LIKELY_THRESHOLD, name_similarity, rank_matches
+from .matching import FACE_NAMES, LIKELY_THRESHOLD, name_similarity, rank_matches, rival
 from .models import (
     AgeBand,
     Box,
@@ -97,9 +97,14 @@ def _person_finding(
 ) -> Finding:
     by_id = {r.release_id: r for r in releases}
     matches = rank_matches(person, releases)
+    evidence: list[Evidence] = []
+    if (second := rival(matches)) is not None:  # likely relatives: a person has to say which
+        evidence.append(Evidence(kind="close_call", detail=(
+            f"Looks like the photos of both {matches[0].full_name} ({matches[0].confidence:.0%}) and "
+            f"{second.full_name} ({second.confidence:.0%}). Choose who this is.")))
+        matches = []
     best = matches[0] if matches else None
     release = by_id[best.release_id] if best else None
-    evidence: list[Evidence] = []
     attributes: dict[str, str] = {"track_id": person.track_id, "age_band": person.age_band.value}
     if person.thumbnail_frame is not None:
         attributes["thumbnail_frame"] = str(person.thumbnail_frame)
@@ -327,7 +332,7 @@ def _public_figure_candidates(people: list[PersonCandidate]) -> list[PersonCandi
     unmatched = [p for p in people
                  if p.age_band is AgeBand.ADULT  # CHD-08: never send a possible minor's face
                  and not is_possible_minor(p, None)  # HSE-01: estimate must be wholly adult
-                 and max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
+                 and max(p.reference_similarity.values(), default=0.0) < FACE_NAMES  # their release names them
                  and not p.on_screen_name and not p.spoken_name]
     return sorted(unmatched, key=screen_time, reverse=True)
 
@@ -628,7 +633,7 @@ def run_pipeline(
     # Faces that would otherwise have been looked up, held back only for age (CHD-08).
     skipped = sum(1 for p in people
                   if (p.age_band is not AgeBand.ADULT or is_possible_minor(p, None))
-                  and max(p.reference_similarity.values(), default=0.0) < LIKELY_THRESHOLD
+                  and max(p.reference_similarity.values(), default=0.0) < FACE_NAMES
                   and not p.on_screen_name and not p.spoken_name)
     if allow_public_figures and skipped:
         notices.append(f"Public-figure lookup skipped for {skipped} face(s) not confirmed as adult "

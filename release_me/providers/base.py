@@ -40,6 +40,7 @@ from ..models import (
     SourceCheck,
     TranscriptSegment,
 )
+from ..photos import FaceFinder
 from .gemini_sight import EuropeanSight
 
 
@@ -129,6 +130,7 @@ class ProviderSet:
         notices: list[str] | None = None,
         sight: EuropeanSight | None = None,
         logo_search: LogoSearch | None = None,
+        find_faces: FaceFinder | None = None,
     ) -> None:
         self.name = name
         self.sight = sight  # the AI picture check, when in use: its real cost goes on the report
@@ -141,5 +143,6 @@ class ProviderSet:
         self.facts = facts
         self.badges = badges  # unnamed badges on clothing (HSE-08), found on our own server
         self.read_page = read_page  # the words on a picture of a release form
+        self.find_faces = find_faces  # the photo on a release form, found on our own server
         self.read_words = read_words  # the words on a broadcast clock, and where each one is
         self.animals = animals  # keeps pets off the list of people, also on our own server

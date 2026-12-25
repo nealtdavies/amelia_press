@@ -28,7 +28,7 @@ def build_music_provider(vendor: str) -> AudioProvider:
 def build_local_set(face_model_dir: Path | None, music_vendor: str = "mock") -> ProviderSet:
     """Self-hosted faces (OpenCV YuNet + SFace); music per ``music_vendor``; the rest mocked."""
     from ..age import OnnxAgeBackend
-    from .local_faces import LocalFaceProvider, OpenCVFaceBackend
+    from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
 
     if face_model_dir is None:
         raise ValueError("Provider set 'local' requires RELEASE_ME_FACE_MODEL_DIR")
@@ -40,6 +40,7 @@ def build_local_set(face_model_dir: Path | None, music_vendor: str = "mock") -> 
         audio=[build_music_provider(music_vendor)],
         speech=MockSpeechProvider(),
         facts=MockFactCheckProvider(),
+        find_faces=FaceSpotter(face_model_dir).find,
     )
 
 
@@ -69,6 +70,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     from .google_vision import (GoogleLandmarkProvider, GoogleLogoProvider, GoogleTextProvider,
                                 GoogleWebProvider, lettering_reader, page_reader, word_reader)
     from ..animals import AnimalCheck
+    from ..photos import private_reader
     from ..badges import ClothingBadges, OwlBadgeBackend
     from ..logo_search import LogoSearch
     from ..age import OnnxAgeBackend
@@ -119,7 +121,8 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         badges=ClothingBadges(picture_model, lettering_reader(client)),
         logo_search=LogoSearch(),
         animals=AnimalCheck(picture_model),
-        read_page=page_reader(client),
+        read_page=private_reader(page_reader(client), spotter.find),  # a form's faces never leave this server
+        find_faces=spotter.find,
         read_words=word_reader(client),
     )
 

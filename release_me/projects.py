@@ -192,6 +192,19 @@ class ProjectStore:
     def file_path(self, file: ReleaseFile) -> Path:
         return self._dir / file.project_id / f"{file.file_id}{file.suffix}"
 
+    def photo_path(self, file: ReleaseFile) -> Path:
+        """The face cut from a form, or added with it. It may not exist."""
+        return self._dir / file.project_id / f"{file.file_id}.photo.jpg"
+
+    def _with_photo(self, file: ReleaseFile) -> ReleaseFile:
+        """The file with its contributor pointed at their photo, for the scan to match faces against."""
+        photo = self.photo_path(file)
+        if not photo.is_file():
+            return file
+        return file.model_copy(update={"records": [
+            r.model_copy(update={"reference_image": str(photo)}) if r.release_type == "contributor" else r
+            for r in file.records]})
+
     def save_file(self, file: ReleaseFile) -> ReleaseFile:
         with self._db.write() as conn:
             conn.execute("INSERT INTO release_files VALUES (?, ?, ?) ON CONFLICT(file_id) DO UPDATE SET "
@@ -225,6 +238,8 @@ class ProjectStore:
         with self._db.write() as conn:
             conn.execute("DELETE FROM release_files WHERE file_id = ?", (file.file_id,))
         self.file_path(file).unlink(missing_ok=True)
+        self.photo_path(file).unlink(missing_ok=True)
 
     def releases_for(self, project_id: str, episode_id: str) -> list[ReleaseRecord]:
-        return combine_releases([*self.files(project_id, None), *self.files(project_id, episode_id)])
+        files = [*self.files(project_id, None), *self.files(project_id, episode_id)]
+        return combine_releases([self._with_photo(f) for f in files])

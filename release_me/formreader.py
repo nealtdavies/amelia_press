@@ -99,6 +99,15 @@ def _page_jpeg(source: Path | bytes) -> bytes:
     return out.getvalue()
 
 
+def page_pictures(path: Path) -> list[bytes]:
+    """The pages of a form as JPEG pictures, ready to be looked at."""
+    if path.suffix.lower() != ".pdf":
+        return [_page_jpeg(path)]
+    with tempfile.TemporaryDirectory() as tmp:
+        _run(["pdftoppm", "-r", "200", "-l", str(MAX_PAGES), "-jpeg", str(path), f"{tmp}/page"])
+        return [_page_jpeg(page) for page in sorted(Path(tmp).glob("page*.jpg"))]
+
+
 def _words(path: Path, reader: PageReader | None) -> str | None:
     """The words on the form, or ``None`` if it is a picture and there is nothing here to read pictures with."""
     if path.suffix.lower() != ".pdf":
@@ -106,11 +115,7 @@ def _words(path: Path, reader: PageReader | None) -> str | None:
     text = _run(["pdftotext", "-layout", "-l", str(MAX_PAGES), str(path), "-"]).decode("utf-8", "replace")
     if sum(c.isalpha() for c in text) >= MIN_PDF_LETTERS:
         return text
-    if reader is None:
-        return None
-    with tempfile.TemporaryDirectory() as tmp:
-        _run(["pdftoppm", "-r", "200", "-l", str(MAX_PAGES), "-jpeg", str(path), f"{tmp}/page"])
-        return "\n".join(reader(_page_jpeg(page)) for page in sorted(Path(tmp).glob("page*.jpg")))
+    return "\n".join(reader(page) for page in page_pictures(path)) if reader else None
 
 
 def page_count(path: Path) -> int:

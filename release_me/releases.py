@@ -1,8 +1,11 @@
 """Parse production release documents (CSV or JSON) into ReleaseRecords.
 
 CSV header (case-insensitive): release_id, full_name, age, profession,
-location, release_type, signed, reference_image, is_minor, consent_by,
+location, release_type, signed, is_minor, consent_by,
 identification_allowed (full | first_name | none). Only full_name is required.
+
+A ``reference_image`` column is ignored. It names a file on the server, so only the server may set it, from a photo
+added with a release form (``projects.ProjectStore.releases_for``).
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ class ReleaseParseError(ValueError):
 def _normalise(row: dict[str, object], index: int) -> dict[str, object]:
     clean = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
     clean = {k: (v.strip() if isinstance(v, str) else v) for k, v in clean.items()}
-    clean = {k: v for k, v in clean.items() if v not in ("", None)}
+    clean = {k: v for k, v in clean.items() if v not in ("", None) and k != "reference_image"}
     clean.setdefault("release_id", f"R{index + 1:04d}")
     if "age" in clean:
         try:

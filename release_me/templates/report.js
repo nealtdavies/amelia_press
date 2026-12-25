@@ -83,6 +83,14 @@
     return document.importNode(doc.documentElement, true);
   }
 
+  // The photo on the matched person's release form, so a reviewer can compare the two faces.
+  const formPhoto = (f) => {
+    const id = f.release_match && f.release_match.release_id;
+    const entry = id && data.released.find(r => r.id === id);
+    if (!entry || !entry.photo || !urls.releases) return null;
+    return h("img", { class: "formphoto", src: `${urls.releases}${encodeURIComponent(id)}/photo`, alt: `The photo on ${entry.name}\u2019s release form` });
+  };
+
   // A frame index is the only thing ever appended to the frame URL, so accept nothing else.
   const frameUrl = (f) => {
     const n = f.attributes.thumbnail_frame;
@@ -480,7 +488,7 @@
 
     const ev = [...f.evidence, ...(f.release_match && !f.attributes.named_by ? f.release_match.evidence : [])];
     if (ev.length || f.release_match) {
-      parts.push(block("What the scan found",
+      parts.push(block("What the scan found", formPhoto(f),
         f.attributes.named_by ? h("p", {}, `${f.release_match.full_name}, ${f.release_match.release_id}. Named by ${f.attributes.named_by}, not by the scan.`)
           : f.release_match ? h("p", {}, `Matches the release for ${f.release_match.full_name} (${f.release_match.release_id}), ${Math.round(f.release_match.confidence * 100)}%.`) : null,
         h("ul", {}, ev.map(e => h("li", {}, e.detail, safeLink(e.source_url)))),

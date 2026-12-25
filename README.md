@@ -78,8 +78,8 @@ Every route needs a signed-in member of the company that owns the item, except s
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/`, `/projects/{id}`, `/episodes/{id}`, `/forms/{id}`, `/team` | The site's pages |
-| `POST` | `/api/jobs` | Multipart: `video` and either `episode_id` or, for a one-off, `title`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (GBP 1.00 per started minute) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
-| `POST` | `/api/jobs/{id}/checkout` | Start payment. Send `fact_check=true` to add fact checking. The stub gateway approves it immediately and queues processing |
+| `POST` | `/api/jobs` | Multipart: `video` and either `episode_id` or, for a one-off, `title`, optional `releases` (CSV/JSON), `series`, `transmission_date` (YYYY-MM-DD). Returns the job with its quote (50p per started minute) and a `quality` check (tick at 8 Mbps or more, warning below, never a refusal). `422` if the programme is over 3 hours or its length cannot be read; `413` if the file exceeds 16 GB |
+| `POST` | `/api/jobs/{id}/checkout` | Start payment. Send `fact_check=true` to add fact checking (75p a minute in all). The stub gateway approves it immediately and queues processing |
 | `GET` | `/api/jobs/{id}` | Job status |
 | `GET` | `/api/jobs/{id}/report` | Report (JSON) |
 | `GET` | `/jobs/{id}/report` | Interactive report (HTML) |
@@ -98,3 +98,18 @@ Every route needs a signed-in member of the company that owns the item, except s
 CSV or JSON with fields `release_id, full_name, age, profession, location,
 release_type (contributor|location|material|music), signed, is_minor, consent_by,
 identification_allowed (full|first_name|none)`. Only `full_name` is required. See [`examples/releases_sample.csv`](examples/releases_sample.csv).
+
+## Signed forms and photos
+
+A form added as a PDF or picture is read, and a person checks and confirms it. If it carries a photo of the
+contributor, the face is cut out and kept beside the form; a different photo can be added, or the photo removed. The
+scan matches faces against it on our own server:
+
+| Likeness to the photo | What the report does |
+|---|---|
+| 80% or more (and the form is signed) | names the person, rated likely cleared, for the reviewer to confirm at sign-off |
+| 65% to 80% | names the person, to be checked |
+| under 65%, or no sighting clear enough | names nobody from the photo |
+| two people within 10 points of each other | names nobody, and says which two it could be |
+
+Pages sent to be read have their faces painted over first. A `reference_image` column in a spreadsheet is ignored.

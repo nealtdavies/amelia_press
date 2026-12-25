@@ -19,6 +19,7 @@ OTHER_BYTES = 2 * 1024 * 1024  # review decisions, settings, typed names
 FORMS_BYTES = 25 * MAX_FORM_BYTES  # release forms added together in one go
 MULTIPART_BYTES = 1024 * 1024  # the wrapping around the files of an upload
 FORMS_PATH = re.compile(r"^/(projects|episodes)/[^/]+/forms$")
+CONFIRM_PATH = re.compile(r"^/forms/[^/]+$")  # a form being confirmed, perhaps with a photo
 TOO_BIG = "That is too big to upload."
 SIGN_IN = "Sign in first"
 
@@ -39,6 +40,8 @@ class BodyLimit:
             return self._upload_bytes + MAX_FORM_BYTES + MULTIPART_BYTES
         if FORMS_PATH.match(path):
             return FORMS_BYTES
+        if CONFIRM_PATH.match(path):
+            return MAX_FORM_BYTES + MULTIPART_BYTES
         return OTHER_BYTES
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

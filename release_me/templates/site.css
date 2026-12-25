@@ -94,6 +94,8 @@ form > label + .field + label, form > .field + .hint + label, .byhand form label
 .compare .original { display: block; width: 100%; height: auto; border-radius: 12px; background: #fff; }
 .compare .original + .original { margin-top: 14px; }
 .compare form { position: sticky; top: 28px; }
+.photo { display: flex; align-items: center; gap: 16px; margin-top: 22px; }
+.photo img { flex: none; width: 112px; height: 112px; object-fit: cover; border-radius: 12px; }
 .compare form label { margin-top: 22px; }
 .compare form > label:first-child { margin-top: 0; }
 

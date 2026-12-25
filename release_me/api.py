@@ -361,6 +361,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         picture = crop_frame(_frame_or_404(job_id, index, user), (x, y, w, h))
         return Response(picture, media_type="image/jpeg", headers={"Cache-Control": CLOSE_UP_CACHE})
 
+    @app.get("/api/jobs/{job_id}/releases/{release_id}/photo")
+    def get_release_photo(job_id: str, release_id: str, user: Member) -> FileResponse:
+        """The photo on a release form, to compare with the person the scan matched to it."""
+        job = _job_or_404(job_id, user)
+        release = next((r for r in _people_released(job) if r.release_id == release_id), None)
+        if release is None or release.reference_image is None:
+            raise HTTPException(404, "There is no photo with that release.")
+        return FileResponse(release.reference_image, media_type="image/jpeg",
+                            headers={"Cache-Control": "private, no-cache"})
+
     @app.get("/api/series")
     def get_series(user: Member, name: str = Query(..., min_length=1, max_length=200)) -> SeriesReport:
         reports = [r for j in store.list_jobs()
@@ -384,7 +394,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return render_html(
             report, frame_url_prefix=f"{base}/frames/", redaction_url=f"{base}/redactions",
             review=reviews.state(raw), review_url=f"{base}/review",
-            proxy_url=f"{base}/proxy" if has_proxy else None,
+            proxy_url=f"{base}/proxy" if has_proxy else None, release_url_prefix=f"{base}/releases/",
             pdf_url=f"{base}/report.pdf",
             signed_in_as=None if settings.auth_mode == "dev" else user.name, show_cost=show_cost,
             episode_url=f"/episodes/{job.episode_id}" if job.episode_id else None,
