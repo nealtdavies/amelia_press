@@ -797,10 +797,14 @@
       h("strong", {}, nameOn(f)), h("small", { class: "dim" }, cardFacts(f).map(x => h("span", {}, x))), verdictOf(f)), watchLink(f));
   }
 
+  // A fact can clear on sources that are not on the trusted list, and then it has to say so.
+  const NO_TRUST = "No trusted source";
+  const noTrust = (f) => f.attributes.no_trusted_source === "yes";
+
   // Facts and music are judged by reading, so each is a line with what was found under it.
   function textCard(f) {
     const a = f.attributes, isFact = catOf(f) === "facts";
-    const about = isFact ? [a.origin === "on_screen" ? "Shown on screen" : "Said", tc(startOf(f))]
+    const about = isFact ? [a.origin === "on_screen" ? "Shown on screen" : "Said", tc(startOf(f)), noTrust(f) && NO_TRUST].filter(Boolean)
       : [a.composer && `Composer: ${a.composer}`, a.label, a.library, a.isrc, tc(startOf(f))].filter(Boolean);
     const lead = isFact ? f.flags.find(x => x.rule_id === "HSE-03") : null;
     return h("li", { class: "say" }, h("label", {}, pickBox(f), h("span", {}, h("strong", {}, isFact ? `\u201c${f.label}\u201d` : f.label),
@@ -848,7 +852,8 @@
         h("div", { class: "actions" }, buttons)),
       ...openGroups(cat.id, open).map(g => wallGroup(g.title, g.items, g)),
       wallGroup("Needs action", act),
-      wallGroup("Cleared", cleared, { folded: open.length + act.length > 0 }),
+      wallGroup(`Cleared, ${NO_TRUST.toLowerCase()}`, cleared.filter(noTrust), { folded: open.length + act.length > 0 }),
+      wallGroup("Cleared", cleared.filter(f => !noTrust(f)), { folded: open.length + act.length > 0 }),
     ].filter(Boolean));
     scrollTo({ top: y, behavior: "instant" });
     syncPicks();

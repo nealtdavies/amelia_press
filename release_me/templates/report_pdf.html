@@ -146,7 +146,7 @@
         {% if f.noted %}<div class="small muted">Also noted: {{ f.noted }}</div>{% endif %}
         {% if f.decision %}<div class="decision"><b>{{ "Cleared" if f.decision.decision.value == "cleared" else "Marked action required" }}</b> by {{ f.decision.reviewer }} ({{ f.decision.initials }}), {{ stamp(f.decision.decided_at) }}{% if f.decision.note %}<br>“{{ f.decision.note }}”{% endif %}</div>{% endif %}</td>
       <td class="mono">{{ f.times }}</td>
-      <td>{{ f.scan }}</td>
+      <td>{{ f.scan }}{% if f.no_trusted_source %}<div class="small"><b>No trusted source</b></div>{% endif %}</td>
       <td class="st-{{ f.bucket }}">{{ f.status }}{% if not f.decision and f.bucket == "cleared" %}<div class="small muted" style="font-weight:400">scan rating, confirmed at sign-off</div>{% endif %}</td>
     </tr>
   {% endfor %}

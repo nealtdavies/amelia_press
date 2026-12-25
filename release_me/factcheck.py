@@ -190,6 +190,7 @@ class ClaimAssessment:
     flags: list[RuleFlag]
     evidence: list[Evidence]
     outside_against: list[str] = field(default_factory=list)  # sites off the trusted list that disagree
+    no_trusted_source: bool = False  # it has support, and none of it is from the trusted list
 
 
 def _host(url: str) -> str:
@@ -266,8 +267,8 @@ def assess_claim(
         severity = Severity.HIGH
     elif n >= required:
         status, clearance = VerificationStatus.VERIFIED, ClearanceStatus.LIKELY_CLEARED
-        msg = (f"This {kind} fact is supported by {n} independent sources, "
-               f"{len(trusted) or 'none'} of them on your trusted list.")
+        msg = f"This {kind} fact is supported by {n} independent sources"
+        msg += f", {len(trusted)} of them on your trusted list." if trusted else "."
         severity = Severity.INFO
     elif n:
         status, clearance = VerificationStatus.PARTIAL, ClearanceStatus.NEEDS_REVIEW
@@ -278,6 +279,9 @@ def assess_claim(
         status, clearance = VerificationStatus.UNVERIFIED, ClearanceStatus.UNCLEARED
         msg = f"No source found for this {kind} fact. Verify before broadcast."
         severity = Severity.HIGH
+    no_trusted_source = bool(supporting) and not trusted
+    if no_trusted_source:
+        msg += " No trusted source."
     if outside:
         msg += f" Disagreement from outside your trusted list: {', '.join(sorted(outside))}. Check it."
         if status is VerificationStatus.VERIFIED:  # still verified, but a person should look
@@ -285,4 +289,4 @@ def assess_claim(
     return ClaimAssessment(status=status, clearance=clearance, supporting=sorted(supporting.values()),
                            contradicting=sorted(contradicting),
                            flags=[flag("HSE-03", severity, msg)], evidence=evidence,
-                           outside_against=sorted(outside))
+                           outside_against=sorted(outside), no_trusted_source=no_trusted_source)

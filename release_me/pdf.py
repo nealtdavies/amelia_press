@@ -99,6 +99,7 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
         "noted": ", ".join(f.rule_id for f in flags if f.severity is Severity.INFO),
         "evidence": [e.detail for e in finding.evidence[:MAX_EVIDENCE]] if "grouped" in finding.attributes else [],
         "sources": _sources(finding),
+        "no_trusted_source": finding.attributes.get("no_trusted_source") == "yes",
         "match": (f"{finding.release_match.full_name} ({finding.release_match.release_id})"
                   if finding.release_match else None),
         "named_by": finding.attributes.get("named_by"),

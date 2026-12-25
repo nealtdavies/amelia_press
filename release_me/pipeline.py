@@ -386,6 +386,7 @@ def _fact_findings(
                 "contradicted_by": ", ".join(result.contradicting) or "none",
                 **({"not_searched": name} if name else {}),
                 **({"disputed_outside_list": ", ".join(result.outside_against)} if result.outside_against else {}),
+                **({"no_trusted_source": "yes"} if result.no_trusted_source else {}),
                 **({"thumbnail_frame": str(f)}
                    if (f := _nearest_frame(frames, claim.start_s)) is not None else {}),
             },

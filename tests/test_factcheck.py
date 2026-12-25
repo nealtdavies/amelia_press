@@ -79,7 +79,7 @@ def test_any_site_can_be_a_source_so_local_facts_rest_on_local_sites() -> None:
                              _src("https://www.burfordhistory.org.uk/c")])
     assert r.status is VerificationStatus.VERIFIED and r.clearance is ClearanceStatus.LIKELY_CLEARED
     assert r.supporting == ["burford.gov.uk", "burfordhistory.org.uk", "gloucestershirelive.co.uk"]
-    assert "supported by 3 independent sources, none of them on your trusted list" in r.flags[0].message
+    assert "supported by 3 independent sources. No trusted source." in r.flags[0].message and r.no_trusted_source
     assert {e.kind for e in r.evidence} == {"source_supports"}
 
 
@@ -87,6 +87,10 @@ def test_the_message_says_how_many_are_trusted() -> None:
     r = assess_claim(CLAIM, [_src("https://www.bbc.co.uk/a"), _src("https://example.org/b"),
                              _src("https://example.net/c")])
     assert "3 independent sources, 1 of them on your trusted list" in r.flags[0].message
+    assert not r.no_trusted_source and "No trusted source" not in r.flags[0].message
+    short = assess_claim(CLAIM, [_src("https://example.org/b")])
+    assert short.status is VerificationStatus.PARTIAL and short.flags[0].message.endswith("No trusted source.")
+    assert not assess_claim(CLAIM, []).no_trusted_source  # nothing at all is not the same as nothing trusted
 
 
 def test_one_site_counts_once_however_many_addresses_it_has() -> None:

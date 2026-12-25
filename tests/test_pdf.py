@@ -96,6 +96,16 @@ def _sourced_fact() -> Finding:
     return fact
 
 
+def test_a_cleared_fact_with_no_trusted_source_says_so(tmp_path: Path) -> None:
+    plain, bare = _sourced_fact(), _sourced_fact()
+    bare.finding_id = "F002"
+    bare.clearance = ClearanceStatus.LIKELY_CLEARED
+    bare.attributes["no_trusted_source"] = "yes"
+    store, report = _setup(tmp_path, [plain, bare])
+    html = render_pdf_html(report, store.state(report), datetime.now(UTC))
+    assert html.count("<b>No trusted source</b>") == 1
+
+
 def test_every_source_of_a_fact_is_listed_with_its_link(tmp_path: Path) -> None:
     logo = _finding("L001")
     logo.evidence = [Evidence(kind="web", detail="Seen on a shop front", source_url="https://example.com/x")]
