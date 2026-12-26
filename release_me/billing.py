@@ -65,9 +65,17 @@ class StubBillingGateway:
         return CheckoutResult(paid=True)
 
 
+def may_start_a_company(settings: Settings, email: str, email_verified: bool) -> bool:
+    """While there are no card payments, every scan on a public website is at the operator's cost. So only the people
+    named to test it may start a company there; whoever they invite may join it."""
+    if settings.billing_mode != "stub" or not settings.base_url.startswith("https://"):
+        return True
+    return email_verified and email.casefold() in settings.testers
+
+
 def get_billing_gateway(settings: Settings) -> BillingGateway:
     if settings.billing_mode == "stub":
         if settings.base_url.startswith("https://"):
-            log.warning("payments are not set up: every scan on this public site is free")
+            log.warning("payments are not set up: scans are free, so only RELEASE_ME_TESTERS may start a company")
         return StubBillingGateway()
     raise NotImplementedError(f"Billing mode '{settings.billing_mode}' is not implemented yet")

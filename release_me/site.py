@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 
 from .accounts import INVITE_DAYS, AccountError, AccountStore, Role, User, clean_text
 from .auth import Member, SignedIn
-from .billing import scan_price_pence
+from .billing import may_start_a_company, scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
 from .direct_upload import DirectUploads
 from .formreader import FORM_EXTENSIONS, page_count, page_picture, page_pictures, read_form
@@ -87,11 +87,17 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
             raise AccountError("Only the owner of your company can do this.", 403)
         return user
 
+    def check_open_to(user: User) -> None:
+        if not may_start_a_company(settings, user.email, user.email_verified):
+            raise AccountError("Release Me is not open to new companies yet: card payments are still being set up. "
+                               "If a colleague already uses it, ask them for an invitation link.", 403)
+
     # ---- joining: signed in, not yet in a company
     @router.get("/welcome")
     def welcome(user: SignedIn) -> Response:
         if user.company_id is not None:
             return _back("/")
+        check_open_to(user)
         return HTMLResponse(page("welcome.html", user, "Welcome", free_minutes=settings.free_test_minutes))
 
     def agreed(user_id: str) -> Response:
@@ -103,6 +109,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
 
     @router.post("/welcome")
     def name_company(user: SignedIn, company: FormText, agree: FormText = "") -> Response:
+        check_open_to(user)
         require_tick(agree)
         accounts.create_company(user.user_id, company)
         return agreed(user.user_id)

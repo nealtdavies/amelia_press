@@ -44,7 +44,8 @@ class Identity(BaseModel):
     provider: str  # google | microsoft | dev
     subject: str  # the provider's permanent id for the person
     name: str
-    email: str = ""  # shown, never used to decide anything
+    email: str = ""  # shown; decides only who may test a site with no payments, and only when verified
+    email_verified: bool = False  # true only where the provider vouches for the address itself
     organisation: str | None = None  # Google's hosted domain or Microsoft's tenant, when it is a work account
 
 
@@ -53,6 +54,7 @@ class User(BaseModel):
     provider: str
     name: str
     email: str = ""
+    email_verified: bool = False
     organisation: str | None = None
     company_id: str | None = None
     role: Role = Role.MEMBER
@@ -107,11 +109,13 @@ class AccountStore:
             user = self._user(t, known) if known else None
             if user is None:
                 user = User(user_id=str(uuid.uuid4()), provider=identity.provider, name=identity.name,
-                            email=identity.email, organisation=identity.organisation)
+                            email=identity.email, email_verified=identity.email_verified,
+                            organisation=identity.organisation)
                 t.create(IDENTITIES, key, user.user_id)
                 return self._save_user(t, user)
             return self._save_user(t, user.model_copy(update={
-                "name": identity.name, "email": identity.email, "organisation": identity.organisation}))
+                "name": identity.name, "email": identity.email, "email_verified": identity.email_verified,
+                "organisation": identity.organisation}))
 
         try:
             return self._db.transaction(work)

@@ -74,7 +74,11 @@ def identity_from(provider: str, claims: dict[str, Any]) -> Identity:
         organisation = tenant if tenant != MICROSOFT_PERSONAL_TENANT else None
     email = str(claims.get("email") or claims.get("preferred_username") or "")
     name = " ".join("".join(c for c in str(claims.get("name") or "") if c.isprintable()).split())[:80]
-    return Identity(provider=provider, subject=subject, email=email, organisation=organisation,
+    # Google says whether it has checked the address. Microsoft's ``email`` can be set by whoever runs the tenant
+    # (https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation), so it is
+    # never taken as proof of anything.
+    verified = provider == "google" and claims.get("email_verified") is True
+    return Identity(provider=provider, subject=subject, email=email, email_verified=verified, organisation=organisation,
                     name=name if len(name) > 1 else email[:80] or "Unnamed user")  # sign-offs need a name
 
 

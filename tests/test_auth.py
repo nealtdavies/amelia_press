@@ -17,6 +17,7 @@ from release_me import api, auth
 from release_me.accounts import AccountError, AccountStore, Identity
 from release_me.api import create_app
 from release_me.auth import MICROSOFT_ISSUER, identity_from, local_path
+from release_me.billing import may_start_a_company
 from release_me.config import Settings
 from release_me.db import SqliteDatabase
 from release_me.models import utcnow
@@ -257,6 +258,48 @@ def test_secrets_are_not_shown_when_the_settings_are_printed(tmp_path: Path) -> 
 def test_without_client_ids_the_page_says_so_and_nobody_gets_in(tmp_path: Path) -> None:
     client = TestClient(create_app(_settings(tmp_path, google_client_id="", microsoft_client_id="")))
     assert "not been set up" in client.get("/sign-in").text and client.get("/auth/google").status_code == 404
+
+
+# ---- while there are no card payments, a public site is for its testers
+
+@pytest.mark.parametrize(("base_url", "testers", "claims", "may"), [
+    ("https://releaseme.example", "", {"email": "me@example.com", "email_verified": True}, False),
+    ("https://releaseme.example", "Me@Example.com", {"email": "me@example.com", "email_verified": True}, True),
+    ("https://releaseme.example", "me@example.com", {"email": "you@example.com", "email_verified": True}, False),
+    ("https://releaseme.example", "me@example.com", {"email": "me@example.com", "email_verified": False}, False),
+    ("https://releaseme.example", "me@example.com", {"email": "me@example.com", "email_verified": "true"}, False),
+    ("https://releaseme.example", "me@example.com", {"email": "me@example.com"}, False),
+    ("http://localhost:8000", "", {"email": "anyone@example.com"}, True),
+])
+def test_only_a_tester_can_start_a_company_on_a_public_site_without_payments(base_url: str, testers: str,
+                                                                             claims: dict, may: bool,
+                                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RELEASE_ME_TESTERS", testers)
+    monkeypatch.setenv("RELEASE_ME_BASE_URL", base_url)
+    identity = identity_from("google", {"sub": "1", "name": "A Person", **claims})
+    assert may_start_a_company(Settings.from_env(), identity.email, identity.email_verified) is may
+
+
+def test_a_stranger_cannot_get_past_sign_up_on_a_public_site_without_payments(tmp_path: Path,
+                                                                             provider: Provider) -> None:
+    site = create_app(_settings(tmp_path, base_url="https://testserver", testers=frozenset({"sam@example.com"}),
+                                legal_name="Release Me Ltd", legal_address="1 Example Street",
+                                legal_email="legal@releaseme.example"))
+    named = {"company": "Acme", "agree": "yes"}
+    stranger = TestClient(site, base_url="https://testserver")
+    _sign_in(stranger, provider, sub="2", email="other@example.com", email_verified=True)
+    for reply in (stranger.get("/welcome"), stranger.post("/welcome", data=named)):
+        assert reply.status_code == 403 and "not open to new companies" in reply.text
+    assert stranger.get("/api/jobs/x").status_code == 403  # in no company, so nothing that costs money is reachable
+
+    tester = TestClient(site, base_url="https://testserver")
+    _sign_in(tester, provider, sub="1", email_verified=True)
+    assert tester.post("/welcome", data=named).status_code == 200 and "Acme" in tester.get("/team").text
+
+
+def test_a_microsoft_address_is_never_taken_as_proven() -> None:
+    claims = {"tid": TENANT, "oid": "o", "email": "me@example.com", "email_verified": True}
+    assert identity_from("microsoft", claims).email_verified is False
 
 
 # ---- companies and invitations

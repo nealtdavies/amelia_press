@@ -40,6 +40,7 @@ class Settings:
     fact_price_pence: int  # added to price_pence when fact checking is bought
     currency: str
     billing_mode: str
+    testers: frozenset[str]  # email addresses that may start a company on a public site with no payments (billing.py)
     provider_set: str
     allow_public_figure_recognition: bool
     budget_usd_per_45_min: float
@@ -94,6 +95,8 @@ class Settings:
             fact_price_pence=int(os.environ.get("RELEASE_ME_FACT_PRICE_PENCE", "25")),
             currency=os.environ.get("RELEASE_ME_CURRENCY", "gbp"),
             billing_mode=os.environ.get("RELEASE_ME_BILLING_MODE", "stub"),
+            testers=frozenset(email.strip().casefold() for email in os.environ.get("RELEASE_ME_TESTERS", "").split(",")
+                              if email.strip()),
             provider_set=os.environ.get("RELEASE_ME_PROVIDER_SET", "mock"),
             allow_public_figure_recognition=_env_bool(
                 "RELEASE_ME_ALLOW_PUBLIC_FIGURE_RECOGNITION", True
