@@ -107,6 +107,34 @@ def test_changes_made_at_once_do_not_overwrite_each_other(db: Database) -> None:
     assert db.get("counts", "a") == "8"
 
 
+@pytest.mark.skipif(not EMULATOR, reason="no Firestore emulator is running")
+def test_two_copies_of_the_website_do_not_overwrite_each_other() -> None:
+    """While Cloud Run replaces the website, two copies can change the same record."""
+    from release_me.firestore_db import FirestoreDatabase
+
+    project = f"test-{uuid.uuid4().hex[:20]}"
+    copies = [FirestoreDatabase(project, "(default)") for _ in range(2)]
+    copies[0].put("counts", "a", "0")
+    failures: list[Exception] = []
+
+    def add(database: Database) -> None:
+        def work(t: Transaction) -> None:
+            t.put("counts", "a", str(int(t.get("counts", "a") or "0") + 1))
+
+        try:
+            for _ in range(4):
+                database.transaction(work)
+        except Exception as exc:  # noqa: BLE001 - reported below, in the test's own thread
+            failures.append(exc)
+
+    together = [threading.Thread(target=add, args=(copy,)) for copy in copies]
+    for thread in together:
+        thread.start()
+    for thread in together:
+        thread.join()
+    assert failures == [] and copies[1].get("counts", "a") == "8"
+
+
 @pytest.mark.parametrize("key", ["", ".", "..", "a/b", "__reserved__", "x" * 1501])
 def test_a_key_no_document_can_have_is_simply_not_found(db: Database, key: str) -> None:
     assert not valid_key(key)
@@ -135,7 +163,9 @@ def _turned_away(monkeypatch: pytest.MonkeyPatch, *failures: Exception):
     monkeypatch.setattr(firestore_db.FirestoreDatabase, "_run", attempt)
     monkeypatch.setattr(firestore_db.time, "sleep", pauses.append)
     monkeypatch.setattr(firestore_db.random, "uniform", lambda low, high: high)
-    return object.__new__(firestore_db.FirestoreDatabase), pauses, waiting
+    database = object.__new__(firestore_db.FirestoreDatabase)  # no client: nothing here reaches Firestore
+    database._one_at_a_time = threading.Lock()
+    return database, pauses, waiting
 
 
 def _exhausted() -> ValueError:

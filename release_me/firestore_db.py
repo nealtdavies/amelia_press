@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -74,6 +75,9 @@ class FirestoreDatabase(Database):
     def __init__(self, project: str, database: str) -> None:
         """Signs in as the computer's own service account. ``FIRESTORE_EMULATOR_HOST`` points it at a test copy."""
         self._client = firestore.Client(project=project, database=database)
+        # One change at a time from this website, as with SQLite: its own requests would otherwise turn each other
+        # away. Firestore still settles changes made by another copy, which exists briefly while one is replaced.
+        self._one_at_a_time = threading.Lock()
 
     def get(self, collection: str, key: str) -> str | None:
         if not valid_key(key):
@@ -97,6 +101,10 @@ class FirestoreDatabase(Database):
         def run(transaction: Any) -> Result:
             return work(_FirestoreTransaction(self._client, transaction))
 
+        with self._one_at_a_time:
+            return self._until_it_is_taken(run)
+
+    def _until_it_is_taken(self, run: Callable[[Any], Result]) -> Result:
         for round_number in range(ROUNDS - 1):
             try:
                 return self._run(run)
