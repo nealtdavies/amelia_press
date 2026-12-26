@@ -23,6 +23,41 @@
     return reply;
   }
 
+  // Google's web hosting takes at most 32 MB and 60 seconds a request, so forms go a few at a time.
+  const BATCH_BYTES = 25 * 1024 * 1024;
+  const BATCH_FILES = 5;
+
+  function batches(files) {
+    const all = [];
+    let size = 0;
+    files.forEach(f => {
+      const batch = all[all.length - 1];
+      if (!batch || batch.length === BATCH_FILES || size + f.size > BATCH_BYTES) { all.push([f]); size = f.size; }
+      else { batch.push(f); size += f.size; }
+    });
+    return all;
+  }
+
+  // Sends the forms and says where to go next: the first one that needs checking, or else back to the list.
+  async function sendForms(url, files, onProgress) {
+    let next = "";
+    let done = 0;
+    for (const batch of batches(files)) {
+      onProgress(done, files.length);
+      const data = new FormData();
+      batch.forEach(f => data.append("forms", f));
+      const landed = new URL((await sendForm(url, data)).url).pathname;
+      if (!next.startsWith("/forms/")) next = landed;
+      done += batch.length;
+    }
+    return next;
+  }
+
+  const sentence = (message) => /[.!?]$/.test(message) ? message : `${message}.`;
+  const partly = (count, message) => count > 1
+    ? `${sentence(message)} Others may already have been added: check the list before adding them again.` : message;
+  const goTo = (path) => { location.assign(path); if (path === location.pathname) location.reload(); };
+
   function sendVideo(video, episodeId, onProgress) {
     return new Promise((resolve, reject) => {
       const data = new FormData();
@@ -124,6 +159,7 @@
       zone.classList.add("busy");
       sending.hidden = false;
       window.onbeforeunload = () => true;
+      let formsSent = false;
       try {
         if (named) {
           const data = new FormData();
@@ -134,23 +170,22 @@
         }
         let next = episode ? `/episodes/${episode}` : location.pathname;
         if (forms.length) {
-          say(`Reading ${forms.length} form${forms.length === 1 ? "" : "s"}`, 0);
-          const data = new FormData();
-          forms.forEach(f => data.append("forms", f));
-          const reply = await sendForm(formsUrl, data);
-          if (!videos.length) next = new URL(reply.url).pathname; // the first form that needs checking
+          const landed = await sendForms(formsUrl, forms, (done, all) =>
+            say(all === 1 ? "Reading 1 form" : `Reading ${all} forms, ${done} done`, done / all));
+          if (!videos.length) next = landed;
         }
+        formsSent = true;
         if (videos.length) {
           say("Uploading 0%", 0);
           const transfer = "direct" in zone.dataset ? sendDirect : sendVideo;
           await transfer(videos[0], episode, (part) => say(part < 1 ? `Uploading ${Math.floor(100 * part)}%` : "Checking the video", part));
         }
         window.onbeforeunload = null;
-        location.assign(next);
-        if (next === location.pathname) location.reload();
+        goTo(next);
       } catch (e) {
         window.onbeforeunload = null;
-        error.textContent = named && episode ? `${e.message} The episode is in the list: open it to try again.` : e.message;
+        const why = formsSent ? e.message : partly(forms.length, e.message);
+        error.textContent = named && episode ? `${sentence(why)} The episode is in the list: open it to try again.` : why;
         zone.classList.remove("busy");
         sending.hidden = true;
         picker.value = "";
@@ -165,7 +200,32 @@
   // A file dropped beside the zone would otherwise replace the page.
   ["dragover", "drop"].forEach(n => window.addEventListener(n, (e) => { if (!e.target.closest || !e.target.closest("[data-drop]")) e.preventDefault(); }));
 
-  document.querySelectorAll(".addforms input[type=file]").forEach(i => i.addEventListener("change", () => { if (i.files.length) i.form.submit(); }));
+  document.querySelectorAll(".addforms").forEach(form => {
+    const picker = form.querySelector("input[type=file]");
+    const button = form.querySelector("label");
+    const error = form.querySelector(".error");
+    const label = button.textContent;
+    picker.addEventListener("change", async () => {
+      const files = [...picker.files];
+      if (!files.length) return;
+      error.textContent = "";
+      picker.disabled = true;
+      window.onbeforeunload = () => true;
+      try {
+        const next = await sendForms(form.getAttribute("action"), files, (done, all) => {
+          button.textContent = all === 1 ? "Reading 1 form" : `Reading ${all} forms, ${done} done`;
+        });
+        window.onbeforeunload = null;
+        goTo(next);
+      } catch (e) {
+        window.onbeforeunload = null;
+        error.textContent = partly(files.length, e.message);
+        button.textContent = label;
+        picker.disabled = false;
+        picker.value = "";
+      }
+    });
+  });
   document.querySelectorAll("form[data-confirm]").forEach(f => f.addEventListener("submit", (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
   document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
     const from = $(b.dataset.copy);

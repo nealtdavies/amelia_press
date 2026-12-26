@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_brand.html" import logo %}
 {% block body %}
-<nav class="bar" aria-label="Main">
+<nav class="bar app" aria-label="Main">
   {{ logo() }}
   <a href="/"{% if active == "projects" %} aria-current="page"{% endif %}>Projects</a>
   <a href="/team"{% if active == "team" %} aria-current="page"{% endif %}>Team</a>

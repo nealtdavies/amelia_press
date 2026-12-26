@@ -40,7 +40,8 @@ svg { width: 18px; height: 18px; flex: none; }
 .bar a:hover, .bar button:hover { color: var(--ink); }
 .bar [aria-current], .bar b { color: var(--ink); font-weight: 500; }
 .bar .crumb, .bar .push { overflow: hidden; text-overflow: ellipsis; }
-.bar .btn, .bar .logo { flex: none; }
+/* Only a title or a person's name gives way when the bar is full; a link keeps its whole word. */
+.bar .btn, .bar .logo, .bar > a:not(.crumb, .push) { flex: none; }
 .logo { display: flex; align-items: center; gap: 11px; margin-right: 12px; color: var(--ink); font-size: 17px; font-weight: 650; font-stretch: 112%; letter-spacing: -.3px; }
 .logo i { display: flex; align-items: flex-end; gap: 2.5px; height: 18px; }
 .logo u { width: 3px; height: 14px; border-radius: 1px; background: var(--ink); }
@@ -105,6 +106,10 @@ dialog form > label { margin-top: 20px; }
   .logo { margin-right: 0; }
   .bar .wide, .review .logo .name { display: none; }
   dialog, .panel[popover] { padding: 24px 20px; }
+}
+@media (max-width: 480px) {
+  .bar.app { gap: 16px; }
+  .bar.app .logo .name { display: none; }  /* the mark alone leaves room for the links and the person's name */
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }

@@ -75,6 +75,7 @@ input.sr:focus-visible + *, .drop:focus-within .btn { outline: 2px solid transpa
 .block .rows li:first-child > * { padding-top: 4px; }
 .addforms { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 16px; }
 .addforms .dim { flex: 1 1 260px; font-size: 14px; }
+.addforms .error { flex-basis: 100%; margin: 0; }
 .typed { margin-top: 18px; }
 .typed summary { display: inline-flex; }
 .typed form { max-width: 560px; margin-top: 18px; }

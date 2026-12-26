@@ -15,6 +15,7 @@
     <input class="sr" id="formfiles" type="file" name="forms" multiple required accept=".pdf,.jpg,.jpeg,.png,.csv,.json">
     <noscript><button class="btn main">Send</button></noscript>
     <span class="dim">Signed forms as PDFs or photos, one form per file. A spreadsheet saved as CSV works too.</span>
+    <p class="error" role="alert"></p>
   </form>
   <details class="typed"><summary class="btn">Type in names</summary>
     <form method="post" action="{{ names_url }}">
