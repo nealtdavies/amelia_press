@@ -28,6 +28,7 @@ from .config import Settings
 from .db import Database
 from .models import FOOTAGE_DAYS, utcnow
 from .pages import render_page
+from .pdf import PdfUnavailable, render_agreement_pdf
 from .report import _env
 from .retention import UNSTARTED_HOURS
 
@@ -97,6 +98,7 @@ class Legal:
             "fact_checking": fact_checking,
             "outside_europe": outside_europe,
             "own_computer": bool(settings.cloud_run_job),
+            "london": bool(settings.upload_bucket),  # the bucket's place is checked at start (storage_bucket.py)
             "region": region.group(1) if region else "",
             "free_minutes": settings.free_test_minutes,
             "days": FOOTAGE_DAYS,
@@ -110,6 +112,10 @@ class Legal:
     @property
     def approved(self) -> bool:
         return bool(self._values["approved"])
+
+    def agreement_pdf(self) -> bytes:
+        return render_agreement_pdf(self.agreement.text, version=self.agreement.version, approved=self.approved,
+                                    **{name: self._values[name] for name in ("company", "address", "email")})
 
     def body(self, slug: str) -> str:
         document = next(d for d in DOCUMENTS if d.slug == slug)
@@ -128,7 +134,17 @@ def router(settings: Settings, accounts: AccountStore, legal: Legal, acceptances
 
     def page(request: Request, current: str, heading: str, body: str) -> str:
         return render_page("legal.html", title=heading, documents=DOCUMENTS, current=current, heading=heading,
-                           body=body, approved=legal.approved, signed_in=bool(request.session.get("user_id")))
+                           body=body, approved=legal.approved, agreement=AGREEMENT,
+                           signed_in=bool(request.session.get("user_id")))
+
+    @routes.get("/legal/agreement.pdf")  # before /legal/{slug}, which would otherwise take it for a page name
+    def agreement_as_pdf() -> Response:
+        try:
+            pdf = legal.agreement_pdf()
+        except PdfUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": 'attachment; filename="release-me-agreement.pdf"', "Cache-Control": "no-store"})
 
     @routes.get("/legal/accepted")
     def accepted_copy(request: Request, user: SignedIn) -> str:

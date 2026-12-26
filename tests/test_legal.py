@@ -69,6 +69,23 @@ def test_the_documents_only_promise_what_this_server_does(tmp_path: Path) -> Non
         assert said in full, said
 
 
+def test_the_agreement_downloads_as_a_pdf_of_the_same_text(site) -> None:
+    visitor = TestClient(site.app)
+    assert 'href="/legal/agreement.pdf"' in visitor.get("/legal/terms").text
+    assert 'href="/legal/agreement.pdf"' not in visitor.get("/legal/cookies").text
+    reply = visitor.get("/legal/agreement.pdf")
+    assert reply.status_code == 200 and reply.headers["content-type"] == "application/pdf"
+    assert reply.content.startswith(b"%PDF") and "attachment" in reply.headers["content-disposition"]
+
+
+def test_london_is_only_promised_when_uploads_go_to_the_checked_bucket(tmp_path: Path) -> None:
+    settings = replace(Settings.from_env(), data_dir=tmp_path, **WHO)
+    for bucket, expected in (("", False), ("release-me-footage", True)):
+        documents = Legal(replace(settings, upload_bucket=bucket), fact_checking=False, outside_europe=False)
+        assert all(("London, United Kingdom" in documents.body(slug)) is expected
+                   for slug in ("", "processing", "suppliers"))
+
+
 def test_a_public_website_must_say_who_runs_it(tmp_path: Path) -> None:
     public = {"base_url": "https://releaseme.example", "auth_mode": "oidc", "session_secret": SESSION_SECRET,
               "data_dir": tmp_path}

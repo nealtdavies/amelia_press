@@ -181,7 +181,8 @@ def test_a_secure_site_marks_its_cookie_secure_and_insists_on_https(tmp_path: Pa
 def test_every_route_needs_a_sign_in_except_the_ones_listed_here(client) -> None:
     # A visitor sees the front page at "/", with nothing of anyone's on it (checked above).
     open_to_all = {"/", "/healthz", "/assets/{name}", "/sign-in", "/sign-out", "/auth/{provider}",
-                   "/auth/{provider}/callback", "/favicon.ico", "/legal", "/legal/{slug}"}
+                   "/auth/{provider}/callback", "/favicon.ico", "/legal", "/legal/{slug}",
+                   "/legal/agreement.pdf"}
 
     def flatten(routes, prefix=""):
         for r in routes:

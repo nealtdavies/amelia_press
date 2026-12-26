@@ -3,7 +3,7 @@
 <table>
   <thead><tr><th>Supplier</th><th>What it receives</th><th>Where</th></tr></thead>
   <tbody>
-    <tr><td>Google Cloud: hosting, storage, scan computers</td><td>Your uploads, reports, release forms and account records</td><td>United Kingdom or European Union</td></tr>
+    <tr><td>Google Cloud: hosting, storage, scan computers</td><td>Your uploads, reports, release forms and account records</td><td>{% if london %}London, United Kingdom{% else %}United Kingdom or European Union{% endif %}</td></tr>
     <tr><td>Google Cloud Vision: text reading</td><td>Still pictures and cut-outs; release forms uploaded as photographs or scans</td><td>European Union</td></tr>
     <tr><td>Google Cloud Speech-to-Text</td><td>The soundtrack</td><td>European Union</td></tr>
     {% if outside_europe %}<tr><td>Google Cloud Vision: logo, place, picture and online-copy checks</td><td>Still pictures, with faces covered as the <a href="/legal">Legal statement</a> describes</td><td>Worldwide</td></tr>{% endif %}

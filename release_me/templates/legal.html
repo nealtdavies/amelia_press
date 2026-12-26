@@ -10,6 +10,7 @@
     {% if signed_in %}<a href="/legal/accepted"{% if current == "accepted" %} aria-current="page"{% endif %}>Your agreement</a>{% endif %}
   </nav>
   {% if not approved %}<p class="draft" role="note">Draft. These documents have not yet been checked by a solicitor.</p>{% endif %}
+  {% if current in agreement %}<p class="hint"><a href="/legal/agreement.pdf">Download the agreement as a PDF</a></p>{% endif %}
   <article class="prose"><h2 class="doc">{{ heading }}</h2>
 {{ body|safe }}
   </article>

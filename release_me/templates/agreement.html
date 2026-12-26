@@ -10,7 +10,7 @@
   <p class="lead">{% if changed %}It has changed since you last accepted it. {% endif %}Read it and accept it to carry on.</p>
   {% if not approved %}<p class="draft" role="note">Draft. This agreement has not yet been checked by a solicitor.</p>{% endif %}
   <article class="prose scroll" tabindex="0" aria-label="The agreement">{{ text|safe }}</article>
-  <p class="hint">Version {{ version }}</p>
+  <p class="hint">Version {{ version }} · <a href="/legal/agreement.pdf">Download as PDF</a></p>
   <form class="accept" method="post" action="/agreement">
     <input type="hidden" name="version" value="{{ sha256 }}"><input type="hidden" name="next" value="{{ next }}">
     {{ agree(company_name) }}

@@ -39,7 +39,7 @@
 <table>
   <thead><tr><th>Supplier</th><th>What it does</th><th>Where</th></tr></thead>
   <tbody>
-    <tr><td>Google Cloud</td><td>Hosting, storage and scan computers</td><td>United Kingdom or European Union</td></tr>
+    <tr><td>Google Cloud</td><td>Hosting, storage and scan computers</td><td>{% if london %}London, United Kingdom{% else %}United Kingdom or European Union{% endif %}</td></tr>
     <tr><td>Google Cloud</td><td>Reading on-screen text and scanned forms; turning speech into text{% if fact_checking %}; fact checking{% endif %}</td><td>European Union</td></tr>
     {% if outside_europe %}<tr><td>Google Cloud</td><td>Logo, place, picture and online-copy checks on still pictures</td><td>Worldwide</td></tr>{% endif %}
     {% if fact_checking %}<tr><td>Google Cloud</td><td>Web search for fact checking (single statements, as text)</td><td>Not stated by Google</td></tr>{% endif %}

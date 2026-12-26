@@ -8,7 +8,7 @@
 
 <h2>Where your material is processed</h2>
 <ul>
-  <li>Your uploads, reports and release forms are stored in the United Kingdom or the European Union.</li>
+  <li>Your uploads, reports and release forms are stored in {% if london %}London, United Kingdom{% else %}the United Kingdom or the European Union{% endif %}.</li>
   <li>Faces are found and matched to your release photographs on our own scan computers. Face measurements and release photographs are not sent to an outside recognition service.</li>
   <li>The soundtrack, on-screen text and scanned release forms are read by Google services in the European Union.</li>
   {% if fact_checking %}<li>If you choose fact checking, the words said and shown are analysed in the European Union. Single factual statements are then checked against published sources using Google web search; Google does not state where that search runs.</li>{% endif %}

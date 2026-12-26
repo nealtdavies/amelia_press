@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Release Me · Terms of Service and Data Processing Agreement</title>
+<meta name="author" content="{{ company }}">
+<style>
+{% for data, letters in fonts %}  @font-face { font-family: "Mona Sans"; src: url(data:font/woff2;base64,{{ data }}) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; unicode-range: {{ letters }}; }
+{% endfor %}  @page {
+    size: A4; margin: 22mm 20mm 20mm 20mm;
+    @top-left { content: "{{ '' if approved else 'DRAFT: not yet checked by a solicitor' }}"; font: 700 8pt "Mona Sans", Carlito, Arial, sans-serif; color: #c2321a; }
+    @top-right { content: "Release Me"; font: 8pt "Mona Sans", Carlito, Arial, sans-serif; color: #66656a; }
+    @bottom-left { content: "Version {{ version }}"; font: 7.5pt "Mona Sans", Carlito, Arial, sans-serif; color: #66656a; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt "Mona Sans", Carlito, Arial, sans-serif; color: #66656a; }
+  }
+  * { box-sizing: border-box; }
+  body { font: 10pt/1.5 "Mona Sans", Carlito, "Helvetica Neue", Arial, "DejaVu Sans", sans-serif; color: #111112; margin: 0; }
+  h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 6pt; letter-spacing: -.4pt; }
+  h2 { font-size: 11.5pt; margin: 14pt 0 5pt; break-after: avoid; }
+  h2.doc { font-size: 16pt; margin: 20pt 0 8pt; padding-bottom: 4pt; border-bottom: 1.2pt solid #111112; }
+  h2.doc ~ h2.doc { margin-top: 26pt; }  /* no forced new page: it can strand one clause alone on a sheet */
+  dt { font-weight: 700; margin-top: 4pt; break-after: avoid; }
+  dd { margin: 0; }
+  h3 { font-size: 10pt; margin: 9pt 0 3pt; break-after: avoid; }
+  p { margin: 4pt 0; orphans: 3; widows: 3; }
+  ul { margin: 4pt 0; padding-left: 14pt; }
+  li { margin: 2pt 0; }
+  .parties { color: #66656a; margin: 0; }
+  .legal-lead { color: #3a3a3c; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 8pt; font-size: 9pt; }
+  th, td { text-align: left; vertical-align: top; padding: 4pt 5pt; border-bottom: .5pt solid #dcdbd8; }
+  th { background: #f5f4f2; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+</style>
+</head>
+<body>
+<h1>Terms of Service and Data Processing Agreement</h1>
+<p class="parties">Between {{ company }}, {{ address }} ({{ email }}), and the company that accepts this agreement.</p>
+{{ text|safe }}
+</body>
+</html>

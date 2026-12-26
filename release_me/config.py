@@ -26,6 +26,7 @@ class Settings:
     data_dir: Path
     shared_jobs_dir: Path | None  # where jobs' files go when other computers need to reach them
     cloud_run_job: str  # empty: scans run on this machine
+    upload_bucket: str  # empty: uploads come through this server; else the browser sends them to this bucket
     max_upload_bytes: int
     max_duration_s: float
     min_bitrate_mbps: float
@@ -76,6 +77,7 @@ class Settings:
             data_dir=Path(os.environ.get("RELEASE_ME_DATA_DIR", "./data")).resolve(),
             shared_jobs_dir=Path(shared).resolve() if shared else None,
             cloud_run_job=os.environ.get("RELEASE_ME_CLOUD_RUN_JOB", "").strip(),
+            upload_bucket=os.environ.get("RELEASE_ME_UPLOAD_BUCKET", "").strip(),
             max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "16384")) * 1024 * 1024,
             max_duration_s=float(os.environ.get("RELEASE_ME_MAX_DURATION_MINUTES", "180")) * 60,
             min_bitrate_mbps=float(os.environ.get("RELEASE_ME_MIN_BITRATE_MBPS", "8")),

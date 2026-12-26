@@ -11,6 +11,7 @@ the rest of the application keeps working.
 
 from __future__ import annotations
 
+import re
 from base64 import b64encode
 from datetime import datetime
 from importlib import resources
@@ -150,15 +151,30 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
     )
 
 
-def render_pdf(report: Report, state: ReviewState, generated_at: datetime,
-               frames_dir: Path | None = None, *, footage: str | None = None) -> bytes:
-    """The PDF as bytes. ``frames_dir`` holds the sampled frames used for the screenshots; ``footage`` says why
-    there are none, when they have been deleted."""
+def pdf_of(html: str) -> bytes:
+    """A finished HTML page as a PDF. Only its embedded ``data:`` pictures and type may load."""
     try:
         from weasyprint import HTML, URLFetcher  # imported here: it loads Pango at import time
     except (ImportError, OSError) as exc:
         raise PdfUnavailable(f"PDF export is unavailable on this server: {exc}") from exc
-    html = render_pdf_html(report, state, generated_at, build_shots(report, state, frames_dir), footage=footage)
-    # Only the embedded ``data:`` pictures may load; anything else is refused (and skipped).
     return HTML(string=html, url_fetcher=URLFetcher(allowed_protocols={"data"})).write_pdf()
+
+
+_PAGE_LINK = re.compile(r'<a href="/[^"]*">(.*?)</a>', re.DOTALL)
+
+
+def render_agreement_pdf(text: str, **details: object) -> bytes:
+    """The agreement as a document to file or send to a lawyer. ``text`` is exactly what is accepted on screen;
+    links to other pages of the website are left as their words, which is all that means anything on paper."""
+    html = _env.get_template("agreement_pdf.html").render(text=_PAGE_LINK.sub(r"\1", text), fonts=_FONTS,
+                                                          **details)
+    return pdf_of(html)
+
+
+def render_pdf(report: Report, state: ReviewState, generated_at: datetime,
+               frames_dir: Path | None = None, *, footage: str | None = None) -> bytes:
+    """The PDF as bytes. ``frames_dir`` holds the sampled frames used for the screenshots; ``footage`` says why
+    there are none, when they have been deleted."""
+    return pdf_of(render_pdf_html(report, state, generated_at, build_shots(report, state, frames_dir),
+                                  footage=footage))
 
