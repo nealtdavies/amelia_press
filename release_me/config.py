@@ -24,6 +24,8 @@ class Settings:
     """Immutable runtime settings."""
 
     data_dir: Path
+    shared_jobs_dir: Path | None  # where jobs' files go when other computers need to reach them
+    cloud_run_job: str  # empty: scans run on this machine
     max_upload_bytes: int
     max_duration_s: float
     min_bitrate_mbps: float
@@ -54,10 +56,18 @@ class Settings:
     google_client_secret: str = field(repr=False)
     microsoft_client_secret: str = field(repr=False)
 
+    @property
+    def jobs_dir(self) -> Path:
+        """Where each job's files are kept."""
+        return self.shared_jobs_dir or self.data_dir / "jobs"
+
     @classmethod
     def from_env(cls) -> Settings:
+        shared = os.environ.get("RELEASE_ME_JOBS_DIR", "").strip()
         return cls(
             data_dir=Path(os.environ.get("RELEASE_ME_DATA_DIR", "./data")).resolve(),
+            shared_jobs_dir=Path(shared).resolve() if shared else None,
+            cloud_run_job=os.environ.get("RELEASE_ME_CLOUD_RUN_JOB", "").strip(),
             max_upload_bytes=int(os.environ.get("RELEASE_ME_MAX_UPLOAD_MB", "16384")) * 1024 * 1024,
             max_duration_s=float(os.environ.get("RELEASE_ME_MAX_DURATION_MINUTES", "180")) * 60,
             min_bitrate_mbps=float(os.environ.get("RELEASE_ME_MIN_BITRATE_MBPS", "8")),

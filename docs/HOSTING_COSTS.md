@@ -1,71 +1,57 @@
 # Release Me: cost to run the service
 
-Prepared 25 December 2026. Prices are list prices before VAT and before any discount unless stated. US dollars are
+Revised 26 December 2026. Prices are list prices before VAT and before any discount unless stated. US dollars are
 converted at **£0.78 to $1** (25 December 2026, §7). Prices change: check them again before committing to anything.
 Per-programme Google AI costs are detailed in [COSTS.md](COSTS.md).
 
-## 1. Recommendation
+## 1. The plan
 
-One server holding the website, the database, the files and the scans, which is what the code does today. No separate
-web hosting is needed. It does not have to be a Google server: Google is still used for the analysis, and only that
-is paid per programme.
+* A small website that is always on.
+* Each paid scan gets **a computer of its own** from Google (a Cloud Run job) in London, which switches off when it
+  has finished. Customers do not wait behind one another, and there is no scanning server to look after.
+* Files are kept in Google's London storage. The AI analysis is done in Google's **EU** data centres: Google offers no
+  UK address for text reading or the AI model ([GOOGLE.md](GOOGLE.md)).
 
-**For speed, rent an OVHcloud RISE-M dedicated server in the UK**, about **£119 a month** plus **£112** to set up.
-
-| Per month | Cost |
+| Per month, with no customers | Cost |
 |---|---|
-| OVHcloud RISE-M: Ryzen 9 9900X, 12 real cores, 64 GB, 2 x 512 GB disks, not shared with anyone | £112 |
+| Website: small always-on server in London (e2-small), 30 GB disk, public address | about £18 |
+| Storage (100 programmes kept for 3 months, about 150 GB) and database copies | about £3 |
 | Domain (`.tv`, spread over the year) | about £3 |
 | ICO data protection fee (spread over the year) | about £4 |
-| **Total** | **about £119** |
+| **Total** | **about £28** |
 
-Before ordering:
+The website could instead use Google's fully managed services, which is less to look after but about £60 a month or
+more, because the site has to stay awake to watch the scans. To be decided when the website is moved.
 
-* **It has not been timed.** The speed figures in §3 are estimates.
-* Check at checkout that London is offered for this model, and the price: a search of OVHcloud's main price page
-  returned £85.99, its order list shows £111.99, and the higher figure is budgeted here.
-* Time it, then choose how many programmes it scans at once (§3).
-
-Cheaper choices: **RISE-3** (Ryzen 9 5900X, 12 older cores) at £81.99 a month, or a **VPS-4** (8 shared cores, 24 GB,
-200 GB) at £17 to £21 a month for a trial (£17.34 is the "from" price). Off Google's own servers, the European AI and
-fact checking need a Google key file on whichever server is used.
-
-**Where the material is held.** OVHcloud is a French company with data centres in several countries; the location is
-chosen when ordering, so choose the UK one (Erith, London). Its contract says it will not move that location without
-approval, but that it and its subcontractors may work on content remotely, as needed for the service, security and
-maintenance. The VPS's automatic backups stay in the same data centre; whichever server is rented, keep a second copy
-of the database and forms in Google's London storage (pennies a month). Analysis is done by Google in the **EU**, not the UK, wherever the server
-is: Google offers no UK address for text reading or the AI model ([GOOGLE.md](GOOGLE.md)).
-
-### Alternative: a Google server in London
-
-| Per month | Pilot | Launch | Launch, 1-year commitment |
-|---|---|---|---|
-| Server | c4-standard-4 (4 vCPU, 15 GB): £128 | c4-standard-8 (8 vCPU, 30 GB): £257 | £162 |
-| Disk | 200 GB: £19 | 500 GB: £47 | £47 |
-| Public address | £3 | £3 | £3 |
-| Backups (database and forms) | £2 | £2 | £2 |
-| Domain | £4 | £4 | £4 |
-| Business email, one user (optional) | £7 | £7 | £7 |
-| **Total** | **about £163** | **about £319** | **about £224** |
+**Not built yet:** uploads direct to storage, the website's move, card payments, spending limits, email, automatic
+deletion, the container to run on Google, and a timed run there.
 
 ## 2. Cost of one 45-minute programme
 
 | Item | Standard | With fact checking |
 |---|---|---|
 | Customer pays (50p or 75p a minute) | £22.50 | £33.75 |
-| Google scan (pictures, text, speech) | £3 to £4.50 | £3 to £4.50 |
+| Google AI (pictures, text, speech) | £3 to £4.50 | £3 to £4.50 |
 | Fact checking (a fact-heavy programme) | none | about £4 |
+| Its computer (8 vCPU, 32 GiB, 25 minutes) | £0.30 | £0.30 |
 | Card fee (1.5% + 20p, standard UK card) | £0.54 | £0.71 |
 | Storage and downloads | under 10p | under 10p |
 | **Left to pay the monthly costs** | **about £17** | **about £24** |
 
-**7 programmes a month** cover the recommended server's costs (2 on the VPS-4). On the Google server: about 10
-(Pilot) or 19 (Launch).
+**2 programmes a month** cover the monthly costs. The computer is paid by the second: about 70p if a programme took a
+full hour, and about 25p if 16 GiB proves enough (the most seen in use is 3.2 GB). Google's free monthly allowance
+covers roughly the first 8 programmes' computers. Nothing is paid while no scan is running.
 
-The Google range is £2.90 to £3.30 measured with Cloud Vision on four programmes, plus about £1.15 (estimated from
+The Google AI range is £2.90 to £3.30 measured with Cloud Vision on four programmes, plus about £1.15 (estimated from
 only 10 real frames) where the European AI model looks at the pictures. Fact checking is an estimate. Music
 identification is not included: no supplier has been chosen.
+
+**Cloud Vision's logo, landmark and picture checks are not offered in Europe.** A live site therefore uses the
+European AI model for those, which has not yet been compared with Cloud Vision on real programmes.
+
+**Keeping spending in hand:** nothing is scanned before payment (built, but payment itself is still a stand-in);
+`RELEASE_ME_SCANS_AT_ONCE` limits the computers running together (built); a daily limit on free tests (not built);
+a budget alert in Google, which warns but does not stop spending.
 
 ## 3. Speed and capacity
 
@@ -99,36 +85,8 @@ two steps that read the whole file (2-minute H.264 test file).
 The badge step used about 4 cores in every run (its engine ignores the limit set for the test), so its scaling is not
 measured.
 
-**Changes made 26 December 2026** for speed and load:
-
-* Several programmes can be scanned at once (`RELEASE_ME_SCANS_AT_ONCE`, default 1).
-* Companies take turns, and a waiting episode says how many are ahead of it.
-* The review copy is made while the analysis runs.
-* The logo search uses every core, not at most 4.
-* An upload there is no disk room for is refused before it starts.
-
-**The same load test, before and after** (4-CPU machine, 10 one-minute programmes from 5 uploaders at once):
-
-| | All 10 finished after | Slowest page while scanning | Web process peak memory |
-|---|---|---|---|
-| Before | 170 s | 18 ms | 1.4 GB |
-| After, 1 at once | 107 s | 21 ms | 1.8 GB |
-| After, 2 at once | 107 s | 37 ms | 2.8 GB |
-| After, 3 at once | 106 s | 65 ms | 3.7 GB |
-
-No page request failed and all the reports were identical. The gain comes from making the review copy alongside.
-**More at once did not help on 4 cores**, which were already full; whether it helps on 12 has to be measured there. The
-test covers faces and the review copy only: not Google's steps, the logo, badge and animal searches, or real internet
-upload speeds.
-
-Estimate for RISE-M: the 12 minutes of on-server work for a 44-minute programme falls to about 4 or 5. Google's part
-does not get faster. 50 programmes would take roughly 4 to 6 hours.
-
-**Still to do:**
-
-* Nobody is sent a message when their report is ready.
-* Dropped uploads start again from the beginning.
-* No graphics card is needed. One could be faster still, but the program would need changing to use it.
+A computer from Google has 8 virtual cores, weaker than real ones. **Estimate:** about 8 minutes for the on-server
+steps of a 44-minute programme, within the 15 to 25 minutes above. Not measured.
 
 ## 4. Storage and retention
 
@@ -139,14 +97,11 @@ does not get faster. 50 programmes would take roughly 4 to 6 hours.
 * The separate sound file (81 MB per programme) is deleted with the upload.
 * The upload limit is 16 GB (17.2 billion bytes). A 45-minute 50 Mbps master is about 18 GB and would be refused:
   ask for a viewing copy (8 Mbps or more, about 3 to 5 GB), or raise the limit once uploads can resume.
-* Disk is shared by waiting uploads (up to 16 GB each) and kept programmes. 200 GB holds about 5 waiting uploads
-  and 200 kept programmes.
 
 ## 5. One-off and yearly costs
 
 | Item | Cost |
 |---|---|
-| RISE-M set-up fee (once) | £111.99 |
 | Domain `releaseme.tv` | £30 to £50 a year at ordinary rates; a registry "premium" name can cost much more |
 | ICO data protection fee | £52 a year (£47 by direct debit) for a small organisation |
 | Privacy notice and data protection assessment, to start | free: ICO's notice generator and assessment template |
@@ -160,22 +115,18 @@ customer to ask for both.
 
 ## 6. Google trial credit
 
-* The trial credit pays for the scans: at £3 to £4.50 each, about 40 programmes. It must be used within 90 days of
-  sign-up: the console showed **£195 left, ending 20 March 2027**.
+* The trial credit pays for Cloud Vision and speech, not for the AI model, which needs a paid billing account
+  ([GOOGLE.md](GOOGLE.md)). It must be used within 90 days of sign-up: the console showed **£195 left, ending
+  20 March 2027**.
 * Upgrade to a paid account before any customer uploads anything (customer programmes are confidential). Unused
   credit is kept after upgrading, until it ends.
 * While on the trial, quota increases cannot be requested.
 
-## 7. Sources (read 25 December 2026)
+## 7. Sources (read 25 and 26 December 2026)
 
 | Figure | Sources |
 |---|---|
-| OVHcloud VPS-4 (UK) | https://www.ovhcloud.com/en-gb/vps/vps-uk/ and https://trackvps.com/ovh-vps |
-| OVHcloud dedicated RISE-M and RISE-3 | https://eco.ovhcloud.com/en-gb/ (order list) and, for London, https://www.ovhcloud.com/en-gb/bare-metal/rise/ |
-| OVHcloud location and backups | Data processing agreement (UK) https://storage.gra.cloud.ovh.net/v1/AUTH_325716a587c64897acbef9a4a4726e38/contracts/7765b07-OVH_Data_Protection_Agreement-GB-6.0.pdf and https://www.ovhcloud.com/en-gb/vps/options/ |
 | ICO free tools | https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2024/08/we-launch-new-tool-to-generate-privacy-notices and https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/guide-to-accountability-and-governance/data-protection-impact-assessments |
-| London server prices | https://gcloud-compute.com/c4-standard-8.html and https://www.devzero.io/instances/gcp/c4-standard-8 (both $0.451/h); Google's https://cloud.google.com/products/compute/pricing/general-purpose holds the same rate. c4-standard-4: https://gcloud-compute.com/c4-standard-4.html ($0.225/h, half the 8-CPU rate) |
-| C4 servers take Hyperdisk only | https://docs.cloud.google.com/compute/docs/general-purpose-machines |
 | Disk $0.12 per GB a month (London, balanced disk; used as the planning rate) | https://cloud.google.com/compute/disks-image-pricing and https://gcloud-compute.com/diskpricing.html |
 | Cloud Storage standard $0.023 per GB a month (London) | https://cloud.google.com/storage/pricing |
 | Public address $0.005 an hour; downloads $0.085 (Standard tier, 200 GB a month free) or $0.12 (Premium) | https://cloud.google.com/vpc/network-pricing |
@@ -187,6 +138,10 @@ customer to ask for both.
 | Insurance | https://www.simplybusiness.co.uk/business-insurance/software-company-insurance/ and https://getindemnity.co.uk/cyber-insurance/cost |
 | Business email £5.90 to £7 a user a month | https://workspace.google.com/intl/en_uk/pricing/ |
 | Google trial rules | https://docs.cloud.google.com/free/docs/free-cloud-features |
+| Cloud Run job prices, London (Tier 2: $0.0000216 per vCPU-second, $0.0000024 per GiB-second), one-minute minimum, free allowance | https://cloud.google.com/run/pricing and https://exodus.elim.io/blog/choosing-a-cloud-run-region |
+| Cloud Run job limits (8 vCPU, 32 GiB, 7 days), files held in memory, retries | https://docs.cloud.google.com/run/docs/configuring/jobs/cpu , .../jobs/memory-limits , .../task-timeout , https://docs.cloud.google.com/run/docs/container-contract |
+| Small server in London (e2-small, $0.0216 an hour) | https://gcloud-compute.com/europe-west2.html and https://sparecores.com/server/gcp/e2-small |
+| Spending alerts do not cap spending | https://docs.cloud.google.com/billing/docs/how-to/budgets |
 
-Not confirmed: the London price of Hyperdisk (the balanced-disk rate is used instead), and how fast a c4 server is
-compared with the machine that was timed. Time one programme on the real server before promising turnaround.
+Not confirmed: how fast Google's cores are compared with the machine that was timed, and the London price of the
+server's disk (the balanced-disk rate is used). Time one programme on Google before promising turnaround.

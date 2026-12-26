@@ -8,11 +8,30 @@ from pathlib import Path
 from .db import Database
 from .models import Job, JobStatus, Report, utcnow
 
+REPORT_FILE = "report.json"
+
+
+def job_folder(jobs_dir: Path, job_id: str) -> Path:
+    """The folder of one job, which is always directly inside ``jobs_dir``."""
+    path = (jobs_dir / job_id).resolve()
+    if path.parent != jobs_dir.resolve():
+        raise ValueError("Invalid job id")
+    return path
+
+
+def write_report(folder: Path, report: Report) -> None:
+    """Written beside the old one and then swapped in, so a stop part-way never leaves half a report."""
+    path = folder / REPORT_FILE
+    partial = path.with_suffix(".part")
+    partial.write_text(report.model_dump_json(indent=2), "utf-8")
+    partial.replace(path)
+
 
 class JobStore:
-    def __init__(self, data_dir: Path, db: Database | None = None) -> None:
+    def __init__(self, data_dir: Path, db: Database | None = None, jobs_dir: Path | None = None) -> None:
+        """``jobs_dir`` holds each job's files. It is separate when other computers need to reach them."""
         self.data_dir = data_dir
-        self.jobs_dir = data_dir / "jobs"
+        self.jobs_dir = jobs_dir or data_dir / "jobs"
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.db = db or Database(data_dir)
         with self.db.write() as conn:
@@ -20,13 +39,10 @@ class JobStore:
 
     # ---- directories
     def job_dir(self, job_id: str) -> Path:
-        path = (self.jobs_dir / job_id).resolve()
-        if path.parent != self.jobs_dir.resolve():
-            raise ValueError("Invalid job id")
-        return path
+        return job_folder(self.jobs_dir, job_id)
 
     def report_path(self, job_id: str) -> Path:
-        return self.job_dir(job_id) / "report.json"
+        return self.job_dir(job_id) / REPORT_FILE
 
     # ---- jobs
     def save(self, job: Job) -> Job:
@@ -81,11 +97,7 @@ class JobStore:
 
     # ---- reports
     def save_report(self, report: Report) -> None:
-        """Written beside the old one and then swapped in, so a stop part-way never leaves half a report."""
-        path = self.report_path(report.job_id)
-        partial = path.with_suffix(".part")
-        partial.write_text(report.model_dump_json(indent=2), "utf-8")
-        partial.replace(path)
+        write_report(self.job_dir(report.job_id), report)
 
     def load_report(self, job_id: str) -> Report | None:
         path = self.report_path(job_id)

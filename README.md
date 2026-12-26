@@ -104,6 +104,22 @@ When more are waiting than can run, companies take turns, so one large batch can
 waiting episode says how many are ahead of it. The review copy is made while the analysis runs, and the logo search
 uses every core it is allowed. Run one server process per data folder.
 
+## Scans on their own computers
+
+With `RELEASE_ME_CLOUD_RUN_JOB` set, each scan gets a Google Cloud Run job to itself and nothing waits behind
+anything else. `RELEASE_ME_SCANS_AT_ONCE` is then the most computers running together: the limit on spending.
+
+* The website writes an order into the job's folder. The computer needs that folder and the analysers, and opens no
+  database. It runs `python -m release_me.worker` and is told which job in `RELEASE_ME_SCAN_ID`.
+* The website and the job both have the same storage bucket mounted, and `RELEASE_ME_JOBS_DIR` names that folder.
+  The website's database stays on the website.
+* A restarted website goes back to watching a computer already running; it does not start a second one.
+* A computer that fails without saying why is replaced once. Set the job's own retries to 0 (`--max-retries 0`), and
+  its time limit well above the longest scan (`--task-timeout`, the default is 10 minutes).
+* The computer's settings (`RELEASE_ME_PROVIDER_SET`, keys, model folder) are set on the Cloud Run job.
+
+Not yet tried against Google: it is tested with a stand-in that follows Google's published API description.
+
 ## Release document format
 
 CSV or JSON with fields `release_id, full_name, age, profession, location,

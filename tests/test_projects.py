@@ -239,7 +239,7 @@ def test_a_scan_that_fails_gives_the_free_test_back_and_can_be_sent_again(site, 
         raise RuntimeError("secret path /srv/x")
 
     with monkeypatch.context() as m:
-        m.setattr("release_me.scans.run_pipeline", broken)
+        m.setattr("release_me.work_order.run_pipeline", broken)
         job = sam.upload(episode, sample_video).json()["job_id"]
         sam.post(f"/api/jobs/{job}/checkout")
     page = sam.get(episode).text

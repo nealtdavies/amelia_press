@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from release_me import scans
+from release_me import scans, work_order
 from release_me.api import create_app
 from release_me.config import Settings
 from release_me.db import Database
@@ -61,7 +61,7 @@ def test_a_scan_that_has_stopped_the_server_twice_is_not_paid_for_a_third_time(
         tmp_path: Path, sample_video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     job_id = _uploaded(tmp_path, sample_video)
     store = _left_as(tmp_path, job_id, JobStatus.PROCESSING, attempts=scans.MAX_ATTEMPTS)
-    monkeypatch.setattr(scans, "run_pipeline", lambda **kwargs: pytest.fail("it was run again"))
+    monkeypatch.setattr(work_order, "run_pipeline", lambda **kwargs: pytest.fail("it was run again"))
     job = _restarted(tmp_path, store, job_id)
     assert job.status is JobStatus.FAILED and job.error == scans.FAILED_MESSAGE
     assert not store.job_dir(job_id).exists()  # the customer's programme is not kept
@@ -92,7 +92,7 @@ def test_a_failed_scan_tells_the_customer_nothing_technical_and_keeps_nothing(
     def broken(**kwargs):
         raise RuntimeError("secret path /srv/data and a vendor's error text")
 
-    monkeypatch.setattr(scans, "run_pipeline", broken)
+    monkeypatch.setattr(work_order, "run_pipeline", broken)
     client = TestClient(create_app(_settings(tmp_path)))
     with sample_video.open("rb") as fh:
         job_id = client.post("/api/jobs", data={"title": "Ep"},
@@ -156,7 +156,7 @@ def _send(path: str, *, signed_in: bool, length: int | None, chunks: list[bytes]
     headers = [] if length is None else [(b"content-length", str(length).encode())]
     scope = {"type": "http", "method": "POST", "path": path, "headers": headers,
              "session": {"user_id": "u1"} if signed_in else {}}
-    limit = BodyLimit(app, upload_bytes=10 * OTHER_BYTES, data_dir=Path(tempfile.gettempdir()), keep_free=0)
+    limit = BodyLimit(app, upload_bytes=10 * OTHER_BYTES, upload_dir=Path(tempfile.gettempdir()), keep_free=0)
     asyncio.run(limit(scope, receive, send))
     return sent[0]["status"] if sent else None
 

@@ -20,6 +20,7 @@ from . import auth, media
 from .accounts import AccountError, AccountStore, User
 from .auth import Member
 from .billing import CheckoutResult, get_billing_gateway, price_text, scan_price_pence
+from .cloud_run import CloudRunJob
 from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
 from .db import Database
 from .intake import IntakeError, assess_quality, check_duration
@@ -29,6 +30,7 @@ from .pages import install_assets
 from .pdf import PdfUnavailable, render_pdf
 from .projects import ProjectStore
 from .providers import get_provider_set
+from .providers.vertex import server_account_token
 from .redaction import RedactionList, build_redaction_list, to_csv
 from .releases import ReleaseParseError, parse_releases
 from .report import render_html, render_series_html
@@ -71,7 +73,7 @@ def _review_errors_as_http() -> Iterator[None]:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     db = Database(settings.data_dir)
-    store = JobStore(settings.data_dir, db)
+    store = JobStore(settings.data_dir, db, settings.jobs_dir)
     accounts = AccountStore(db)
     projects = ProjectStore(db, settings.data_dir)
 
@@ -87,7 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
 
     providers = analysers()  # the website's own: it reads forms, and says what is on offer
-    scans = ScanRunner(settings, store, accounts, projects, analysers)
+    cloud = CloudRunJob(settings.cloud_run_job, server_account_token()) if settings.cloud_run_job else None
+    scans = ScanRunner(settings, store, accounts, projects, analysers, cloud)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

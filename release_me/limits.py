@@ -37,18 +37,18 @@ class UploadSpace:
     Uploads still arriving are counted, so several at once cannot each claim the same room.
     """
 
-    def __init__(self, data_dir: Path, keep_free: int) -> None:
-        self._data_dir = data_dir
+    def __init__(self, upload_dir: Path, keep_free: int) -> None:
+        self._upload_dir = upload_dir
         self._temp_dir = Path(tempfile.gettempdir())
         self._keep_free = keep_free
         self._arriving = 0
 
     def claim(self, size: int) -> bool:
         wanted = self._arriving + size
-        if os.stat(self._data_dir).st_dev == os.stat(self._temp_dir).st_dev:
-            needs = [(self._data_dir, 2 * wanted + self._keep_free)]
+        if os.stat(self._upload_dir).st_dev == os.stat(self._temp_dir).st_dev:
+            needs = [(self._upload_dir, 2 * wanted + self._keep_free)]
         else:
-            needs = [(self._data_dir, wanted + self._keep_free), (self._temp_dir, wanted)]
+            needs = [(self._upload_dir, wanted + self._keep_free), (self._temp_dir, wanted)]
         if any(shutil.disk_usage(place).free < bytes_needed for place, bytes_needed in needs):
             return False
         self._arriving += size
@@ -61,10 +61,10 @@ class UploadSpace:
 class BodyLimit:
     """ASGI middleware. It reads the session, so it must be added inside the session middleware."""
 
-    def __init__(self, app: ASGIApp, *, upload_bytes: int, data_dir: Path, keep_free: int,
+    def __init__(self, app: ASGIApp, *, upload_bytes: int, upload_dir: Path, keep_free: int,
                  open_to_all: bool = False) -> None:
         self.app = app
-        self._space = UploadSpace(data_dir, keep_free)
+        self._space = UploadSpace(upload_dir, keep_free)
         self._upload_bytes = upload_bytes
         self._open_to_all = open_to_all  # sign-in switched off, on a developer's own computer
 

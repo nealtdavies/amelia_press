@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from release_me import limits, media, scans
+from release_me import limits, media, scans, work_order
 from release_me.api import create_app
 from release_me.config import Settings
 from release_me.db import Database
@@ -71,14 +71,14 @@ def test_scans_run_together_when_allowed_each_with_its_own_analysers(
     jobs = [_upload(client, sample_video), _upload(client, sample_video)]
     store = _queued(tmp_path, jobs)
     both_scanning = threading.Barrier(2, timeout=WAIT_S)  # breaks, and fails both scans, unless they overlap
-    used, real = [], scans.run_pipeline
+    used, real = [], work_order.run_pipeline
 
     def watched(**kwargs):
         used.append(kwargs["providers"])
         both_scanning.wait()
         return real(**kwargs)
 
-    monkeypatch.setattr(scans, "run_pipeline", watched)
+    monkeypatch.setattr(work_order, "run_pipeline", watched)
     with TestClient(create_app(_settings(tmp_path, scans_at_once=2))):
         assert _finished(store, jobs) == [JobStatus.COMPLETE] * 2
     assert used[0] is not used[1]
@@ -86,7 +86,7 @@ def test_scans_run_together_when_allowed_each_with_its_own_analysers(
 
 def test_the_review_copy_is_made_while_the_scan_runs_and_the_sound_is_not_kept(
         tmp_path: Path, sample_video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    started, real_copy, real_scan = threading.Event(), media.make_proxy, scans.run_pipeline
+    started, real_copy, real_scan = threading.Event(), media.make_proxy, work_order.run_pipeline
 
     def copy(*args, **kwargs):
         started.set()
@@ -97,7 +97,7 @@ def test_the_review_copy_is_made_while_the_scan_runs_and_the_sound_is_not_kept(
         return real_scan(**kwargs)
 
     monkeypatch.setattr(media, "make_proxy", copy)
-    monkeypatch.setattr(scans, "run_pipeline", scan)
+    monkeypatch.setattr(work_order, "run_pipeline", scan)
     client = TestClient(create_app(_settings(tmp_path)))
     job_id = _upload(client, sample_video)
     client.post(f"/api/jobs/{job_id}/checkout")
