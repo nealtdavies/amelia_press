@@ -299,7 +299,7 @@ def test_a_computer_that_has_just_stopped_is_given_time_to_show_its_report(tmp_p
 def test_paying_for_a_scan_starts_it_before_the_reply_is_sent(
         tmp_path: Path, sample_video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cloud = Cloud(lambda scan_id: Outcome.RUNNING)
-    monkeypatch.setattr(housekeeping, "run", lambda *parts: None)  # no rounds: only the request itself may start it
+    monkeypatch.setattr(housekeeping, "run", lambda *parts, **options: None)  # no rounds: only the request may start it
     with _site(tmp_path, monkeypatch, cloud) as client:
         job_id = _upload(client, sample_video)
         reply = client.post(f"/api/jobs/{job_id}/checkout")

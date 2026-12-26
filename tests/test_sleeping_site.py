@@ -30,7 +30,7 @@ def _scheduled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claims: dict | N
 
     real = housekeeping.router
     monkeypatch.setattr(housekeeping, "router", lambda account, audience, work: real(account, audience, work, verify))
-    monkeypatch.setattr(housekeeping, "run", lambda *parts: rounds.append("round"))
+    monkeypatch.setattr(housekeeping, "run", lambda *parts, **options: rounds.append("round"))
     site = api.create_app(_settings(tmp_path, scheduler_account=ACCOUNT, base_url=ADDRESS, auth_mode="oidc",
                                     session_secret="s" * 40, legal_name="Release Me Ltd",
                                     legal_address="1 Example Street", legal_email="legal@releaseme.example"))
@@ -65,7 +65,7 @@ def test_nobody_else_can_ask_for_a_round(tmp_path: Path, monkeypatch: pytest.Mon
 def test_without_a_scheduler_there_is_no_such_address_and_the_server_does_the_rounds(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rounds: list[str] = []
-    monkeypatch.setattr(housekeeping, "run", lambda *parts: rounds.append("round"))
+    monkeypatch.setattr(housekeeping, "run", lambda *parts, **options: rounds.append("round"))
     with TestClient(api.create_app(_settings(tmp_path))) as client:
         assert client.post(housekeeping.PATH, headers=SIGNED).status_code == 404
     assert rounds == ["round"]
@@ -85,6 +85,17 @@ def test_one_failing_part_does_not_stop_the_rest_of_a_round(monkeypatch: pytest.
     monkeypatch.setattr(housekeeping.retention, "sweep", lambda store: done.append("footage"))
     housekeeping.run(Scans(), None, Uploads())
     assert done == ["footage", "uploads"]
+
+
+def test_scans_are_looked_at_every_round_but_deletion_only_every_ten_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock, sweeps = [1000.0], []
+    monkeypatch.setattr(housekeeping.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(housekeeping, "run", lambda *parts, sweep: sweeps.append(sweep))
+    rounds = housekeeping.Rounds(None, None, None)
+    for seconds in (0, 60, 599, 600, 660, 1200):
+        clock[0] = 1000.0 + seconds
+        rounds()
+    assert sweeps == [True, False, False, True, False, True]
 
 
 # ---------------------------------------------------------------- big files

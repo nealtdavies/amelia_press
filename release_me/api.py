@@ -141,12 +141,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     direct = _direct_uploads(settings, store, new_jobs, pending)
     scans = ScanRunner(settings, store, accounts, projects, analysers, cloud)
 
-    def _housekeep() -> None:
-        housekeeping.run(scans, store, direct)
+    housekeep = housekeeping.Rounds(scans, store, direct)
 
     async def _housekeeping_loop() -> None:
         while True:
-            await run_in_threadpool(_housekeep)
+            await run_in_threadpool(housekeep)
             await asyncio.sleep(housekeeping.EVERY_S)
 
     @asynccontextmanager
@@ -181,7 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if direct is not None:
         app.include_router(direct_upload.router(direct))
     if settings.scheduler_account:
-        app.include_router(housekeeping.router(settings.scheduler_account, settings.base_url, _housekeep))
+        app.include_router(housekeeping.router(settings.scheduler_account, settings.base_url, housekeep))
 
     def _job_or_404(job_id: str, user: User) -> Job:
         """The job, if it belongs to this person's company. Anyone else's looks as if it did not exist."""

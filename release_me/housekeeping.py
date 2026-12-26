@@ -9,6 +9,7 @@ signs each call with an ID token for a service account of its own. Only that acc
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any
 
@@ -28,16 +29,35 @@ PATH = "/tasks/housekeeping"
 Verify = Callable[[str, str], Mapping[str, Any]]
 
 
-def run(scans: ScanRunner, store: JobStore, direct: DirectUploads | None) -> None:
-    """One round. A part that fails is logged and does not stop the others, and the next round tries it again."""
-    rounds: list[tuple[str, Callable[[], None]]] = [("scans", scans.tick), ("footage", lambda: retention.sweep(store))]
-    if direct is not None:
-        rounds.append(("uploads", direct.sweep))
-    for name, part in rounds:
+def run(scans: ScanRunner, store: JobStore, direct: DirectUploads | None, sweep: bool = True) -> None:
+    """One round: scans moved along, and with ``sweep`` what is due for deletion deleted. A part that fails is logged
+    and does not stop the others, and a later round tries it again."""
+    parts: list[tuple[str, Callable[[], None]]] = [("scans", scans.tick)]
+    if sweep:
+        parts.append(("footage", lambda: retention.sweep(store)))
+        if direct is not None:
+            parts.append(("uploads", direct.sweep))
+    for name, part in parts:
         try:
             part()
         except Exception:  # noqa: BLE001 - logged; this must go on running
             log.exception("housekeeping of %s failed", name)
+
+
+class Rounds:
+    """A round each time it is called. Deletion is looked at only every ``retention.SWEEP_S``: its times are measured in
+    hours, and the database charges for each record looked at."""
+
+    def __init__(self, scans: ScanRunner, store: JobStore, direct: DirectUploads | None) -> None:
+        self._parts = (scans, store, direct)
+        self._swept: float | None = None
+
+    def __call__(self) -> None:
+        now = time.monotonic()
+        sweep = self._swept is None or now - self._swept >= retention.SWEEP_S
+        if sweep:
+            self._swept = now
+        run(*self._parts, sweep=sweep)
 
 
 def google_verify(token: str, audience: str) -> Mapping[str, Any]:
