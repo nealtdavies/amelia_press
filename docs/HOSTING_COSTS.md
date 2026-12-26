@@ -23,8 +23,8 @@ Per-programme Google AI costs are detailed in [COSTS.md](COSTS.md).
 The website could instead use Google's fully managed services, which is less to look after but about £60 a month or
 more, because the site has to stay awake to watch the scans. To be decided when the website is moved.
 
-**Not built yet:** uploads direct to storage, the website's move, card payments, spending limits, email, automatic
-deletion, the container to run on Google, and a timed run there.
+**Not built yet:** the website's move, card payments, spending limits, email, the container to run on Google, and a
+timed run there. (Uploads straight to storage and automatic deletion are built.)
 
 ## 2. Cost of one 45-minute programme
 
@@ -94,7 +94,8 @@ steps of a 44-minute programme, within the 15 to 25 minutes above. Not measured.
 * The uploaded programme is deleted as soon as its scan finishes (existing setting, on by default).
 * What stays per programme is about 0.27 GB (0.5 GB used for planning). 100 programmes a month kept for 3 months is
   about 150 GB.
-* **Automatic deletion after a set time is not built yet.** It is needed before launch.
+* The review copy and pictures are deleted 1 to 3 days after the scan, so real storage will be far below the planning
+  figure above, which assumed everything was kept for 3 months. The report stays until the episode is deleted.
 * The separate sound file (81 MB per programme) is deleted with the upload.
 * The upload limit is 16 GB (17.2 billion bytes). A 45-minute 50 Mbps master is about 18 GB and would be refused:
   ask for a viewing copy (8 Mbps or more, about 3 to 5 GB), or raise the limit once uploads can resume.
