@@ -1,0 +1,44 @@
+<p class="legal-lead">What happens to your programme, who is responsible for what, and how to reach us. This page is a summary. The <a href="/legal/terms">Terms of Service</a> and the <a href="/legal/processing">Data Processing Agreement</a> are what bind us both.</p>
+
+<h2>Who we are</h2>
+<p>Release Me is run by {{ company }}, {{ address }}.{% if company_number %} Company number {{ company_number }}.{% endif %}{% if vat_number %} VAT number {{ vat_number }}.{% endif %}{% if ico_number %} Data protection registration {{ ico_number }}.{% endif %} Email <a href="mailto:{{ email }}">{{ email }}</a>.</p>
+
+<h2>You make the final decision</h2>
+<p>Release Me helps you find things in a programme that may need permission. It uses automated analysis, including artificial intelligence, and <strong>it can miss things, and it can be wrong</strong>. It does not give legal advice and it does not clear anything. A person at your company reviews the results, makes each decision and signs off. Responsibility for what is broadcast or published stays with you.</p>
+
+<h2>Where your material is processed</h2>
+<ul>
+  <li>Your uploads, reports and release forms are stored in the United Kingdom or the European Union.</li>
+  <li>Faces are found and matched to your release photographs on our own scan computers. Face measurements and release photographs are not sent to an outside recognition service.</li>
+  <li>The soundtrack, on-screen text and scanned release forms are read by Google services in the European Union.</li>
+  {% if fact_checking %}<li>If you choose fact checking, the words said and shown are analysed in the European Union. Single factual statements are then checked against published sources using Google web search; Google does not state where that search runs.</li>{% endif %}
+  {% if outside_europe %}<li><strong>Still pictures may be processed outside the United Kingdom and Europe.</strong> Four checks use Google's worldwide service: logos, places, pictures and artwork, and looking for copies of a picture online. Faces of anyone not clearly an adult are covered first. Adults' faces can be visible in the logo, place and picture checks. Before a picture is searched for online, every face we find in it is covered.</li>{% endif %}
+  <li>The video file itself is not sent to any of these analysis services.</li>
+  <li>Face finding is automatic and can miss a face, for example one that is very small, turned away or partly hidden.</li>
+</ul>
+
+<h2>Your computer for each scan</h2>
+{% if own_computer %}<p>Each scan runs on a computer started for that programme alone{% if region %} in Google Cloud's {{ region }} region{% endif %}. When the scan ends, that computer and the working files on it are discarded. It is never shared with another customer's scan.</p>
+{% else %}<p>Scans run on our own server. Working files are removed when the scan ends.</p>{% endif %}
+
+<h2>How long we keep it</h2>
+<ul>
+  <li>The uploaded video is deleted when its scan ends, or at once if the scan fails.</li>
+  <li>The review copy and still pictures are deleted {{ days[0] }} to {{ days[-1] }} days after the scan. You choose for each project.</li>
+  <li>An upload that is never started is removed after {{ unstarted_hours }} hours.</li>
+  <li>The written report, your decisions, sign-offs and release forms are kept until you delete them.</li>
+</ul>
+
+<h2>Data protection</h2>
+<p>We design and run the service to meet the UK GDPR, the Data Protection Act 2018 and the EU GDPR. For the material you upload, your company is the controller and we are your processor: we use it only to provide the service to you, on your instructions.</p>
+<ul>
+  <li>Sign-in is through Google or Microsoft. We never hold your password.</li>
+  <li>Only your company's team can open your projects.</li>
+  <li>Connections to the website are encrypted.</li>
+  <li>We do not use your material to train any artificial intelligence model, and we do not sell it. Google's terms say it will not use customer data to train its models without permission.</li>
+  <li>If a breach affects your data, we tell you without undue delay.</li>
+</ul>
+<p>The <a href="/legal/security">Security</a> page says what is in place and who is responsible for what.</p>
+
+<h2>Questions and complaints</h2>
+<p>Email <a href="mailto:{{ email }}">{{ email }}</a>. You can also complain to the Information Commissioner's Office at <a href="https://ico.org.uk/make-a-complaint/" rel="noopener">ico.org.uk</a>.</p>

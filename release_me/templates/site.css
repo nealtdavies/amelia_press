@@ -170,3 +170,33 @@ form > label + .field + label, form > .field + .hint + label, .byhand form label
   .rows li > div:has(.flags) { display: grid; }
   .actions .btn.main { flex: 1 1 auto; }
 }
+
+/* ---- legal pages: tabs, a readable column, and the box the agreement is read in */
+.tabs { display: flex; gap: 8px; margin-top: 28px; overflow-x: auto; scrollbar-width: none; }
+.tabs a { flex: none; padding: 9px 16px; border-radius: 999px; color: var(--dim); font-size: 15px; white-space: nowrap; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { background: var(--control); color: var(--ink); }
+.draft { display: inline-block; margin-top: 24px; padding: 10px 16px; border: 1px solid var(--rule); border-radius: 12px; font-size: 14px; }
+.prose { max-width: 74ch; margin-top: 36px; font-size: 16px; line-height: 1.65; color: var(--dim); }
+.prose h2 { margin-top: 36px; font-size: 20px; letter-spacing: -.015em; color: var(--ink); }
+.prose h2.doc { margin-top: 0; font-size: clamp(28px, 3vw, 40px); letter-spacing: -.035em; }
+.prose p, .prose ul, .prose dl, .prose table { margin-top: 14px; }
+.prose ul { padding-left: 20px; list-style: disc; }
+.prose li { margin-top: 6px; }
+.prose a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.prose strong, .prose dt, .prose th { color: var(--ink); font-weight: 550; }
+.prose dt { margin-top: 12px; }
+.prose dd { margin: 2px 0 0; }
+.prose .legal-lead { font-size: 19px; line-height: 1.5; }
+.prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 14px; }
+.prose th, .prose td { padding: 10px 18px 10px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.prose.scroll { max-height: 52vh; overflow-y: auto; padding: 24px 28px; border-radius: var(--round); background: var(--raised); }
+.prose.scroll h2.doc ~ h2.doc { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--rule); }
+.tick.agree { margin-top: 22px; max-width: 62ch; cursor: pointer; }
+.tick.agree a { text-decoration: underline; text-underline-offset: 3px; }
+.legal-link { margin-top: 28px; font-size: 14px; color: var(--faint); }
+.foot a:hover { color: var(--ink); }
+@media print {
+  .legal .bar, .legal .tabs { display: none; }
+  body.legal, body.legal .prose, body.legal .prose * { background: #fff; color: #000; }
+}

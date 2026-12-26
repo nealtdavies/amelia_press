@@ -5,7 +5,7 @@
 <header class="hero">
   <nav class="bar" aria-label="Main">
     {{ logo() }}
-    <a class="wide" href="#how">How it works</a><a class="wide" href="#price">Price</a><a class="wide" href="#private">Privacy</a>
+    <a class="wide" href="#how">How it works</a><a class="wide" href="#price">Price</a><a class="wide" href="#private">Privacy</a><a class="wide" href="/legal">Legal</a>
     <a class="push" href="/sign-in">Sign in</a><a class="btn main wide" href="/sign-in">Start free</a>
   </nav>
   <div class="pitch">
@@ -46,12 +46,14 @@
       <li>When a picture goes to an outside service to check for logos or places, the faces we find are covered first unless the person is clearly an adult.</li>
       {% if outside_europe %}<li>Those checks use Google's worldwide service, so still pictures from your programme may be processed outside Europe.</li>
       <li>Before a picture is searched for copies online, every face we find in it is covered.</li>{% endif %}
+      <li>The video and pictures are deleted 1 to 3 days after the scan. You choose.</li>
       <li>Delete an episode and its report and release forms go too.</li>
     </ul>
   </section>
   <section class="last"><p class="display">Find it before the audience does.</p><a class="btn main" href="/sign-in">{% if free_minutes %}Test {{ free_minutes }} minutes free{% else %}Start{% endif %}</a></section>
 </main>
-<footer class="foot"><span>Release Me</span><span>The scan finds things to check. A person always makes the decision.</span></footer>
+<footer class="foot"><span>Release Me</span><span>The scan finds things to check. A person always makes the decision.</span>
+  <span><a href="/legal">Legal</a> · <a href="/legal/privacy">Privacy Notice</a> · <a href="/legal/terms">Terms</a></span></footer>
 {% endblock %}
 {% block script %}<script>
 (() => {

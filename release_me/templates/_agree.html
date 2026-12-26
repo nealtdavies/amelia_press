@@ -1,0 +1,4 @@
+{% macro agree(company_name=None) %}
+<label class="tick agree"><input type="checkbox" name="agree" value="yes" required>
+  <span>I agree to the <a href="/legal/terms" target="_blank" rel="noopener">Terms of Service</a> and the <a href="/legal/processing" target="_blank" rel="noopener">Data Processing Agreement</a>{% if company_name is not none %} on behalf of {{ company_name or "my company" }}, and I have authority to do so{% endif %}. I have read the <a href="/legal/privacy" target="_blank" rel="noopener">Privacy Notice</a>.</span></label>
+{% endmacro %}

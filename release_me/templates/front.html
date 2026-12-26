@@ -3,6 +3,7 @@
 {% block kind %}door{% endblock %}
 {% block body %}
 <nav class="bar" aria-label="Main">{{ logo() }}</nav>
-<main class="card">{% block content %}{% endblock %}</main>
+<main class="card">{% block content %}{% endblock %}
+  <p class="legal-link"><a href="/legal">Legal</a></p></main>
 <img class="art" src="/assets/frames.webp" alt="" width="2560" height="835">
 {% endblock %}

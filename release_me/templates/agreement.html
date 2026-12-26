@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% from "_agree.html" import agree %}
+{% block kind %}legal{% endblock %}
+{% block body %}
+<nav class="bar" aria-label="Main">{{ logo() }}
+  {% if can_sign_out %}<form class="push" method="post" action="/sign-out"><button class="quiet link">Sign out</button></form>{% endif %}</nav>
+<main class="page">
+  <h1>Our agreement</h1>
+  <p class="lead">{% if changed %}It has changed since you last accepted it. {% endif %}Read it and accept it to carry on.</p>
+  {% if not approved %}<p class="draft" role="note">Draft. This agreement has not yet been checked by a solicitor.</p>{% endif %}
+  <article class="prose scroll" tabindex="0" aria-label="The agreement">{{ text|safe }}</article>
+  <p class="hint">Version {{ version }}</p>
+  <form class="accept" method="post" action="/agreement">
+    <input type="hidden" name="version" value="{{ sha256 }}"><input type="hidden" name="next" value="{{ next }}">
+    {{ agree(company_name) }}
+    <div class="actions"><button class="btn main">I agree</button></div>
+  </form>
+</main>
+{% endblock %}

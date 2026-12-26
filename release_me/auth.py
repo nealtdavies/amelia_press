@@ -53,6 +53,10 @@ class CompanyRequired(Exception):
     """Signed in, but not yet in a company."""
 
 
+class AgreementRequired(Exception):
+    """In a company, but has not accepted the agreement as it now reads."""
+
+
 def microsoft_issuer_ok(claims: Any, value: str) -> bool:
     """Microsoft's shared address publishes a template for the issuer: each token names its own tenant in it."""
     return bool(claims.get("tid")) and value == MICROSOFT_ISSUER.format(tid=claims["tid"])
@@ -94,9 +98,13 @@ def signed_in(request: Request) -> User:
     return found
 
 
-def in_company(user: Annotated[User, Depends(signed_in)]) -> User:
+def in_company(request: Request, user: Annotated[User, Depends(signed_in)]) -> User:
     if user.company_id is None:
         raise CompanyRequired
+    # With sign-in off (one computer, one developer) there is nobody to bind.
+    state = request.app.state
+    if state.developer is None and not state.acceptances.accepted(user, state.legal.agreement):
+        raise AgreementRequired
     return user
 
 
@@ -207,6 +215,13 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_ch
         if not _wants_page(request):
             return JSONResponse({"detail": "Name your company or accept an invitation first"}, 403)
         return RedirectResponse("/welcome", 303)
+
+    @app.exception_handler(AgreementRequired)
+    async def _agreement_first(request: Request, exc: Exception) -> Response:
+        if not _wants_page(request):
+            return JSONResponse({"detail": "Accept the current agreement first"}, 403)
+        here = request.url.path if request.method == "GET" else "/"
+        return RedirectResponse(f"/agreement?next={quote(here, safe='')}", 303)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException) -> Response:

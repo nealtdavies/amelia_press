@@ -18,7 +18,7 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import auth, media, retention
+from . import auth, legal, media, retention
 from .accounts import AccountError, AccountStore, User
 from .auth import Member
 from .billing import CheckoutResult, get_billing_gateway, price_text, scan_price_pence
@@ -117,9 +117,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Release Me", version="0.5.0", lifespan=lifespan,
                   openapi_url="/openapi.json" if settings.auth_mode == "dev" else None)
     install_assets(app)
-    auth.install(app, settings, accounts, fact_checking=providers.facts is not None,
-                 outside_europe=OUTSIDE_EUROPE_NOTICE in providers.notices)
-    app.include_router(site_router(settings, store, accounts, projects, reviews, providers, scans.ahead_of))
+    outside_europe = OUTSIDE_EUROPE_NOTICE in providers.notices
+    documents = legal.Legal(settings, fact_checking=providers.facts is not None, outside_europe=outside_europe)
+    acceptances = legal.AcceptanceStore(db)
+    app.state.legal, app.state.acceptances = documents, acceptances
+    auth.install(app, settings, accounts, fact_checking=providers.facts is not None, outside_europe=outside_europe)
+    legal.check(settings)  # after the sign-in settings, which matter more
+    app.include_router(legal.router(settings, accounts, documents, acceptances))
+    app.include_router(site_router(settings, store, accounts, projects, reviews, providers, scans.ahead_of,
+                                   documents, acceptances))
 
     def _job_or_404(job_id: str, user: User) -> Job:
         """The job, if it belongs to this person's company. Anyone else's looks as if it did not exist."""

@@ -181,6 +181,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0.27 A computer per scan** | A scan runs from one folder on any machine: a written order in, the report, pictures and review copy out. The website can start each as a Google Cloud Run job and watches it, without paying twice after a restart. |
 | **0.28 Older checks on a live site** | Cloud Vision's worldwide logo, landmark, picture and online-copy checks can run on a live server; every face found is covered before the online-copy search; the front page and reports say pictures may leave Europe; notes for the solicitor in [DATA_FLOWS.md](DATA_FLOWS.md) |
 | **0.29 Footage is kept for days, not for good** | The video goes when its scan ends; the review copy and stills 1 to 3 days later, per project; unstarted uploads after 24 hours. Reports, decisions and sign-offs stay |
+| **0.30 Legal pages and agreement** | Seven legal pages, accepted by each person before use, with the accepted text kept; drafts until a solicitor approves |
 | **1. Platform** | S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** (remaining) | Music vendor (open), a complete live run of Vertex AI fact checking, public-figure lookup | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |

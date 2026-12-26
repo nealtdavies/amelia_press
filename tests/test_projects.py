@@ -49,7 +49,14 @@ class Site:
         user = self.accounts.sign_in(Identity(provider="google", subject=name, name=name))
         if company:
             self.accounts.create_company(user.user_id, company)
+            self.agree(user.user_id)
         return Person(self, user.user_id)
+
+    def agree(self, user_id: str) -> None:
+        """What ticking the box at sign-up records. The box itself is covered in test_legal.py."""
+        user = self.accounts.user(user_id)
+        assert user is not None
+        self.app.state.acceptances.record(user, self.app.state.legal.agreement)
 
 
 class Person:
@@ -261,6 +268,7 @@ def test_a_finished_episode_is_not_overwritten_and_deleting_it_removes_everythin
     assert sam.post(f"{project}/delete").status_code == 409  # not while it holds an episode
     member = site.person("Mo")
     site.accounts.accept_invite(member.user_id, site.accounts.invite(site.accounts.user(sam.user_id)))
+    site.agree(member.user_id)
     assert member.get(episode).status_code == 200 and member.post(f"{episode}/delete").status_code == 403
     sam.post(f"{episode}/delete")
     assert not list((tmp_path / "jobs").iterdir()) and sam.get(episode).status_code == 404

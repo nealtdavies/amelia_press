@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_brand.html" import logo %}
+{% block kind %}legal{% endblock %}
+{% block body %}
+<nav class="bar" aria-label="Main">{{ logo() }}<a class="push" href="{{ '/' if signed_in else '/sign-in' }}">{{ "Projects" if signed_in else "Sign in" }}</a></nav>
+<main class="page">
+  <h1>Legal</h1>
+  <nav class="tabs" aria-label="Legal documents">
+    {% for d in documents %}<a href="{{ d.path }}"{% if d.slug == current %} aria-current="page"{% endif %}>{{ d.title }}</a>{% endfor %}
+    {% if signed_in %}<a href="/legal/accepted"{% if current == "accepted" %} aria-current="page"{% endif %}>Your agreement</a>{% endif %}
+  </nav>
+  {% if not approved %}<p class="draft" role="note">Draft. These documents have not yet been checked by a solicitor.</p>{% endif %}
+  <article class="prose"><h2 class="doc">{{ heading }}</h2>
+{{ body|safe }}
+  </article>
+</main>
+{% endblock %}

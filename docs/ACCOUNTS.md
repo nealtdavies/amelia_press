@@ -28,6 +28,13 @@ Anything belonging to another company answers "not found".
 **Not yet done:** neither provider has been tried live, because the site is not registered with them. The tests sign in
 against a stand-in that issues real signed tokens.
 
+## The agreement
+
+Naming a company or joining one needs a tick: the Terms of Service and the Data Processing Agreement. Who accepted,
+for which company, when, and the exact text are kept. Anyone who has not accepted the text as it now reads is sent to
+`/agreement` before they can open anything, and the programming interface answers 403. With sign-in off
+(`RELEASE_ME_AUTH_MODE=dev`) there is nobody to bind, so nothing is asked.
+
 ## Projects and episodes
 
 A project is a series. Each episode holds one master, its forms and its report. Forms filed on the project count for

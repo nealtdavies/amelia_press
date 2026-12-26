@@ -5,6 +5,7 @@
   {{ logo() }}
   <a href="/"{% if active == "projects" %} aria-current="page"{% endif %}>Projects</a>
   <a href="/team"{% if active == "team" %} aria-current="page"{% endif %}>Team</a>
+  <a href="/legal">Legal</a>
   <button type="button" class="push" popovertarget="you">{{ user.name }}</button>
 </nav>
 <div popover id="you" class="menu"><strong>{{ user.name }}</strong><span class="dim">{{ company.name }}</span>

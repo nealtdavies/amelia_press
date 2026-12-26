@@ -1,0 +1,59 @@
+<p class="legal-lead">This agreement is part of the <a href="/legal/terms">Terms of Service</a>. It applies to personal data in your Material. You are the controller and {{ company }} is your processor. It sets out what Article 28 of the UK GDPR and of the EU GDPR requires. Dated {{ dated }}.</p>
+
+<h2>1. What is processed</h2>
+<dl>
+  <dt>Subject and purpose</dt><dd>Analysing your programmes and release documents to help you clear them.</dd>
+  <dt>Nature</dt><dd>Receiving, storing, analysing, matching, displaying and deleting.</dd>
+  <dt>Duration</dt><dd>While you use the service, and until deletion under clause 9.</dd>
+  <dt>Kinds of data</dt><dd>Images and voices; faces, facial measurements used to match faces (biometric data) and estimated age; names, and whatever else is written on release forms, including signatures and contact details; what is said or shown in a programme, which may include sensitive information.</dd>
+  <dt>People concerned</dt><dd>Contributors, presenters, crew, members of the public who appear, people named or discussed, and children.</dd>
+</dl>
+
+<h2>2. Your instructions</h2>
+<p>2.1 We process the data only on your documented instructions. These terms, the settings you choose and the scans you start are your instructions, including the transfers in clause 7. We tell you if we think an instruction breaks data protection law.</p>
+<p>2.2 If the law requires us to process the data otherwise, we tell you first unless the law forbids it.</p>
+
+<h2>3. Your responsibilities</h2>
+<p>You decide why and how the data is processed. You are responsible for a lawful basis, a condition for processing biometric and other special category data, telling people what they need to be told, any data protection impact assessment your use requires, and extra care with children.</p>
+
+<h2>4. Confidentiality</h2>
+<p>Everyone we allow to process the data is bound to keep it confidential.</p>
+
+<h2>5. Security</h2>
+<p>We take the technical and organisational measures Article 32 requires, appropriate to the risk. They include:</p>
+<ul>
+  <li>sign-in through Google or Microsoft, with no passwords held by us;</li>
+  {% if own_computer %}<li>stored data encrypted, as Google does by default;</li>{% endif %}
+  <li>each company's projects closed to every other company;</li>
+  <li>encrypted connections to the website;</li>
+  <li>protection against requests made from other websites;</li>
+  <li>a record of who made each decision and sign-off;</li>
+  <li>covering faces in pictures before they go to outside checks, as described in the <a href="/legal">Legal statement</a>;</li>
+  <li>{% if own_computer %}a separate computer for each scan, discarded when the scan ends;{% else %}removing each scan's working files when it ends;{% endif %}</li>
+  <li>deleting footage on the timetable in clause 9.</li>
+</ul>
+
+<h2>6. Other processors</h2>
+<p>6.1 You give general authorisation for the suppliers listed below. We put data protection duties on each of them equivalent to these, and remain liable to you for what they do.</p>
+<p>6.2 We tell you at least 14 days before adding or replacing one. You may object on reasonable grounds; if we cannot meet the objection, you may end the contract.</p>
+<table>
+  <thead><tr><th>Supplier</th><th>What it does</th><th>Where</th></tr></thead>
+  <tbody>
+    <tr><td>Google Cloud</td><td>Hosting, storage and scan computers</td><td>United Kingdom or European Union</td></tr>
+    <tr><td>Google Cloud</td><td>Reading on-screen text and scanned forms; turning speech into text{% if fact_checking %}; fact checking{% endif %}</td><td>European Union</td></tr>
+    {% if outside_europe %}<tr><td>Google Cloud</td><td>Logo, place, picture and online-copy checks on still pictures</td><td>Worldwide</td></tr>{% endif %}
+    {% if fact_checking %}<tr><td>Google Cloud</td><td>Web search for fact checking (single statements, as text)</td><td>Not stated by Google</td></tr>{% endif %}
+  </tbody>
+</table>
+
+<h2>7. Transfers outside the United Kingdom and Europe</h2>
+<p>{% if outside_europe %}You instruct us to send still pictures from your programmes to Google's worldwide service for the logo, place, picture and online-copy checks, so they may be processed in any country where Google or its suppliers operate. {% endif %}Any transfer outside the United Kingdom or the European Economic Area is made under the safeguards data protection law requires. Google's data processing terms provide for standard contractual clauses or another lawful transfer mechanism.</p>
+
+<h2>8. Helping you</h2>
+<p>We help you, as far as we reasonably can, to answer requests from people about their data, and to meet your duties on security, breaches, impact assessments and consulting a regulator. <strong>If a personal data breach affects your data, we tell you without undue delay</strong> after becoming aware of it, with what we know about it and what we are doing.</p>
+
+<h2>9. Deletion and return</h2>
+<p>The uploaded video is deleted when its scan ends; the review copy and still pictures {{ days[0] }} to {{ days[-1] }} days after the scan; an upload never started after {{ unstarted_hours }} hours. You can delete an episode or a project at any time. When our service to you ends, we delete the remaining data, or return it first if you ask, unless the law requires us to keep it. Copies held by a supplier are deleted on that supplier's own timetable.</p>
+
+<h2>10. Information and audits</h2>
+<p>We give you the information you reasonably need to show that this agreement is being met, and allow and help with audits by you or an auditor you appoint, on reasonable notice, without giving access to other customers' data.</p>

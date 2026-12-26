@@ -141,6 +141,21 @@ A storage bucket needs two settings, or Google keeps what has been deleted:
   [".mp4", ".mov", ".mxf", ".mkv", ".avi", ".m4v", ".webm", ".wav", ".jpg", ".jpeg", ".png"]}}]}}
 ```
 
+## The legal pages
+
+`/legal` holds the legal statement, Terms of Service, Data Processing Agreement, Privacy Notice, Security, Cookies and
+Suppliers. Each person accepts the terms and the agreement before using the service, and is asked again if the wording
+changes; the text they accepted is kept (`release_me/legal.py`). **They are drafts written without a lawyer.**
+
+| Setting | Meaning |
+|---|---|
+| `RELEASE_ME_LEGAL_NAME`, `_ADDRESS`, `_EMAIL` | Who runs the website. A public (https) server will not start without them. |
+| `RELEASE_ME_LEGAL_COMPANY_NUMBER`, `_VAT_NUMBER`, `_ICO_NUMBER` | Shown if set. |
+| `RELEASE_ME_LEGAL_APPROVED` | `true` once a solicitor has checked the documents: removes the draft warning. |
+
+The documents promise that stored files stay in the United Kingdom or the European Union. Create the storage bucket,
+website and scan job in a region there (London is `europe-west2`).
+
 ## Release document format
 
 CSV or JSON with fields `release_id, full_name, age, profession, location,

@@ -1,0 +1,27 @@
+<p class="legal-lead">How your material is protected, and who is responsible for which part. Dated {{ dated }}.</p>
+
+<h2>Who does what</h2>
+<table>
+  <thead><tr><th>Who</th><th>Is responsible for</th></tr></thead>
+  <tbody>
+    <tr><td>Google Cloud</td><td>Its data centres, hardware, network and the services it provides to us, including encrypting stored data by default.</td></tr>
+    <tr><td>{{ company }}</td><td>The Release Me software, how the services are set up, who can reach your data, what is sent where and when it is deleted.</td></tr>
+    <tr><td>You</td><td>Who has an account in your company, the security of their Google or Microsoft sign-in, and what you upload.</td></tr>
+  </tbody>
+</table>
+<p>Using Google does not pass our responsibilities to Google, or yours to us.</p>
+
+<h2>What is in place</h2>
+<ul>
+  <li><strong>Sign-in.</strong> Through Google or Microsoft only. We hold no passwords. Turn on two-step verification with your provider.</li>
+  <li><strong>Separation.</strong> Every project belongs to one company, and another company cannot open it.</li>
+  <li><strong>In transit.</strong> Connections to the website are encrypted.</li>
+  {% if own_computer %}<li><strong>At rest.</strong> Stored data is encrypted by Google by default.</li>
+  <li><strong>Scanning.</strong> Each scan has a computer of its own, discarded when the scan ends.</li>{% endif %}
+  <li><strong>Requests from other sites.</strong> Changes are accepted only from our own pages.</li>
+  <li><strong>Accountability.</strong> Each decision and sign-off records who made it and when.</li>
+  <li><strong>Less to lose.</strong> The video is deleted when its scan ends, and the review copy and still pictures {{ days[0] }} to {{ days[-1] }} days later.</li>
+</ul>
+
+<h2>Reporting a problem</h2>
+<p>If you think you have found a weakness, or that someone has had access they should not, email <a href="mailto:{{ email }}">{{ email }}</a>. Please do not test the service without our written agreement. If a breach affects your data we tell you without undue delay, as the <a href="/legal/processing">Data Processing Agreement</a> says.</p>

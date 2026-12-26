@@ -90,8 +90,11 @@ programming interface, not the website).
    ([Article 28](https://www.legislation.gov.uk/eur/2016/679/article/28)), including their agreement to Google.
 4. **Sending pictures abroad.** Does Google's addendum cover the transfer of still pictures outside the UK
    ([Article 44A](https://www.legislation.gov.uk/eur/2016/679/article/44A))? Is anything else needed from us?
-5. **Words for customers and contributors.** Privacy notice, terms of service, and whether release forms should
-   mention AI analysis and processing outside the UK.
+5. **Words for customers and contributors.** Draft Terms of Service, Data Processing Agreement, Privacy Notice and
+   legal statement are on the website at `/legal` and need checking line by line: in particular the liability cap (the
+   greater of 12 months' fees and £100), business customers only, English law, refunds for failed scans, 14 days' notice
+   of a new supplier and no fixed time limit for reporting a breach. Should release forms mention AI analysis and
+   processing outside the UK? Does selling to EU companies require an EU representative (Article 27 of the EU GDPR)?
 6. **Retention.** The video and pictures go within 3 days. How long may we keep the written report, the sign-offs and
    the release forms before deleting them ourselves?
 7. **Registration.** Confirm the data protection fee to the Information Commissioner's Office.

@@ -103,7 +103,7 @@ def test_signing_in_with_google_uses_pkce_a_nonce_and_then_asks_for_the_company(
     assert provider.token_requests[0]["code_verifier"] and back.headers["location"] == "/team"
     welcome = client.get("/team")  # not in a company yet
     assert welcome.url.path == "/welcome" and "Sam Producer" in welcome.text
-    client.post("/welcome", data={"company": "Acme Television"})
+    client.post("/welcome", data={"company": "Acme Television", "agree": "yes"})
     assert "Acme Television" in client.get("/team").text
 
 
@@ -140,7 +140,7 @@ def test_a_reply_nobody_asked_for_is_refused(client, provider) -> None:
 
 def test_signing_out_and_being_removed_both_end_access_at_once(client, provider, tmp_path: Path) -> None:
     _sign_in(client, provider)
-    client.post("/welcome", data={"company": "Acme"})
+    client.post("/welcome", data={"company": "Acme", "agree": "yes"})
     assert client.get("/", follow_redirects=False).status_code == 200
     client.post("/sign-out")
     assert client.get("/team", follow_redirects=False).headers["location"] == "/sign-in?next=%2Fteam"
@@ -172,7 +172,8 @@ def test_the_session_cookie_is_hidden_from_scripts_and_cannot_be_edited(client, 
 
 
 def test_a_secure_site_marks_its_cookie_secure_and_insists_on_https(tmp_path: Path, provider: Provider) -> None:
-    app = create_app(_settings(tmp_path, base_url="https://releaseme.example"))
+    app = create_app(_settings(tmp_path, base_url="https://releaseme.example", legal_name="Example Ltd",
+                               legal_address="1 Example Street", legal_email="legal@example.com"))
     reply = TestClient(app, base_url="https://releaseme.example").get("/auth/google", follow_redirects=False)
     assert "; secure" in reply.headers["set-cookie"].lower() and "max-age" in reply.headers["strict-transport-security"]
 
@@ -180,7 +181,7 @@ def test_a_secure_site_marks_its_cookie_secure_and_insists_on_https(tmp_path: Pa
 def test_every_route_needs_a_sign_in_except_the_ones_listed_here(client) -> None:
     # A visitor sees the front page at "/", with nothing of anyone's on it (checked above).
     open_to_all = {"/", "/healthz", "/assets/{name}", "/sign-in", "/sign-out", "/auth/{provider}",
-                   "/auth/{provider}/callback", "/favicon.ico"}
+                   "/auth/{provider}/callback", "/favicon.ico", "/legal", "/legal/{slug}"}
 
     def flatten(routes, prefix=""):
         for r in routes:
@@ -210,8 +211,9 @@ def test_the_developer_pages_that_list_every_route_are_off(client) -> None:
                                      {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"}])
 def test_another_site_cannot_press_our_buttons(client, provider, headers) -> None:
     _sign_in(client, provider)
-    assert client.post("/welcome", data={"company": "Acme"}, headers=headers).status_code == 403
-    assert client.post("/welcome", data={"company": "Acme"}, headers={
+    named = {"company": "Acme", "agree": "yes"}
+    assert client.post("/welcome", data=named, headers=headers).status_code == 403
+    assert client.post("/welcome", data=named, headers={
         "origin": "http://testserver", "sec-fetch-site": "same-origin"}).status_code == 200
 
 

@@ -51,6 +51,14 @@ class Settings:
     free_test_minutes: int
     scans_at_once: int
     min_free_bytes: int  # disk left free for the scans themselves; uploads that would eat into it are refused
+    # Who runs the website, as the legal pages state it (legal.py)
+    legal_name: str
+    legal_address: str
+    legal_email: str
+    legal_company_number: str
+    legal_vat_number: str
+    legal_ico_number: str
+    legal_approved: bool  # a solicitor has checked the documents: until then they say they are drafts
     # Secrets: never shown when the settings are printed or logged.
     session_secret: str = field(repr=False)
     google_client_secret: str = field(repr=False)
@@ -100,6 +108,13 @@ class Settings:
             free_test_minutes=int(os.environ.get("RELEASE_ME_FREE_TEST_MINUTES", "10")),
             scans_at_once=max(1, int(os.environ.get("RELEASE_ME_SCANS_AT_ONCE", "1"))),
             min_free_bytes=int(os.environ.get("RELEASE_ME_MIN_FREE_GB", "10")) * 1024**3,
+            legal_name=os.environ.get("RELEASE_ME_LEGAL_NAME", "").strip(),
+            legal_address=os.environ.get("RELEASE_ME_LEGAL_ADDRESS", "").strip(),
+            legal_email=os.environ.get("RELEASE_ME_LEGAL_EMAIL", "").strip(),
+            legal_company_number=os.environ.get("RELEASE_ME_LEGAL_COMPANY_NUMBER", "").strip(),
+            legal_vat_number=os.environ.get("RELEASE_ME_LEGAL_VAT_NUMBER", "").strip(),
+            legal_ico_number=os.environ.get("RELEASE_ME_LEGAL_ICO_NUMBER", "").strip(),
+            legal_approved=_env_bool("RELEASE_ME_LEGAL_APPROVED", False),
             session_secret=os.environ.get("RELEASE_ME_SESSION_SECRET", ""),
             google_client_secret=os.environ.get("RELEASE_ME_GOOGLE_CLIENT_SECRET", ""),
             microsoft_client_secret=os.environ.get("RELEASE_ME_MICROSOFT_CLIENT_SECRET", ""),

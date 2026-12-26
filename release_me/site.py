@@ -23,6 +23,7 @@ from .auth import Member, SignedIn
 from .billing import scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
 from .formreader import FORM_EXTENSIONS, page_count, page_picture, page_pictures, read_form
+from .legal import AcceptanceStore, Legal, require_tick
 from .listing import LEVEL_CHOICES, Level, ScanLevels
 from .models import FOOTAGE_DAYS, Job, JobStatus, ReleaseRecord
 from .naming import NameListError, parse_names
@@ -62,7 +63,8 @@ def _back(path: str) -> RedirectResponse:
 
 def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, projects: ProjectStore,
                 reviews: ReviewStore, providers: ProviderSet,
-                queue_position: Callable[[str], int | None]) -> APIRouter:
+                queue_position: Callable[[str], int | None], legal: Legal,
+                acceptances: AcceptanceStore) -> APIRouter:
     router = APIRouter(default_response_class=HTMLResponse)
 
     def page(template: str, user: User, title: str, active: str = "projects", **values: Any) -> str:
@@ -91,18 +93,27 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
             return _back("/")
         return HTMLResponse(page("welcome.html", user, "Welcome", free_minutes=settings.free_test_minutes))
 
-    @router.post("/welcome")
-    def name_company(user: SignedIn, company: FormText) -> Response:
-        accounts.create_company(user.user_id, company)
+    def agreed(user_id: str) -> Response:
+        """The tick given with a company's name or an invitation, kept against the company just joined."""
+        user = accounts.user(user_id)
+        if user is not None:
+            acceptances.record(user, legal.agreement)
         return _back("/")
+
+    @router.post("/welcome")
+    def name_company(user: SignedIn, company: FormText, agree: FormText = "") -> Response:
+        require_tick(agree)
+        accounts.create_company(user.user_id, company)
+        return agreed(user.user_id)
 
     @router.get("/join/{token}")
     def invitation(token: str, user: SignedIn) -> str:
         return page("join.html", user, "Invitation", invited_to=accounts.invited_company(token), token=token)
 
     @router.post("/join/{token}")
-    def join(token: str, user: SignedIn) -> Response:
-        accounts.accept_invite(user.user_id, token)
+    def join(token: str, user: SignedIn, agree: FormText = "") -> Response:
+        require_tick(agree)
+        acceptances.record(accounts.accept_invite(user.user_id, token), legal.agreement)
         return _back("/")
 
     # ---- the team
