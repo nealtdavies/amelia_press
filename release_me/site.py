@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
@@ -59,7 +60,8 @@ def _back(path: str) -> RedirectResponse:
 
 
 def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, projects: ProjectStore,
-                reviews: ReviewStore, providers: ProviderSet) -> APIRouter:
+                reviews: ReviewStore, providers: ProviderSet,
+                queue_position: Callable[[str], int | None]) -> APIRouter:
     router = APIRouter(default_response_class=HTMLResponse)
 
     def page(template: str, user: User, title: str, active: str = "projects", **values: Any) -> str:
@@ -174,7 +176,8 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
         prices = None
         if job is not None and job.status is JobStatus.AWAITING_PAYMENT:
             prices = [scan_price_pence(settings, job.duration_s or 0.0, facts) for facts in (False, True)]
-        return page("episode.html", user, episode.title, project=project, episode=episode, job=job,
+        ahead = queue_position(job.job_id) if job is not None and job.status is JobStatus.QUEUED else None
+        return page("episode.html", user, episode.title, project=project, episode=episode, job=job, ahead=ahead,
                     prices=prices, fact_checking=providers.facts is not None,
                     standing=standing_of(job), busy=job is not None and job.status in BUSY,
                     can_upload=job is None or job.status in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED),

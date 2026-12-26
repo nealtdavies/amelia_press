@@ -46,6 +46,7 @@ from .review import (
     UnmergeRequest,
     UnnameRequest,
 )
+from .providers.base import ProviderSet
 from .scans import ScanRunner
 from .series import SeriesReport, build_series_report
 from .shots import crop_frame, frame_path
@@ -81,8 +82,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     reviews = ReviewStore(store, _levels_of)
     billing = get_billing_gateway(settings)
     show_cost = settings.auth_mode == "dev"  # what a scan costs us to run is not the customer's business
-    providers = get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
-    scans = ScanRunner(settings, store, accounts, projects, providers)
+
+    def analysers() -> ProviderSet:
+        return get_provider_set(settings.provider_set, settings.face_model_dir, settings.music_vendor)
+
+    providers = analysers()  # the website's own: it reads forms, and says what is on offer
+    scans = ScanRunner(settings, store, accounts, projects, analysers)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -97,7 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   openapi_url="/openapi.json" if settings.auth_mode == "dev" else None)
     install_assets(app)
     auth.install(app, settings, accounts, fact_checking=providers.facts is not None)
-    app.include_router(site_router(settings, store, accounts, projects, reviews, providers))
+    app.include_router(site_router(settings, store, accounts, projects, reviews, providers, scans.ahead_of))
 
     def _job_or_404(job_id: str, user: User) -> Job:
         """The job, if it belongs to this person's company. Anyone else's looks as if it did not exist."""

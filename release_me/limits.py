@@ -1,12 +1,17 @@
 """Refuse a request body that is too big, before it is received.
 
 The web framework reads a whole upload to disk before it asks who is sending it, so without this a stranger could
-fill the server's disk. Signed-out visitors may send very little; the large limits are for signed-in uploads.
+fill the server's disk. Signed-out visitors may send very little; the large limits are for signed-in uploads. An
+upload there is no room for is refused before it starts, so that the disk never fills under the scans.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import tempfile
+from pathlib import Path
 
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
@@ -22,13 +27,44 @@ FORMS_PATH = re.compile(r"^/(projects|episodes)/[^/]+/forms$")
 CONFIRM_PATH = re.compile(r"^/forms/[^/]+$")  # a form being confirmed, perhaps with a photo
 TOO_BIG = "That is too big to upload."
 SIGN_IN = "Sign in first"
+NO_ROOM = "We cannot take an upload of that size just now. Please try again later."
+
+
+class UploadSpace:
+    """Room on disk for uploads.
+
+    An upload is on disk twice while it is received: the web framework's temporary copy, then the copy that is kept.
+    Uploads still arriving are counted, so several at once cannot each claim the same room.
+    """
+
+    def __init__(self, data_dir: Path, keep_free: int) -> None:
+        self._data_dir = data_dir
+        self._temp_dir = Path(tempfile.gettempdir())
+        self._keep_free = keep_free
+        self._arriving = 0
+
+    def claim(self, size: int) -> bool:
+        wanted = self._arriving + size
+        if os.stat(self._data_dir).st_dev == os.stat(self._temp_dir).st_dev:
+            needs = [(self._data_dir, 2 * wanted + self._keep_free)]
+        else:
+            needs = [(self._data_dir, wanted + self._keep_free), (self._temp_dir, wanted)]
+        if any(shutil.disk_usage(place).free < bytes_needed for place, bytes_needed in needs):
+            return False
+        self._arriving += size
+        return True
+
+    def release(self, size: int) -> None:
+        self._arriving -= size
 
 
 class BodyLimit:
     """ASGI middleware. It reads the session, so it must be added inside the session middleware."""
 
-    def __init__(self, app: ASGIApp, *, upload_bytes: int, open_to_all: bool = False) -> None:
+    def __init__(self, app: ASGIApp, *, upload_bytes: int, data_dir: Path, keep_free: int,
+                 open_to_all: bool = False) -> None:
         self.app = app
+        self._space = UploadSpace(data_dir, keep_free)
         self._upload_bytes = upload_bytes
         self._open_to_all = open_to_all  # sign-in switched off, on a developer's own computer
 
@@ -67,4 +103,14 @@ class BodyLimit:
                     raise HTTPException(status, detail)
             return message
 
-        await self.app(scope, counted, send)
+        size = int(declared) if declared is not None else 0
+        if size <= OTHER_BYTES:
+            await self.app(scope, counted, send)
+            return
+        if not self._space.claim(size):
+            await JSONResponse({"detail": NO_ROOM}, 507)(scope, receive, send)
+            return
+        try:
+            await self.app(scope, counted, send)
+        finally:
+            self._space.release(size)

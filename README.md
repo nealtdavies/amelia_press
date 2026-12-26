@@ -93,6 +93,17 @@ Every route needs a signed-in member of the company that owns the item, except s
 | `GET` | `/series?name=…` | Series report (HTML) |
 | `GET` | `/healthz` | Liveness |
 
+## Speed and load
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RELEASE_ME_SCANS_AT_ONCE` | 1 | Programmes scanned together. Each needs about 3.5 GB of memory. |
+| `RELEASE_ME_MIN_FREE_GB` | 10 | Disk left free for scans. An upload that would eat into it is refused. |
+
+When more are waiting than can run, companies take turns, so one large batch cannot hold up everyone else, and a
+waiting episode says how many are ahead of it. The review copy is made while the analysis runs, and the logo search
+uses every core it is allowed. Run one server process per data folder.
+
 ## Release document format
 
 CSV or JSON with fields `release_id, full_name, age, profession, location,

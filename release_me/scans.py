@@ -1,4 +1,7 @@
-"""Running scans: one at a time, in the background, and picked up again after the server has stopped.
+"""Running scans in the background, companies taking turns, and picking them up again after the server has stopped.
+
+As many run together as the settings allow, each with analysers of its own. The review copy of the programme is made
+while the analysis runs.
 
 One server process per data folder. The first to start takes a lock on the folder, and only it picks up scans that
 were left behind, so two processes never run the same one.
@@ -10,12 +13,17 @@ import asyncio
 import fcntl
 import logging
 import shutil
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from queue import Empty, SimpleQueue
 from typing import IO
 
 from . import media
 from .accounts import AccountStore
 from .config import Settings
+from .fair_queue import FairQueue
 from .models import Job, JobStatus, QualityStatus, ReleaseRecord
 from .pipeline import run_pipeline
 from .projects import ProjectStore
@@ -31,20 +39,48 @@ UNFINISHED = (JobStatus.QUEUED, JobStatus.PROCESSING)
 
 class ScanRunner:
     def __init__(self, settings: Settings, store: JobStore, accounts: AccountStore, projects: ProjectStore,
-                 providers: ProviderSet) -> None:
+                 build: Callable[[], ProviderSet]) -> None:
         self._settings = settings
         self._store = store
         self._accounts = accounts
         self._projects = projects
-        self._providers = providers
-        # The analysers are built once and keep notes about the scan in hand (what to black out, what was used),
-        # so scans run one at a time. Those waiting stay "queued" and hold no web-server thread.
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan")
+        # Analysers keep notes about the scan in hand (what to black out, what was used), so scans that run together
+        # never share them. They are built when first needed and then kept. Scans still waiting stay "queued" and
+        # hold no web-server thread.
+        self._build = build
+        self._idle: SimpleQueue[ProviderSet] = SimpleQueue()
+        self._waiting = FairQueue()
+        self._worker = ThreadPoolExecutor(max_workers=settings.scans_at_once, thread_name_prefix="scan")
         self._folder_lock: IO[str] | None = None
 
     async def process(self, job_id: str) -> None:
-        """Run a queued scan, waiting behind any already running."""
-        await asyncio.get_running_loop().run_in_executor(self._worker, self._scan, job_id)
+        """Queue a scan and wait until a turn has been run."""
+        await asyncio.wrap_future(self._submit(job_id))
+
+    def ahead_of(self, job_id: str) -> int | None:
+        """How many waiting scans will start before this one, or ``None`` when it is not waiting."""
+        return self._waiting.ahead_of(job_id)
+
+    def _submit(self, job_id: str) -> Future[None]:
+        job = self._store.get(job_id)
+        self._waiting.add((job.company_id if job else None) or "", job_id)
+        return self._worker.submit(self._run_next)  # one turn for each scan added
+
+    def _run_next(self) -> None:
+        job_id = self._waiting.take()
+        if job_id is not None:
+            self._scan(job_id)
+
+    @contextmanager
+    def _analysers(self) -> Iterator[ProviderSet]:
+        try:
+            providers = self._idle.get_nowait()
+        except Empty:
+            providers = self._build()
+        try:
+            yield providers
+        finally:
+            self._idle.put(providers)
 
     # ---- after a stop
     def _take_folder(self) -> bool:
@@ -77,7 +113,7 @@ class ScanRunner:
                 self._fail(job)
             else:
                 log.info("job %s was interrupted; running it again", job.job_id)
-                self._worker.submit(self._scan, job.job_id)
+                self._submit(job.job_id)
 
     def close(self) -> None:
         """Start nothing new. Scans still waiting stay queued and are picked up at the next start."""
@@ -103,6 +139,12 @@ class ScanRunner:
         if job.free_test:
             self._accounts.return_free_test(job.job_id)
 
+    def _review_copy(self, job_id: str, video: Path, work: Path) -> None:
+        try:
+            media.make_proxy(video, work / "proxy.mp4", self._settings.proxy_height)
+        except media.MediaError:  # the review falls back to stills; the job still succeeds
+            log.exception("job %s: review copy could not be made", job_id)
+
     def _scan(self, job_id: str) -> None:
         job = self._store.get(job_id)
         if job is None:  # deleted while it waited
@@ -113,25 +155,27 @@ class ScanRunner:
         try:
             releases = self.releases_of(job)
             video = next(work.glob("source.*"))
-            report = run_pipeline(
-                job_id=job_id, title=job.title, video=video, work_dir=work,
-                releases=releases, providers=self._providers,
-                scene_threshold=settings.scene_threshold,
-                allow_public_figures=settings.allow_public_figure_recognition,
-                budget_usd=settings.budget_usd_per_45_min,
-                series=job.series, transmission_date=job.transmission_date, own_brands=job.own_brands,
-                check_facts=job.fact_check,
-            )
-            if job.quality is not None and job.quality.status is QualityStatus.LOW:
-                report.notices.append(f"Upload quality: {job.quality.message}")
-            self._store.save_report(report)
-            if settings.keep_proxy:
-                try:
-                    media.make_proxy(video, work / "proxy.mp4", settings.proxy_height)
-                except media.MediaError:  # the review falls back to stills; the job still succeeds
-                    log.exception("job %s: review copy could not be made", job_id)
+            # Leaving this block waits for the review copy, so nothing is still writing when a failed scan is removed.
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="review-copy") as beside:
+                copying = beside.submit(self._review_copy, job_id, video, work) if settings.keep_proxy else None
+                with self._analysers() as providers:
+                    report = run_pipeline(
+                        job_id=job_id, title=job.title, video=video, work_dir=work,
+                        releases=releases, providers=providers,
+                        scene_threshold=settings.scene_threshold,
+                        allow_public_figures=settings.allow_public_figure_recognition,
+                        budget_usd=settings.budget_usd_per_45_min,
+                        series=job.series, transmission_date=job.transmission_date, own_brands=job.own_brands,
+                        check_facts=job.fact_check,
+                    )
+                if job.quality is not None and job.quality.status is QualityStatus.LOW:
+                    report.notices.append(f"Upload quality: {job.quality.message}")
+                self._store.save_report(report)
+                if copying is not None:
+                    copying.result()
             if settings.delete_source_after_processing:
                 video.unlink(missing_ok=True)  # masters are large; frames suffice for the report
+                (work / "audio.wav").unlink(missing_ok=True)  # only the scan listens to it
             self._store.set_status(job_id, JobStatus.COMPLETE)
         except Exception:  # noqa: BLE001 - job boundary: the detail goes to the log, not to the customer
             log.exception("job %s failed", job_id)

@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from typing import Any, Protocol
 
 import numpy as np
@@ -148,6 +149,9 @@ class FaceSpotter:
         self._detector = cv2.FaceDetectorYN.create(
             model=str(model_dir / YUNET_MODEL), config="", input_size=(320, 320),
             score_threshold=self.MIN_SCORE, nms_threshold=0.3, top_k=50)
+        # The detector is told each picture's size before searching it, so two forms read at once must take turns:
+        # otherwise one could be searched at the other's size and a face left uncovered.
+        self._turn = Lock()
 
     def find(self, image: np.ndarray) -> list[np.ndarray]:
         """Every face on a page or photograph, as ``[x, y, width, height, score]`` rows in its own pixels.
@@ -161,8 +165,7 @@ class FaceSpotter:
         for side in sorted(sides):
             scale = side / longest
             picture = image if side == longest else self._cv2.resize(image, None, fx=scale, fy=scale)
-            self._detector.setInputSize((picture.shape[1], picture.shape[0]))
-            _, faces = self._detector.detect(picture)
+            faces = self._search(picture)
             rows.extend(np.append(face[:4] / scale, face[-1]) for face in (faces if faces is not None else []))
         return list(merge_detections(np.array(rows))) if rows else []
 
@@ -170,11 +173,15 @@ class FaceSpotter:
         scale = max(1.0, self.MIN_SIDE_PX / max(image.shape[:2]))
         larger = self._cv2.resize(image, None, fx=scale, fy=scale, interpolation=self._cv2.INTER_LINEAR)
         for picture in (image, larger):
-            self._detector.setInputSize((picture.shape[1], picture.shape[0]))
-            _, faces = self._detector.detect(picture)
+            faces = self._search(picture)
             if faces is not None and len(faces):
                 return True
         return False
+
+    def _search(self, picture: np.ndarray) -> np.ndarray | None:
+        with self._turn:
+            self._detector.setInputSize((picture.shape[1], picture.shape[0]))
+            return self._detector.detect(picture)[1]
 
 
 def _box(face: np.ndarray, image: np.ndarray, t_s: float) -> Box:

@@ -47,6 +47,8 @@ class Settings:
     google_client_id: str
     microsoft_client_id: str
     free_test_minutes: int
+    scans_at_once: int
+    min_free_bytes: int  # disk left free for the scans themselves; uploads that would eat into it are refused
     # Secrets: never shown when the settings are printed or logged.
     session_secret: str = field(repr=False)
     google_client_secret: str = field(repr=False)
@@ -86,6 +88,8 @@ class Settings:
             google_client_id=os.environ.get("RELEASE_ME_GOOGLE_CLIENT_ID", ""),
             microsoft_client_id=os.environ.get("RELEASE_ME_MICROSOFT_CLIENT_ID", ""),
             free_test_minutes=int(os.environ.get("RELEASE_ME_FREE_TEST_MINUTES", "10")),
+            scans_at_once=max(1, int(os.environ.get("RELEASE_ME_SCANS_AT_ONCE", "1"))),
+            min_free_bytes=int(os.environ.get("RELEASE_ME_MIN_FREE_GB", "10")) * 1024**3,
             session_secret=os.environ.get("RELEASE_ME_SESSION_SECRET", ""),
             google_client_secret=os.environ.get("RELEASE_ME_GOOGLE_CLIENT_SECRET", ""),
             microsoft_client_secret=os.environ.get("RELEASE_ME_MICROSOFT_CLIENT_SECRET", ""),

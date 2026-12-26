@@ -1,6 +1,7 @@
 """What happens when things go wrong: a stopped server, a scan that fails, an upload that is too big."""
 
 import asyncio
+import tempfile
 import time
 from pathlib import Path
 
@@ -155,7 +156,8 @@ def _send(path: str, *, signed_in: bool, length: int | None, chunks: list[bytes]
     headers = [] if length is None else [(b"content-length", str(length).encode())]
     scope = {"type": "http", "method": "POST", "path": path, "headers": headers,
              "session": {"user_id": "u1"} if signed_in else {}}
-    asyncio.run(BodyLimit(app, upload_bytes=10 * OTHER_BYTES)(scope, receive, send))
+    limit = BodyLimit(app, upload_bytes=10 * OTHER_BYTES, data_dir=Path(tempfile.gettempdir()), keep_free=0)
+    asyncio.run(limit(scope, receive, send))
     return sent[0]["status"] if sent else None
 
 

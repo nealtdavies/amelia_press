@@ -68,7 +68,7 @@ class LogoSearch:
     """The second pass for named logos. Stateless, so one instance serves every scan."""
 
     def __init__(self, workers: int | None = None) -> None:
-        self.workers = workers or min(4, os.cpu_count() or 1)
+        self.workers = workers or len(os.sched_getaffinity(0))  # every core this program is allowed to use
 
     def analyse(self, brands: Sequence[DetectedItem], frames: list[Frame]) -> int:
         """Adds to each brand the sightings found in other camera shots. Returns how many shots were added."""

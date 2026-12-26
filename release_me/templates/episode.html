@@ -11,7 +11,7 @@
 <section class="status"{% if busy %} data-busy="{{ job.job_id }}"{% endif %}>
   {{ line(standing) }}
   <div class="statusrow"><div><h2{% if standing.needs_you %} class="hot"{% endif %}>{{ standing.headline }}</h2>
-    <p class="dim">{% if busy %}You can close this page. The report will be here when it is ready.{% else %}{{ standing.detail }}{% endif %}</p></div>
+    <p class="dim">{% if busy %}{% if ahead is not none %}{% if ahead %}{{ ahead }} programme{{ " is" if ahead == 1 else "s are" }} ahead of yours.{% else %}Yours is next.{% endif %} {% endif %}You can close this page. The report will be here when it is ready.{% else %}{{ standing.detail }}{% endif %}</p></div>
     {% if done %}<div class="actions"><a class="btn main" href="/jobs/{{ job.job_id }}/report">Open the report</a>
       {% if standing.signed_off %}<a class="btn" href="/api/jobs/{{ job.job_id }}/report.pdf">Download the PDF</a>{% endif %}</div>{% endif %}</div>
 </section>

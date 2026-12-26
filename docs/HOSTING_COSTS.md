@@ -24,7 +24,7 @@ Before ordering:
 * **It has not been timed.** The speed figures in §3 are estimates.
 * Check at checkout that London is offered for this model, and the price: a search of OVHcloud's main price page
   returned £85.99, its order list shows £111.99, and the higher figure is budgeted here.
-* The program needs changes to make full use of 12 cores (§3).
+* Time it, then choose how many programmes it scans at once (§3).
 
 Cheaper choices: **RISE-3** (Ryzen 9 5900X, 12 older cores) at £81.99 a month, or a **VPS-4** (8 shared cores, 24 GB,
 200 GB) at £17 to £21 a month for a trial (£17.34 is the "from" price). Off Google's own servers, the European AI and
@@ -80,7 +80,7 @@ Measured on a 4-CPU, 16 GB cloud machine (Intel Xeon 2.3 GHz), one 44-minute 720
 | Logo search | 4.4 |
 | **Total** | **12.4** |
 
-Peak memory 3.2 GB. Kept afterwards: 345 MB (pictures 174, review copy 90, sound 81). Earlier live scans of 43 to 59
+Peak memory 3.2 GB. Kept at the time: 345 MB (pictures 174, review copy 90, sound 81; the sound is now deleted). Earlier live scans of 43 to 59
 minute programmes, with the face results reused, took 6 to 10 minutes including Google.
 
 From those two measurements, **allow 15 to 25 minutes for a 45-minute programme** (estimate: a cold, complete run has
@@ -97,44 +97,46 @@ two steps that read the whole file (2-minute H.264 test file).
 | Logo search | 42 | 28 | 15 |
 
 The badge step used about 4 cores in every run (its engine ignores the limit set for the test), so its scaling is not
-measured. The steps run one after another. Three changes would use a bigger machine, none of them made yet:
+measured.
 
-1. Run several programmes at once. This matters most for batches.
-2. Let the logo search use every core: it stops at 4.
-3. Make the review copy alongside the analysis. On 4 cores this saved only 5 seconds in 106.
+**Changes made 26 December 2026** for speed and load:
 
-Estimate for RISE-M, unchanged program: the 12 minutes of on-server work for a 44-minute programme falls to about 5.
-Google's part does not get faster. With the changes, 50 programmes would take roughly 4 to 6 hours instead of 12 to 20.
+* Several programmes can be scanned at once (`RELEASE_ME_SCANS_AT_ONCE`, default 1).
+* Companies take turns, and a waiting episode says how many are ahead of it.
+* The review copy is made while the analysis runs.
+* The logo search uses every core, not at most 4.
+* An upload there is no disk room for is refused before it starts.
 
-**Load test, 26 December 2026** (same 4-CPU machine, website on the same machine): 10 one-minute, 215 MB programmes
-sent by 5 uploaders at once. All 10 were accepted and completed, one after another, in 170 seconds. No page request
-failed; while scanning, pages took 6 ms typically and 18 ms at worst, and during the uploads 329 ms at worst. The web
-process peaked at 1.4 GB. Not covered: real internet upload speeds, separate company accounts, Google's steps and the
-logo, badge and animal searches.
+**The same load test, before and after** (4-CPU machine, 10 one-minute programmes from 5 uploaders at once):
 
-What would fail first under a heavy load:
+| | All 10 finished after | Slowest page while scanning | Web process peak memory |
+|---|---|---|---|
+| Before | 170 s | 18 ms | 1.4 GB |
+| After, 1 at once | 107 s | 21 ms | 1.8 GB |
+| After, 2 at once | 107 s | 37 ms | 2.8 GB |
+| After, 3 at once | 106 s | 65 ms | 3.7 GB |
 
-* **Disk.** Nothing checks the free space. Fifty waiting 4 GB programmes would fill a 200 GB disk, and uploads, scans
-  and saving would then fail. An upload is briefly held twice while it is received.
-* **Waiting time.** Strict first come, first served: one company's large batch holds up everyone behind it, and nobody
-  is told their place in the queue or sent a message when their report is ready.
-* **Dropped uploads** start again from the beginning.
+No page request failed and all the reports were identical. The gain comes from making the review copy alongside.
+**More at once did not help on 4 cores**, which were already full; whether it helps on 12 has to be measured there. The
+test covers faces and the review copy only: not Google's steps, the logo, badge and animal searches, or real internet
+upload speeds.
 
-* **Today the site runs one scan at a time.** That is about 3 programmes an hour. Ten arriving together means the
-  last waits about 3 hours.
-* **More than one at once** needs a code change. CPU is the limit, not memory.
-* **Beyond that**: a bigger server, or extra worker servers switched on only while there is work. Workers need a
-  queue, a shared database and cloud file storage, none of which is built.
-* No graphics card is needed.
+Estimate for RISE-M: the 12 minutes of on-server work for a 44-minute programme falls to about 4 or 5. Google's part
+does not get faster. 50 programmes would take roughly 4 to 6 hours.
+
+**Still to do:**
+
+* Nobody is sent a message when their report is ready.
+* Dropped uploads start again from the beginning.
+* No graphics card is needed. One could be faster still, but the program would need changing to use it.
 
 ## 4. Storage and retention
 
 * The uploaded programme is deleted as soon as its scan finishes (existing setting, on by default).
-* What stays per programme is about 0.35 GB (0.5 GB used for planning). 100 programmes a month kept for 3 months is
+* What stays per programme is about 0.27 GB (0.5 GB used for planning). 100 programmes a month kept for 3 months is
   about 150 GB.
 * **Automatic deletion after a set time is not built yet.** It is needed before launch.
-* The separate sound file (81 MB per programme) is kept although nothing reads it after the scan. It should be
-  deleted with the upload.
+* The separate sound file (81 MB per programme) is deleted with the upload.
 * The upload limit is 16 GB (17.2 billion bytes). A 45-minute 50 Mbps master is about 18 GB and would be refused:
   ask for a viewing copy (8 Mbps or more, about 3 to 5 GB), or raise the limit once uploads can resume.
 * Disk is shared by waiting uploads (up to 16 GB each) and kept programmes. 200 GB holds about 5 waiting uploads
