@@ -10,30 +10,31 @@ One server holding the website, the database, the files and the scans, which is 
 web hosting is needed. It does not have to be a Google server: Google is still used for the analysis, and only that
 is paid per programme.
 
-**Start on an OVHcloud VPS-4 in the UK**, about **£25 to £30 a month** all in.
+**For speed, rent an OVHcloud RISE-M dedicated server in the UK**, about **£119 a month** plus **£112** to set up.
 
 | Per month | Cost |
 |---|---|
-| OVHcloud VPS-4: 8 shared cores, 24 GB, 200 GB disk, weekly backup and traffic included | £17 to £21 |
+| OVHcloud RISE-M: Ryzen 9 9900X, 12 real cores, 64 GB, 2 x 512 GB disks, not shared with anyone | £112 |
 | Domain (`.tv`, spread over the year) | about £3 |
 | ICO data protection fee (spread over the year) | about £4 |
-| **Total** | **about £25 to £30** |
+| **Total** | **about £119** |
 
-£17.34 is OVHcloud's "from" price; paying month by month is expected to be nearer £21.
+Before ordering:
 
-Before relying on it:
+* **It has not been timed.** The speed figures in §3 are estimates.
+* Check at checkout that London is offered for this model, and the price: a search of OVHcloud's main price page
+  returned £85.99, its order list shows £111.99, and the higher figure is budgeted here.
+* The program needs changes to make full use of 12 cores (§3).
 
-* **The processor is shared, and it has not been timed.** Rent one month and time one programme first.
-* If it is too slow, OVHcloud's dedicated SYS-1 (6 real cores, 2 x 512 GB disks) is £26.69 a month plus £26.69 to
-  set up. Check it is offered in the UK when ordering.
-* The server would hold customers' videos with a second company besides Google.
-* Off Google's own servers, the European AI and fact checking need a Google key file on the server.
+Cheaper choices: **RISE-3** (Ryzen 9 5900X, 12 older cores) at £81.99 a month, or a **VPS-4** (8 shared cores, 24 GB,
+200 GB) at £17 to £21 a month for a trial (£17.34 is the "from" price). Off Google's own servers, the European AI and
+fact checking need a Google key file on whichever server is used.
 
 **Where the material is held.** OVHcloud is a French company with data centres in several countries; the location is
 chosen when ordering, so choose the UK one (Erith, London). Its contract says it will not move that location without
 approval, but that it and its subcontractors may work on content remotely, as needed for the service, security and
-maintenance. Its automatic backups stay in the same data centre, so keep a second copy of the database and forms in
-Google's London storage (pennies a month). Analysis is done by Google in the **EU**, not the UK, wherever the server
+maintenance. The VPS's automatic backups stay in the same data centre; whichever server is rented, keep a second copy
+of the database and forms in Google's London storage (pennies a month). Analysis is done by Google in the **EU**, not the UK, wherever the server
 is: Google offers no UK address for text reading or the AI model ([GOOGLE.md](GOOGLE.md)).
 
 ### Alternative: a Google server in London
@@ -59,8 +60,8 @@ is: Google offers no UK address for text reading or the AI model ([GOOGLE.md](GO
 | Storage and downloads | under 10p | under 10p |
 | **Left to pay the monthly costs** | **about £17** | **about £24** |
 
-On the recommended server, **2 programmes a month** cover the running costs. On the Google server: about 10 (Pilot)
-or 19 (Launch).
+**7 programmes a month** cover the recommended server's costs (2 on the VPS-4). On the Google server: about 10
+(Pilot) or 19 (Launch).
 
 The Google range is £2.90 to £3.30 measured with Cloud Vision on four programmes, plus about £1.15 (estimated from
 only 10 real frames) where the European AI model looks at the pictures. Fact checking is an estimate. Music
@@ -86,6 +87,25 @@ From those two measurements, **allow 15 to 25 minutes for a 45-minute programme*
 not been timed on the server type above). A 1080p 50 Mbps file added about 6 seconds per programme minute to the
 two steps that read the whole file (2-minute H.264 test file).
 
+**What more cores buy** (measured 26 December 2026, first 5 minutes of the same programme):
+
+| Step, seconds | 1 core | 2 cores | 4 cores |
+|---|---|---|---|
+| Sampling pictures | 12 | 11 | 7 |
+| Review copy | 50 | 38 | 26 |
+| Faces | 30 | 21 | 14 |
+| Logo search | 42 | 28 | 15 |
+
+The badge step used about 4 cores in every run (its engine ignores the limit set for the test), so its scaling is not
+measured. The steps run one after another. Three changes would use a bigger machine, none of them made yet:
+
+1. Run several programmes at once. This matters most for batches.
+2. Let the logo search use every core: it stops at 4.
+3. Make the review copy alongside the analysis. On 4 cores this saved only 5 seconds in 106.
+
+Estimate for RISE-M, unchanged program: the 12 minutes of on-server work for a 44-minute programme falls to about 5.
+Google's part does not get faster. With the changes, 50 programmes would take roughly 4 to 6 hours instead of 12 to 20.
+
 **Load test, 26 December 2026** (same 4-CPU machine, website on the same machine): 10 one-minute, 215 MB programmes
 sent by 5 uploaders at once. All 10 were accepted and completed, one after another, in 170 seconds. No page request
 failed; while scanning, pages took 6 ms typically and 18 ms at worst, and during the uploads 329 ms at worst. The web
@@ -102,7 +122,7 @@ What would fail first under a heavy load:
 
 * **Today the site runs one scan at a time.** That is about 3 programmes an hour. Ten arriving together means the
   last waits about 3 hours.
-* **Two at once** on an 8-core server needs a code change. CPU is the limit, not memory.
+* **More than one at once** needs a code change. CPU is the limit, not memory.
 * **Beyond that**: a bigger server, or extra worker servers switched on only while there is work. Workers need a
   queue, a shared database and cloud file storage, none of which is built.
 * No graphics card is needed.
@@ -124,6 +144,7 @@ What would fail first under a heavy load:
 
 | Item | Cost |
 |---|---|
+| RISE-M set-up fee (once) | £111.99 |
 | Domain `releaseme.tv` | £30 to £50 a year at ordinary rates; a registry "premium" name can cost much more |
 | ICO data protection fee | £52 a year (£47 by direct debit) for a small organisation |
 | Privacy notice and data protection assessment, to start | free: ICO's notice generator and assessment template |
@@ -148,8 +169,8 @@ customer to ask for both.
 | Figure | Sources |
 |---|---|
 | OVHcloud VPS-4 (UK) | https://www.ovhcloud.com/en-gb/vps/vps-uk/ and https://trackvps.com/ovh-vps |
+| OVHcloud dedicated RISE-M and RISE-3 | https://eco.ovhcloud.com/en-gb/ (order list) and, for London, https://www.ovhcloud.com/en-gb/bare-metal/rise/ |
 | OVHcloud location and backups | Data processing agreement (UK) https://storage.gra.cloud.ovh.net/v1/AUTH_325716a587c64897acbef9a4a4726e38/contracts/7765b07-OVH_Data_Protection_Agreement-GB-6.0.pdf and https://www.ovhcloud.com/en-gb/vps/options/ |
-| OVHcloud dedicated SYS-1 | https://eco.ovhcloud.com/en-gb/ (one source) |
 | ICO free tools | https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2024/08/we-launch-new-tool-to-generate-privacy-notices and https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/guide-to-accountability-and-governance/data-protection-impact-assessments |
 | London server prices | https://gcloud-compute.com/c4-standard-8.html and https://www.devzero.io/instances/gcp/c4-standard-8 (both $0.451/h); Google's https://cloud.google.com/products/compute/pricing/general-purpose holds the same rate. c4-standard-4: https://gcloud-compute.com/c4-standard-4.html ($0.225/h, half the 8-CPU rate) |
 | C4 servers take Hyperdisk only | https://docs.cloud.google.com/compute/docs/general-purpose-machines |
