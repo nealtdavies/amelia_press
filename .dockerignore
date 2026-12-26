@@ -1,0 +1,7 @@
+# Only what the image is built from. Nothing else (data, keys, local models, tests) can get into it.
+**
+!pyproject.toml
+!release_me
+!deploy/constraints.txt
+!deploy/fetch_models.py
+**/__pycache__
