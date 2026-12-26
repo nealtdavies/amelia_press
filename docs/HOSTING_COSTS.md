@@ -6,25 +6,26 @@ Per-programme Google AI costs are detailed in [COSTS.md](COSTS.md).
 
 ## 1. The plan
 
-* A small website that is always on.
+* A website on Google Cloud Run in London that **sleeps when nobody is using it**.
 * Each paid scan gets **a computer of its own** from Google (a Cloud Run job) in London, which switches off when it
-  has finished. Customers do not wait behind one another, and there is no scanning server to look after.
+  has finished. Customers do not wait behind one another, and there is no server to look after.
 * Files are kept in Google's London storage. The AI analysis is done in Google's **EU** data centres: Google offers no
   UK address for text reading or the AI model ([GOOGLE.md](GOOGLE.md)).
 
 | Per month, with no customers | Cost |
 |---|---|
-| Website: small always-on server in London (e2-small), 30 GB disk, public address | about £18 |
-| Storage (100 programmes kept for 3 months, about 150 GB) and database copies | about £3 |
+| Website (Cloud Run): paid only while answering. A timer calls it every minute, about 44,000 short calls a month, inside the free allowance | £0 |
+| Web address service (Firebase Hosting): free up to 360 MB sent a day, then $0.15 a GB | £0 at first |
+| Database (Firestore): free up to 1 GB and tens of thousands of reads and writes a day | £0 at first |
+| Timer (3 free), secrets (6 free) | £0 |
+| Stored copies of the program (about 2.6 GB a version, two kept) | under 50p |
+| Reports, release forms, database backups | under £1 |
 | Domain (`.tv`, spread over the year) | about £3 |
 | ICO data protection fee (spread over the year) | about £4 |
-| **Total** | **about £28** |
+| **Total** | **about £8** |
 
-The website could instead use Google's fully managed services, which is less to look after but about £60 a month or
-more, because the site has to stay awake to watch the scans. To be decided when the website is moved.
-
-**Not built yet:** the website's move, card payments, spending limits, email, the container to run on Google, and a
-timed run there. (Uploads straight to storage and automatic deletion are built.)
+**Not built yet:** card payments, spending limits, email, and a timed run on Google. Until payments exist, only named
+testers can use the live site, and their scans are at your cost.
 
 ## 2. Cost of one 45-minute programme
 
@@ -38,7 +39,7 @@ timed run there. (Uploads straight to storage and automatic deletion are built.)
 | Storage and downloads | under 10p | under 10p |
 | **Left to pay the monthly costs** | **about £17** | **about £24** |
 
-**2 programmes a month** cover the monthly costs. The computer is paid by the second: about 70p if a programme took a
+**One programme a month** covers the monthly costs. The computer is paid by the second: about 70p if a programme took a
 full hour, and about 25p if 16 GiB proves enough (the most seen in use is 3.2 GB). Google's free monthly allowance
 covers roughly the first 8 programmes' computers. Nothing is paid while no scan is running.
 
@@ -129,9 +130,7 @@ customer to ask for both.
 | Figure | Sources |
 |---|---|
 | ICO free tools | https://ico.org.uk/about-the-ico/media-centre/news-and-blogs/2024/08/we-launch-new-tool-to-generate-privacy-notices and https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/guide-to-accountability-and-governance/data-protection-impact-assessments |
-| Disk $0.12 per GB a month (London, balanced disk; used as the planning rate) | https://cloud.google.com/compute/disks-image-pricing and https://gcloud-compute.com/diskpricing.html |
 | Cloud Storage standard $0.023 per GB a month (London) | https://cloud.google.com/storage/pricing |
-| Public address $0.005 an hour; downloads $0.085 (Standard tier, 200 GB a month free) or $0.12 (Premium) | https://cloud.google.com/vpc/network-pricing |
 | Card fees | https://stripe.com/gb/pricing |
 | Exchange rate | https://www.forbes.com/advisor/money-transfer/currency-converter/usd-gbp/ and https://www.exchangerates.org.uk/USD-GBP-exchange-rate-history.html |
 | `.tv` domain | https://www.gandi.net/en-GB/domain/tld/tv, https://www.ovhcloud.com/en-gb/domains/tld/tv/, https://www.365i.co.uk/domains/tv/ |
@@ -142,7 +141,9 @@ customer to ask for both.
 | Google trial rules | https://docs.cloud.google.com/free/docs/free-cloud-features |
 | Cloud Run job prices, London (Tier 2: $0.0000216 per vCPU-second, $0.0000024 per GiB-second), one-minute minimum, free allowance | https://cloud.google.com/run/pricing and https://exodus.elim.io/blog/choosing-a-cloud-run-region |
 | Cloud Run job limits (8 vCPU, 32 GiB, 7 days), files held in memory, retries | https://docs.cloud.google.com/run/docs/configuring/jobs/cpu , .../jobs/memory-limits , .../task-timeout , https://docs.cloud.google.com/run/docs/container-contract |
-| Small server in London (e2-small, $0.0216 an hour) | https://gcloud-compute.com/europe-west2.html and https://sparecores.com/server/gcp/e2-small |
+| Firebase Hosting free data and price | https://firebase.google.com/pricing and https://firebase.google.com/docs/hosting/usage-quotas-pricing |
+| Firestore free daily allowance | https://cloud.google.com/firestore/pricing and https://firebase.google.com/pricing |
+| Cloud Scheduler, Secret Manager, Artifact Registry free allowances | https://cloud.google.com/scheduler/pricing, https://cloud.google.com/secret-manager/pricing, https://cloud.google.com/artifact-registry/pricing |
 | Spending alerts do not cap spending | https://docs.cloud.google.com/billing/docs/how-to/budgets |
 
 Not confirmed: how fast Google's cores are compared with the machine that was timed, and the London price of the

@@ -1,6 +1,6 @@
 # Release Me — what happens to customers' material (notes for the solicitor)
 
-What the service holds, what leaves it, where it goes and what is kept, as the code stands on 26 December 2026.
+What the service holds, what leaves it, where it goes and what is kept, as the code stands on 27 December 2026.
 These are facts about the software and pointers to the law. They are not legal advice, and nobody has reviewed them.
 
 Settings described: `RELEASE_ME_PROVIDER_SET=google`, `RELEASE_ME_GOOGLE_WORLDWIDE=on` (the product owner's choice
@@ -16,12 +16,20 @@ on 26 December 2026), and `RELEASE_ME_GOOGLE_AI=eu` for fact checking.
 * The video file is not sent to any of these analysis services.
 * No person looks at the material for us. The customer's own staff make every decision.
 
-Hosting is planned on Google Cloud in London. The website and the scan computers are **not set up yet**. The storage
-bucket (`release-me-kmfouz-jobs`, `europe-west2`) was created on 26 December 2026, as reported by the owner's setup
-agent: soft delete off, no versioning or retention policy, public access prevented. The server checks these again when
-it starts. Google's default bindings also let anyone with a role on the whole project reach its files: check who holds
-one before adding people to the project. Programmes and reports will be held in that bucket. Release forms and accounts are on the website's own disk and database,
-which must also be put in London when they are set up: the legal pages say all of it is there.
+Hosting is Google Cloud in London. The website and the scan computers are **not set up yet**; the instructions are in
+[GOOGLE_WEBSITE_SETUP_PROMPT.md](GOOGLE_WEBSITE_SETUP_PROMPT.md). As set out there:
+
+| Held where (all `europe-west2`) | What |
+|---|---|
+| Database (Firestore) | Accounts, companies, projects, episodes, the details read from release forms, scan records, who accepted the agreement |
+| Jobs bucket | Programmes until scanned, review copies and stills for 1 to 3 days, reports, decisions and sign-offs |
+| Paperwork bucket | The release form files and contributors' photographs |
+| Database backups | A daily copy of the database, never footage, kept for 7 days |
+
+The jobs bucket (`release-me-kmfouz-jobs`) was created on 26 December 2026, as reported by the owner's setup agent:
+soft delete off, no versioning or retention policy, public access prevented. The server checks these again when it
+starts. Google's default bindings also let anyone with a role on the whole project reach its files: check who holds one
+before adding people to the project.
 
 ## What is sent, and where
 
@@ -71,6 +79,7 @@ partly hidden. Every report says so.
 | The written report, decisions and sign-offs | The customer deletes the episode |
 | Release forms and contributors' photographs | The customer deletes them, or the episode |
 | Accounts | No automatic deletion |
+| Database backups | 7 days, so a deleted record can remain in one that long |
 
 The written report names people and describes what was seen and said, so it is still personal data after the video
 and pictures have gone. A file is deleted when the website next checks, every 10 minutes while it runs, and is not

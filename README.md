@@ -112,13 +112,28 @@ anything else. `RELEASE_ME_SCANS_AT_ONCE` is then the most computers running tog
 * The website writes an order into the job's folder. The computer needs that folder and the analysers, and opens no
   database. It runs `python -m release_me.worker` and is told which job in `RELEASE_ME_SCAN_ID`.
 * The website and the job both have the same storage bucket mounted, and `RELEASE_ME_JOBS_DIR` names that folder.
-  The website's database stays on the website.
 * A restarted website goes back to watching a computer already running; it does not start a second one.
 * A computer that fails without saying why is replaced once. Set the job's own retries to 0 (`--max-retries 0`), and
   its time limit well above the longest scan (`--task-timeout`, the default is 10 minutes).
 * The computer's settings (`RELEASE_ME_PROVIDER_SET`, keys, model folder) are set on the Cloud Run job.
 
 Not yet tried against Google: it is tested with a stand-in that follows Google's published API description.
+
+## The website on Google Cloud Run
+
+Follow [`docs/GOOGLE_WEBSITE_SETUP_PROMPT.md`](docs/GOOGLE_WEBSITE_SETUP_PROMPT.md). One image (`Dockerfile`) runs
+both the website and the scan job; its settings are in `deploy/`.
+
+* The database is Firestore (`RELEASE_ME_FIRESTORE_PROJECT`); release forms are on a second bucket mounted as
+  `RELEASE_ME_DATA_DIR`.
+* The website sleeps when unused. Cloud Scheduler calls `/tasks/housekeeping` every minute
+  (`release_me/housekeeping.py`), which moves scans along and deletes old footage.
+* The website refuses to start on Cloud Run with settings that would lose records or show demonstration results.
+* While payments are a stand-in, only the Google addresses in `RELEASE_ME_TESTERS` may start a company there.
+* After changing dependencies and passing the tests, run `.venv/bin/python deploy/pin.py`.
+
+To try the database contract tests against Google's Firestore emulator, set `FIRESTORE_EMULATOR_HOST`; add
+`RELEASE_ME_TEST_FIRESTORE=1` to run the whole suite on it.
 
 ## Uploads straight to Google storage
 

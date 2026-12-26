@@ -53,7 +53,7 @@ gcloud firestore databases create --location=europe-west2 --type=firestore-nativ
 gcloud firestore backups schedules create --database='(default)' --recurrence=daily --retention=7d
 ```
 
-### 3. A second bucket, for release forms and review decisions
+### 3. A second bucket, for release forms
 
 It must **not** have the jobs bucket's delete-after-4-days rule.
 
