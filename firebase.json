@@ -1,0 +1,9 @@
+{
+  "hosting": {
+    "public": "deploy/hosting",
+    "ignore": ["**/.*"],
+    "rewrites": [
+      { "source": "**", "run": { "serviceId": "release-me", "region": "europe-west2" } }
+    ]
+  }
+}
