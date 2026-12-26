@@ -16,7 +16,9 @@ on 26 December 2026), and `RELEASE_ME_GOOGLE_AI=eu` for fact checking.
 * The video file is not sent to any of these analysis services.
 * No person looks at the material for us. The customer's own staff make every decision.
 
-Hosting is planned on Google Cloud in London. It is **not set up yet**.
+Hosting is planned on Google Cloud in London. It is **not set up yet**. Programmes and reports are held in a London
+bucket, which the server checks when it starts. Release forms and accounts are on the website's own disk and database,
+which must also be put in London when they are set up: the legal pages say all of it is there.
 
 ## What is sent, and where
 

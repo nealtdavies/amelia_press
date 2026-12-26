@@ -37,6 +37,60 @@
     });
   }
 
+  // Straight to Google's storage (direct_upload.py): one request for the whole file, carried on from where it
+  // stopped if the connection drops or the same file is chosen again.
+  const LOST = "The connection was lost. Choose the same file again to carry on from here.";
+  const RETRIES = 6;
+  const pause = (seconds) => new Promise(r => setTimeout(r, 1000 * seconds));
+  const online = () => navigator.onLine ? Promise.resolve()
+    : new Promise(r => window.addEventListener("online", r, { once: true }));
+
+  // Asks our server, trying again while it cannot be reached or is still busy with the file.
+  async function ask(url, data) {
+    for (let attempt = 0; ; attempt += 1) {
+      await online();
+      const reply = await fetch(url, { method: "POST", body: data }).catch(() => null);
+      if (reply && reply.ok) return reply.json();
+      if (reply && reply.status !== 503) throw new Error(problemIn(await reply.text()));
+      if (attempt >= RETRIES) throw new Error(reply ? problemIn(await reply.text()) : LOST);
+      await pause(2 ** attempt);
+    }
+  }
+
+  // Sends everything from byte `from` on. True when Google has the whole file.
+  function sendPart(url, video, from, onProgress) {
+    return new Promise((resolve) => {
+      const send = new XMLHttpRequest();
+      send.upload.onprogress = (p) => onProgress((from + p.loaded) / video.size);
+      send.onload = () => resolve(send.status === 200 || send.status === 201);
+      send.onerror = () => resolve(false);
+      send.open("PUT", url);
+      if (from) send.setRequestHeader("Content-Range", `bytes ${from}-${video.size - 1}/${video.size}`);
+      send.send(video.slice(from, video.size, "application/octet-stream"));
+    });
+  }
+
+  async function sendDirect(video, episodeId, onProgress) {
+    const data = new FormData();
+    data.append("episode_id", episodeId);
+    data.append("filename", video.name);
+    data.append("size", video.size);
+    data.append("modified", video.lastModified);
+    let upload = await ask("/api/uploads", data);
+    let failures = 0;
+    while (upload.received < video.size) {
+      const had = upload.received;
+      onProgress(had / video.size);
+      if (await sendPart(upload.url, video, had, onProgress)) break;
+      await pause(2 ** failures);
+      upload = await ask("/api/uploads", data); // how far did it get?
+      failures = upload.received > had ? 0 : failures + 1;
+      if (failures >= RETRIES) throw new Error(LOST);
+    }
+    onProgress(1);
+    await ask(`/api/uploads/${upload.upload_id}/complete`);
+  }
+
   function askForEpisode(video) {
     const box = $("newepisode");
     $("picked").textContent = video.name;
@@ -88,7 +142,8 @@
         }
         if (videos.length) {
           say("Uploading 0%", 0);
-          await sendVideo(videos[0], episode, (part) => say(part < 1 ? `Uploading ${Math.floor(100 * part)}%` : "Checking the video", part));
+          const transfer = "direct" in zone.dataset ? sendDirect : sendVideo;
+          await transfer(videos[0], episode, (part) => say(part < 1 ? `Uploading ${Math.floor(100 * part)}%` : "Checking the video", part));
         }
         window.onbeforeunload = null;
         location.assign(next);

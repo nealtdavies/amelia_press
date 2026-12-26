@@ -18,16 +18,17 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import auth, legal, media, retention
+from . import auth, direct_upload, legal, retention
 from .accounts import AccountError, AccountStore, User
 from .auth import Member
-from .billing import CheckoutResult, get_billing_gateway, price_text, scan_price_pence
+from .billing import CheckoutResult, get_billing_gateway, price_text
 from .cloud_run import CloudRunJob
 from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
 from .db import Database
-from .intake import IntakeError, assess_quality, check_duration
+from .direct_upload import DirectUploads, UploadStore
 from .listing import ScanLevels
-from .models import DEFAULT_FOOTAGE_DAYS, Job, JobStatus, ReleaseRecord, Report, utcnow
+from .models import Job, JobStatus, ReleaseRecord, Report, utcnow
+from .new_jobs import NewJobs
 from .pages import install_assets
 from .pdf import PdfUnavailable, render_pdf
 from .projects import ProjectStore
@@ -57,6 +58,7 @@ from .series import SeriesReport, build_series_report
 from .shots import crop_frame, frame_path
 from .site import site_router
 from .storage import JobStore
+from .upload_bucket import REGION, UploadBucket
 from .uploads import MAX_FORM_BYTES, extension, save_upload
 
 CLOSE_UP_CACHE = "private, max-age=3600"  # the viewer's own browser only; the frame behind it never changes
@@ -71,6 +73,20 @@ def _review_errors_as_http() -> Iterator[None]:
         yield
     except ReviewError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
+
+
+def _direct_uploads(settings: Settings, store: JobStore, new_jobs: NewJobs,
+                    pending: UploadStore) -> DirectUploads | None:
+    """Uploads that go straight to Google's storage, when a bucket is named. Refuses to start half set up."""
+    if not settings.upload_bucket:
+        return None
+    if settings.shared_jobs_dir is None:
+        raise ValueError("RELEASE_ME_UPLOAD_BUCKET needs RELEASE_ME_JOBS_DIR: the folder the bucket is mounted as.")
+    if settings.cloud_run_job and f"/locations/{REGION}/" not in settings.cloud_run_job:
+        raise ValueError(f"RELEASE_ME_CLOUD_RUN_JOB must be in London ({REGION}), as the legal pages say.")
+    bucket = UploadBucket(settings.upload_bucket, server_account_token())
+    bucket.check()
+    return DirectUploads(settings, store, new_jobs, pending, bucket)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -93,17 +109,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     providers = analysers()  # the website's own: it reads forms, and says what is on offer
     cloud = CloudRunJob(settings.cloud_run_job, server_account_token()) if settings.cloud_run_job else None
+    new_jobs = NewJobs(settings, store, accounts, projects)
+    pending = UploadStore(db)
+    direct = _direct_uploads(settings, store, new_jobs, pending)
     scans = ScanRunner(settings, store, accounts, projects, analysers, cloud)
 
     async def _sweep_footage() -> None:
         """Delete whatever has reached the end of its time, now and then every few minutes (retention.py)."""
         while True:
             await run_in_threadpool(retention.sweep, store)
+            if direct is not None:
+                await run_in_threadpool(direct.sweep)
             await asyncio.sleep(retention.SWEEP_S)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         scans.resume()
+        pending.restart()
         sweeping = asyncio.create_task(_sweep_footage())
         try:
             yield
@@ -121,11 +143,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     documents = legal.Legal(settings, fact_checking=providers.facts is not None, outside_europe=outside_europe)
     acceptances = legal.AcceptanceStore(db)
     app.state.legal, app.state.acceptances = documents, acceptances
+    app.state.direct_uploads = direct
     auth.install(app, settings, accounts, fact_checking=providers.facts is not None, outside_europe=outside_europe)
     legal.check(settings)  # after the sign-in settings, which matter more
     app.include_router(legal.router(settings, accounts, documents, acceptances))
     app.include_router(site_router(settings, store, accounts, projects, reviews, providers, scans.ahead_of,
-                                   documents, acceptances))
+                                   documents, acceptances, direct))
+    if direct is not None:
+        app.include_router(direct_upload.router(direct))
 
     def _job_or_404(job_id: str, user: User) -> Job:
         """The job, if it belongs to this person's company. Anyone else's looks as if it did not exist."""
@@ -151,9 +176,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return Reviewer(name=typed.name, initials=typed.initials)
         return Reviewer(name=user.name, initials=typed.initials, user_id=user.user_id)
 
-    def _price(duration_s: float, fact_check: bool = False) -> int:
-        return scan_price_pence(settings, duration_s, fact_check)
-
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -170,17 +192,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         own_brands: str | None = Form(None, max_length=200),
     ) -> Job:
         """An episode's programme, or with a ``title`` in place of ``episode_id`` a one-off outside any project."""
-        project, episode = projects.episode(episode_id, user.company_id) if episode_id else (None, None)
-        earlier = store.get(episode.job_id) if episode and episode.job_id else None
-        if earlier and earlier.status not in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED):
-            raise HTTPException(409, "This episode already has a scan. Add another episode for a new version.")
-        if episode is None and not (title and title.strip()):
+        slot = new_jobs.slot(user, episode_id) if episode_id else None
+        if slot is None and not (title and title.strip()):
             raise HTTPException(422, "Give a title or an episode")
         try:
             tx_date = date.fromisoformat(transmission_date) if transmission_date else None
         except ValueError:
             raise HTTPException(422, "transmission_date must be YYYY-MM-DD") from None
-        series = series.strip() if series and series.strip() else None
         video_ext = extension(video, ALLOWED_VIDEO_EXTENSIONS, "video")
         release_ext = extension(releases, ALLOWED_RELEASE_EXTENSIONS, "release file") if releases else None
         job_id = str(uuid.uuid4())
@@ -193,45 +211,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 release_path = work / f"releases{release_ext}"
                 await save_upload(releases, release_path, MAX_FORM_BYTES)
                 parse_releases(release_path)  # validate early, fail fast
-            info = media.probe(source)
-            check_duration(info, settings.max_duration_s)
-        except IntakeError as exc:
-            shutil.rmtree(work, ignore_errors=True)
-            raise HTTPException(422, str(exc)) from exc
+            info = new_jobs.probe(source)
         except ReleaseParseError as exc:
             shutil.rmtree(work, ignore_errors=True)
             raise HTTPException(422, f"Release file invalid: {exc}") from exc
-        except media.MediaError as exc:
-            shutil.rmtree(work, ignore_errors=True)
-            raise HTTPException(422, f"Video could not be read: {exc}") from exc
         except BaseException:
             shutil.rmtree(work, ignore_errors=True)
             raise
-        free = (0 < info.duration_s <= settings.free_test_minutes * 60) and accounts.free_test_available(user)
-        job = Job(
-            job_id=job_id, title=episode.title if episode else (title or "").strip(),
-            status=JobStatus.AWAITING_PAYMENT, video_filename=Path(video.filename or "").name,
-            duration_s=info.duration_s, quote_pence=0 if free else _price(info.duration_s), free_test=free,
-            fact_check=False,  # an extra, chosen at checkout
-            quality=assess_quality(info, source.stat().st_size, settings.min_bitrate_mbps,
-                                   settings.recommended_bitrate_mbps),
-            currency=settings.currency, company_id=user.company_id, episode_id=episode_id,
-            series=project.name if project else series,
-            transmission_date=episode.transmission_date if episode else tx_date,
-            own_brands=project.own_brands if project
-            else [b.strip() for b in (own_brands or "").split(",") if b.strip()],
-            footage_days=project.footage_days if project else DEFAULT_FOOTAGE_DAYS,
+        return new_jobs.add(
+            user, job_id, source, info, filename=video.filename or "", slot=slot, title=(title or "").strip(),
+            series=series.strip() if series and series.strip() else None, tx_date=tx_date,
+            own_brands=[b.strip() for b in (own_brands or "").split(",") if b.strip()],
         )
-        store.save(job)
-        if episode is not None:
-            try:
-                projects.attach_job(episode.episode_id, episode.job_id, job_id)
-            except AccountError:
-                store.delete(job_id)
-                raise
-            if earlier:
-                store.delete(earlier.job_id)
-        return job
 
     @app.post("/api/jobs/{job_id}/checkout")
     def checkout(job_id: str, user: Member, background: BackgroundTasks,
@@ -242,7 +233,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if fact_check and providers.facts is None:  # never charge for what cannot be done
             raise HTTPException(422, "Fact checking is not available, so it cannot be added.")
         job.fact_check = fact_check
-        job.quote_pence = 0 if job.free_test else _price(job.duration_s or 0.0, fact_check)
+        job.quote_pence = 0 if job.free_test else new_jobs.price(job.duration_s or 0.0, fact_check)
         choice = {"fact_check": job.fact_check, "quote_pence": job.quote_pence}
         if job.free_test:
             if not store.queue(job_id, **choice):
@@ -250,7 +241,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             try:
                 accounts.claim_free_test(user, job_id)
             except AccountError:  # used by another upload since this one was priced
-                job.free_test, job.quote_pence = False, _price(job.duration_s or 0.0, fact_check)
+                job.free_test, job.quote_pence = False, new_jobs.price(job.duration_s or 0.0, fact_check)
                 store.save(job)  # back to awaiting payment, at the full price
                 raise HTTPException(409, "Your free test has been used since this was priced. The price is now "
                                          f"{price_text(job.quote_pence, job.currency)}.") from None

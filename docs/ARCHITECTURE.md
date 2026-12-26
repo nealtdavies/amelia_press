@@ -54,7 +54,7 @@ Only a human reviewer can mark something *cleared*. The tool is decision support
 | Storage | Local disk + SQLite | S3/GCS with encryption at rest, signed URLs, PostgreSQL |
 | Billing | Stub (auto-paid) | Stripe Checkout, fulfil on verified `checkout.session.completed` webhook |
 | Analysers | Local faces (OpenCV) + deterministic mocks | Vendor adapters (§4) behind the same `Protocol` interfaces |
-| Upload | Single multipart POST | Direct-to-bucket upload. Files are capped at 16 GB (`RELEASE_ME_MAX_UPLOAD_MB`; 3 hours at the recommended 10 Mbps is 13.5 GB) and programmes at 3 hours. A single POST of that size is fragile, so resumable upload is needed before launch (Phase 1) |
+| Upload | Straight to a storage bucket, resumable, when one is set; otherwise a single multipart POST | Files are capped at 16 GB (`RELEASE_ME_MAX_UPLOAD_MB`; 3 hours at the recommended 10 Mbps is 13.5 GB) and programmes at 3 hours |
 
 ## 3. Code map
 
@@ -182,6 +182,7 @@ Design decisions taken as a result, enforced in `providers/base.py`:
 | **0.28 Older checks on a live site** | Cloud Vision's worldwide logo, landmark, picture and online-copy checks can run on a live server; every face found is covered before the online-copy search; the front page and reports say pictures may leave Europe; notes for the solicitor in [DATA_FLOWS.md](DATA_FLOWS.md) |
 | **0.29 Footage is kept for days, not for good** | The video goes when its scan ends; the review copy and stills 1 to 3 days later, per project; unstarted uploads after 24 hours. Reports, decisions and sign-offs stay |
 | **0.30 Legal pages and agreement** | Seven legal pages, accepted by each person before use, with the accepted text kept; drafts until a solicitor approves |
+| **0.31 Uploads straight to storage** | The browser sends the programme to a London bucket and carries on after a dropped connection; the server refuses a bucket that would keep deleted footage. The agreement downloads as a PDF |
 | **1. Platform** | S3 storage, resumable upload, durable queue, PostgreSQL, Docker + IaC, CI | Deployable staging environment |
 | **2. Real analysers** (remaining) | Music vendor (open), a complete live run of Vertex AI fact checking, public-figure lookup | Each adapter has contract tests and recorded fixtures |
 | **3. Accuracy** | Labelled validation set of real programmes; calibrate weights and thresholds; precision/recall report per category | Agreed precision targets met |

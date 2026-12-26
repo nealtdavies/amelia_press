@@ -14,7 +14,7 @@
     <a class="more" href="/episodes/{{ r.episode.episode_id }}" aria-label="{{ r.episode.title }}, video and forms">{{ icon("chevron-right") }}</a></li>
 {% endfor %}
 </ul>{% endif %}
-<section class="drop" data-drop="project" data-project="{{ project.project_id }}" data-forms="{{ forms_url }}">
+<section class="drop" data-drop="project" data-project="{{ project.project_id }}" data-forms="{{ forms_url }}"{% if direct %} data-direct{% endif %}>
   <div><h2>{% if rows %}Drop in the next master{% else %}Drop in the first master{% endif %}</h2>
     <p class="dim">Add its release forms at the same time if you have them.</p></div>
   <label class="btn main" for="files">Choose files</label><input class="sr" id="files" type="file" multiple accept="video/*,.mxf,.mkv,.mov,.pdf,.jpg,.jpeg,.png,.csv,.json">

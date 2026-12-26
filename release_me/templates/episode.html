@@ -33,9 +33,10 @@
 {% endif %}
 
 {% if can_upload %}
-<section class="drop{% if not job %} tall{% endif %}" data-drop="episode" data-episode="{{ episode.episode_id }}" data-forms="{{ forms_url }}">
+<section class="drop{% if not job %} tall{% endif %}" data-drop="episode" data-episode="{{ episode.episode_id }}" data-forms="{{ forms_url }}"{% if direct %} data-direct{% endif %}>
   <div><h2>{% if job %}Use a different video{% else %}Drop the master here{% endif %}</h2>
-    <p class="dim">Up to 3 hours. 10 Mbps is recommended and 8 or more is fine. Lower quality is accepted with a warning.{% if not job %} You can drop its release forms in with it.{% endif %}</p></div>
+    <p class="dim">Up to 3 hours. 10 Mbps is recommended and 8 or more is fine. Lower quality is accepted with a warning.{% if not job %} You can drop its release forms in with it.{% endif %}</p>
+    {% if unfinished %}<p role="note">The upload of <strong>{{ unfinished }}</strong> did not finish. Choose the same file to carry on where it stopped.</p>{% endif %}</div>
   <label class="btn{% if not job %} main{% endif %}" for="files">Choose files</label><input class="sr" id="files" type="file" multiple accept="video/*,.mxf,.mkv,.mov,.pdf,.jpg,.jpeg,.png,.csv,.json">
   <div class="sending" hidden><div class="line fill"></div><p class="dim" role="status"></p></div>
   <p class="error" role="alert"></p>

@@ -22,6 +22,7 @@ from .accounts import INVITE_DAYS, AccountError, AccountStore, Role, User, clean
 from .auth import Member, SignedIn
 from .billing import scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
+from .direct_upload import DirectUploads
 from .formreader import FORM_EXTENSIONS, page_count, page_picture, page_pictures, read_form
 from .legal import AcceptanceStore, Legal, require_tick
 from .listing import LEVEL_CHOICES, Level, ScanLevels
@@ -64,7 +65,7 @@ def _back(path: str) -> RedirectResponse:
 def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, projects: ProjectStore,
                 reviews: ReviewStore, providers: ProviderSet,
                 queue_position: Callable[[str], int | None], legal: Legal,
-                acceptances: AcceptanceStore) -> APIRouter:
+                acceptances: AcceptanceStore, direct: DirectUploads | None) -> APIRouter:
     router = APIRouter(default_response_class=HTMLResponse)
 
     def page(template: str, user: User, title: str, active: str = "projects", **values: Any) -> str:
@@ -161,6 +162,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
                     footage_choices=FOOTAGE_DAYS,
                     files=projects.files(project_id, None), forms_url=f"/projects/{project_id}/forms",
                     any_ready=any(job is not None and job.status is JobStatus.COMPLETE for _, job, _ in episodes),
+                    direct=direct is not None,
                     waiting=sum(now.needs_you for _, _, now in episodes), next_day=min(upcoming, default=None))
 
     @router.post("/projects/{project_id}/settings")
@@ -196,6 +198,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
                     prices=prices, fact_checking=providers.facts is not None,
                     standing=standing_of(job), busy=job is not None and job.status in BUSY,
                     can_upload=job is None or job.status in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED),
+                    direct=direct is not None, unfinished=direct.unfinished(episode_id) if direct else None,
                     files=projects.files(project.project_id, episode_id), forms_url=f"/episodes/{episode_id}/forms",
                     series_files=projects.files(project.project_id, None))
 
@@ -208,6 +211,8 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
         projects.delete_episode(episode)
         if job is not None:
             jobs.delete(job.job_id)
+        if direct is not None:
+            direct.discard_episode(episode_id)
         return _back(f"/projects/{project.project_id}")
 
     # ---- release forms

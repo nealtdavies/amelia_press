@@ -120,6 +120,22 @@ anything else. `RELEASE_ME_SCANS_AT_ONCE` is then the most computers running tog
 
 Not yet tried against Google: it is tested with a stand-in that follows Google's published API description.
 
+## Uploads straight to Google storage
+
+A server on Cloud Run takes no request over 32 MiB, so live programmes do not come through the website. With
+`RELEASE_ME_UPLOAD_BUCKET` set, the browser sends the file to the bucket itself (a resumable upload,
+`release_me/upload_bucket.py` and `direct_upload.py`). After a dropped connection, or a closed tab and the same file
+chosen again, it carries on where it stopped. An upload not finished within a day is removed.
+
+* The bucket must be mounted as `RELEASE_ME_JOBS_DIR`.
+* The website will not start unless the bucket is in London (`europe-west2`), closed to the public, and really deletes
+  (no soft delete, versioning or retention policy). A scan's computer must be in London too.
+* No CORS setting is needed: the upload uses Google's JSON API, which always allows it.
+* To create the bucket, paste [`docs/GOOGLE_STORAGE_SETUP_PROMPT.md`](docs/GOOGLE_STORAGE_SETUP_PROMPT.md) into an
+  AI agent signed in to your Google account.
+
+Not yet tried against Google: it is tested with a stand-in that follows Google's published protocol, in a real browser.
+
 ## How long footage is kept
 
 The video is deleted when its scan ends. The review copy and still pictures are deleted 1, 2 or 3 days later, as the
