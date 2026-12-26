@@ -14,6 +14,11 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+# How long the video and pictures of a finished scan are kept, in days, as a project may choose (retention.py)
+FOOTAGE_DAYS = (1, 2, 3)
+DEFAULT_FOOTAGE_DAYS = 3
+
+
 class JobStatus(str, Enum):
     AWAITING_PAYMENT = "awaiting_payment"
     QUEUED = "queued"
@@ -307,6 +312,9 @@ class Job(BaseModel):
     job_id: str
     title: str
     status: JobStatus
+    footage_days: int = Field(default=DEFAULT_FOOTAGE_DAYS, ge=FOOTAGE_DAYS[0], le=FOOTAGE_DAYS[-1])
+    footage_until: datetime | None = None  # set when the scan finishes: when the video and pictures are deleted
+    footage_removed: bool = False
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     video_filename: str

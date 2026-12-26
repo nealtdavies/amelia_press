@@ -151,9 +151,11 @@ H.264/AAC copy is kept so the reviewer can play the programme with detections dr
 
 Served at `GET /api/jobs/{id}/proxy` with HTTP range requests so the player can seek.
 
-**Retention.** The review copy is a copy of a confidential, usually unbroadcast programme. It is kept
-for as long as the job. There is no delete or expiry yet (Phase 1: accounts, retention policy,
-storage). Until then, treat it as retained data when giving customers retention commitments.
+**Retention.** The review copy is a copy of a confidential, usually unbroadcast programme, so it is deleted 1, 2 or 3
+days after the scan, together with the still pictures. Each project chooses (3 days unless changed), and the episode
+and report pages give the date. The written report, decisions and sign-offs stay. After the date the report has no
+playback and no pictures, on screen or in the PDF. An upload that is never started is removed after 24 hours. The rules
+are in `release_me/retention.py`.
 
 ## PDF
 

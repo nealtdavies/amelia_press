@@ -84,6 +84,7 @@
 {% else %}<p>The scan found nothing that needs attention.</p>{% endif %}
 {% if gaps %}<h3>Not covered by this scan</h3>
 {% for notice in gaps %}<div class="notice">{{ notice }}</div>{% endfor %}{% endif %}
+{% if footage %}<div class="notice">{{ footage }}</div>{% endif %}
 {% if shots_omitted %}<div class="notice">Screenshots are printed for {{ shots_shown }} of the {{ shots_eligible }} findings that have a picture. Children and high-severity findings come first; the rest are in the interactive report.</div>{% endif %}
 
 <h2>Show data</h2>

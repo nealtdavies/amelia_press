@@ -5,18 +5,20 @@ Run locally:  uvicorn release_me.api:app --reload
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from datetime import date
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import auth, media
+from . import auth, media, retention
 from .accounts import AccountError, AccountStore, User
 from .auth import Member
 from .billing import CheckoutResult, get_billing_gateway, price_text, scan_price_pence
@@ -25,7 +27,7 @@ from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settin
 from .db import Database
 from .intake import IntakeError, assess_quality, check_duration
 from .listing import ScanLevels
-from .models import Job, JobStatus, ReleaseRecord, Report, utcnow
+from .models import DEFAULT_FOOTAGE_DAYS, Job, JobStatus, ReleaseRecord, Report, utcnow
 from .pages import install_assets
 from .pdf import PdfUnavailable, render_pdf
 from .projects import ProjectStore
@@ -33,6 +35,7 @@ from .providers import OUTSIDE_EUROPE_NOTICE, get_provider_set
 from .providers.vertex import server_account_token
 from .redaction import RedactionList, build_redaction_list, to_csv
 from .releases import ReleaseParseError, parse_releases
+from .retention import footage_gone, footage_note
 from .report import render_html, render_series_html
 from .review import (
     DecisionRequest,
@@ -92,12 +95,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cloud = CloudRunJob(settings.cloud_run_job, server_account_token()) if settings.cloud_run_job else None
     scans = ScanRunner(settings, store, accounts, projects, analysers, cloud)
 
+    async def _sweep_footage() -> None:
+        """Delete whatever has reached the end of its time, now and then every few minutes (retention.py)."""
+        while True:
+            await run_in_threadpool(retention.sweep, store)
+            await asyncio.sleep(retention.SWEEP_S)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         scans.resume()
+        sweeping = asyncio.create_task(_sweep_footage())
         try:
             yield
         finally:
+            sweeping.cancel()
+            with suppress(asyncio.CancelledError):
+                await sweeping
             scans.close()
 
     # The generated API pages are for developers: they would list every route to anyone who found them.
@@ -201,6 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transmission_date=episode.transmission_date if episode else tx_date,
             own_brands=project.own_brands if project
             else [b.strip() for b in (own_brands or "").split(",") if b.strip()],
+            footage_days=project.footage_days if project else DEFAULT_FOOTAGE_DAYS,
         )
         store.save(job)
         if episode is not None:
@@ -257,8 +271,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw = _report_or_404(job_id, user)
         report = reviews.effective(raw)  # as the reviewer sees it, with their merges
         state = reviews.state(raw)
+        job = _job_or_404(job_id, user)
+        gone = footage_gone(job)
         try:
-            pdf = render_pdf(report, state, utcnow(), store.job_dir(job_id) / "frames")
+            pdf = render_pdf(report, state, utcnow(), None if gone else store.job_dir(job_id) / "frames",
+                             footage=footage_note(job) if gone else None)
         except PdfUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
         label = "final" if state.overview.complete else "draft"
@@ -284,9 +301,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/proxy")
     def get_proxy(job_id: str, user: Member) -> FileResponse:
         """Review copy for the player. FileResponse answers HTTP Range requests (RFC 9110 s14)."""
-        _job_or_404(job_id, user)
+        job = _job_or_404(job_id, user)
         path = store.job_dir(job_id) / "proxy.mp4"
-        if not path.is_file():
+        if footage_gone(job) or not path.is_file():
             raise HTTPException(404, "No review copy for this job")
         return FileResponse(path, media_type="video/mp4")
 
@@ -354,9 +371,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return reviews.state(report)
 
     def _frame_or_404(job_id: str, index: int, user: User) -> Path:
-        _job_or_404(job_id, user)
+        job = _job_or_404(job_id, user)
         path = frame_path(store.job_dir(job_id) / "frames", index)
-        if index < 0 or not path.is_file():
+        if footage_gone(job) or index < 0 or not path.is_file():
             raise HTTPException(404, "Frame not found")
         return path
 
@@ -398,10 +415,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw = _report_or_404(job_id, user)
         report = reviews.effective(raw)  # as the reviewer sees it, with their merges
         job = _job_or_404(job_id, user)
-        has_proxy = (store.job_dir(job_id) / "proxy.mp4").is_file()
+        gone = footage_gone(job)
+        has_proxy = not gone and (store.job_dir(job_id) / "proxy.mp4").is_file()
         base = f"/api/jobs/{job_id}"
         return render_html(
-            report, frame_url_prefix=f"{base}/frames/", redaction_url=f"{base}/redactions",
+            report, frame_url_prefix=None if gone else f"{base}/frames/", redaction_url=f"{base}/redactions",
+            footage=footage_note(job),
             review=reviews.state(raw), review_url=f"{base}/review",
             proxy_url=f"{base}/proxy" if has_proxy else None, release_url_prefix=f"{base}/releases/",
             pdf_url=f"{base}/report.pdf",

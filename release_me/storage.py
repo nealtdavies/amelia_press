@@ -9,6 +9,7 @@ from .db import Database
 from .models import Job, JobStatus, Report, utcnow
 
 REPORT_FILE = "report.json"
+REVIEW_FILE = "review.json"  # the reviewer's decisions and sign-offs
 
 
 def job_folder(jobs_dir: Path, job_id: str) -> Path:

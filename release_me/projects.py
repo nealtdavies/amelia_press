@@ -20,7 +20,7 @@ from .db import Database
 from .formreader import FormDraft
 from .listing import ScanLevels
 from .matching import normalise_name
-from .models import ReleaseRecord, utcnow
+from .models import DEFAULT_FOOTAGE_DAYS, FOOTAGE_DAYS, ReleaseRecord, utcnow
 
 MAX_OWN_BRANDS = 20
 LIST_SUFFIX = ".names"  # names typed in by hand: there is no file behind them
@@ -33,6 +33,7 @@ class Project(BaseModel):
     name: str
     own_brands: list[str] = Field(default_factory=list)
     levels: ScanLevels = Field(default_factory=ScanLevels)
+    footage_days: int = Field(default=DEFAULT_FOOTAGE_DAYS, ge=FOOTAGE_DAYS[0], le=FOOTAGE_DAYS[-1])
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -127,8 +128,9 @@ class ProjectStore:
             raise AccountError("Project not found.", 404)
         return Project.model_validate_json(row[0])
 
-    def change(self, project: Project, levels: ScanLevels, own_brands: list[str]) -> Project:
-        changed = project.model_copy(update={"levels": levels, "own_brands": own_brands})
+    def change(self, project: Project, levels: ScanLevels, own_brands: list[str], footage_days: int) -> Project:
+        changed = project.model_copy(update={"levels": levels, "own_brands": own_brands,
+                                             "footage_days": footage_days})
         with self._db.write() as conn:
             conn.execute("UPDATE projects SET body = ? WHERE project_id = ?",
                          (changed.model_dump_json(), project.project_id))

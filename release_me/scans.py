@@ -20,12 +20,12 @@ from contextlib import contextmanager
 from queue import Empty, SimpleQueue
 from typing import IO
 
-from . import work_order
+from . import retention, work_order
 from .accounts import AccountStore
 from .cloud_run import CloudRunError, CloudRunJob, Outcome
 from .config import Settings
 from .fair_queue import FairQueue
-from .models import Job, JobStatus, ReleaseRecord
+from .models import Job, JobStatus, ReleaseRecord, utcnow
 from .projects import ProjectStore
 from .providers.base import ProviderSet
 from .releases import parse_releases
@@ -184,7 +184,9 @@ class ScanRunner:
                 for source in work.glob("source.*"):
                     source.unlink(missing_ok=True)  # masters are large; frames suffice for the report
                 (work / "audio.wav").unlink(missing_ok=True)  # only the scan listens to it
-            self._store.set_status(job_id, JobStatus.COMPLETE)
+            done = self._store.set_status(job_id, JobStatus.COMPLETE)
+            done.footage_until = retention.deadline(done, utcnow())
+            self._store.save(done)
         except Exception:  # noqa: BLE001 - job boundary: the detail goes to the log, not to the customer
             log.exception("job %s failed", job_id)
             self._fail(job)

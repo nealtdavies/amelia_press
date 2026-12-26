@@ -36,7 +36,7 @@ from .listing import ScanLevels, apply_levels
 from .merging import apply_merges, combine, is_person
 from .models import ClearanceStatus, Finding, FindingType, ReleaseRecord, Report, Severity, utcnow
 from .naming import GROUPED, NamedPerson, apply_names, clears, name_finding
-from .storage import JobStore
+from .storage import REVIEW_FILE, JobStore
 
 NOTE_MAX_CHARS = 2000
 MAX_DECIDED_TOGETHER = 10_000  # far above any programme's list; only there to refuse nonsense
@@ -361,7 +361,7 @@ class ReviewStore:
         self._lock = threading.Lock()
 
     def _path(self, job_id: str) -> Path:
-        return self._jobs.job_dir(job_id) / "review.json"
+        return self._jobs.job_dir(job_id) / REVIEW_FILE
 
     def load(self, job_id: str) -> Review:
         path = self._path(job_id)

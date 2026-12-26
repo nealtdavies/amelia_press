@@ -24,13 +24,14 @@ from .billing import scan_price_pence
 from .config import ALLOWED_RELEASE_EXTENSIONS, Settings
 from .formreader import FORM_EXTENSIONS, page_count, page_picture, page_pictures, read_form
 from .listing import LEVEL_CHOICES, Level, ScanLevels
-from .models import Job, JobStatus, ReleaseRecord
+from .models import FOOTAGE_DAYS, Job, JobStatus, ReleaseRecord
 from .naming import NameListError, parse_names
 from .pages import render_page
 from .photos import PhotoError, largest_portrait, single_portrait
 from .projects import LIST_SUFFIX, Episode, Project, ProjectStore, ReleaseFile, parse_brands
 from .providers.base import ProviderSet
 from .releases import ReleaseParseError, parse_releases
+from .retention import footage_note
 from .review import ReviewStore
 from .standing import Standing, standing
 from .storage import JobStore
@@ -146,6 +147,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
                     if not now.signed_off and e.transmission_date and e.transmission_date >= date.today()]
         rows = [{"episode": e, "job": job, "standing": now} for e, job, now in episodes]
         return page("project.html", user, project.name, project=project, rows=rows, choices=LEVEL_CHOICES,
+                    footage_choices=FOOTAGE_DAYS,
                     files=projects.files(project_id, None), forms_url=f"/projects/{project_id}/forms",
                     any_ready=any(job is not None and job.status is JobStatus.COMPLETE for _, job, _ in episodes),
                     waiting=sum(now.needs_you for _, _, now in episodes), next_day=min(upcoming, default=None))
@@ -153,9 +155,10 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
     @router.post("/projects/{project_id}/settings")
     def change_settings(project_id: str, user: Member, logos: Annotated[Level, Form()],
                         people: Annotated[Level, Form()], places: Annotated[Level, Form()],
+                        footage_days: Annotated[int, Form(ge=FOOTAGE_DAYS[0], le=FOOTAGE_DAYS[-1])],
                         own_brands: FormText = "") -> Response:
         projects.change(projects.project(project_id, user.company_id),
-                        ScanLevels(logos=logos, people=people, places=places), parse_brands(own_brands))
+                        ScanLevels(logos=logos, people=people, places=places), parse_brands(own_brands), footage_days)
         return _back(f"/projects/{project_id}")
 
     @router.post("/projects/{project_id}/delete")
@@ -178,6 +181,7 @@ def site_router(settings: Settings, jobs: JobStore, accounts: AccountStore, proj
             prices = [scan_price_pence(settings, job.duration_s or 0.0, facts) for facts in (False, True)]
         ahead = queue_position(job.job_id) if job is not None and job.status is JobStatus.QUEUED else None
         return page("episode.html", user, episode.title, project=project, episode=episode, job=job, ahead=ahead,
+                    footage=footage_note(job) if job is not None else None,
                     prices=prices, fact_checking=providers.facts is not None,
                     standing=standing_of(job), busy=job is not None and job.status in BUSY,
                     can_upload=job is None or job.status in (JobStatus.AWAITING_PAYMENT, JobStatus.FAILED),

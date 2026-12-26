@@ -109,7 +109,7 @@ def _finding_row(finding: Finding, state: ReviewState, shots: ShotSet) -> dict[s
 
 
 def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
-                    shots: ShotSet | None = None) -> str:
+                    shots: ShotSet | None = None, *, footage: str | None = None) -> str:
     shots = shots or ShotSet({}, {}, 0, 0)
     overview = state.overview
     labels = {f.finding_id: f.label for f in report.findings}
@@ -133,7 +133,7 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
     gaps, scan_notes = split_notices(report.notices)
     signed = [c.signoff for c in overview.categories if c.signoff and not c.signoff_stale]
     return _env.get_template("report_pdf.html").render(
-        key_points=key_points(report), gaps=gaps, scan_notes=scan_notes,
+        key_points=key_points(report), gaps=gaps, scan_notes=scan_notes, footage=footage,
         report=report, overview=overview, sections=sections,
         final=overview.complete,
         outstanding=[{"category": c, "id": f.finding_id, "label": f.label,
@@ -151,13 +151,14 @@ def render_pdf_html(report: Report, state: ReviewState, generated_at: datetime,
 
 
 def render_pdf(report: Report, state: ReviewState, generated_at: datetime,
-               frames_dir: Path | None = None) -> bytes:
-    """The PDF as bytes. ``frames_dir`` holds the sampled frames used for the screenshots."""
+               frames_dir: Path | None = None, *, footage: str | None = None) -> bytes:
+    """The PDF as bytes. ``frames_dir`` holds the sampled frames used for the screenshots; ``footage`` says why
+    there are none, when they have been deleted."""
     try:
         from weasyprint import HTML, URLFetcher  # imported here: it loads Pango at import time
     except (ImportError, OSError) as exc:
         raise PdfUnavailable(f"PDF export is unavailable on this server: {exc}") from exc
-    html = render_pdf_html(report, state, generated_at, build_shots(report, state, frames_dir))
+    html = render_pdf_html(report, state, generated_at, build_shots(report, state, frames_dir), footage=footage)
     # Only the embedded ``data:`` pictures may load; anything else is refused (and skipped).
     return HTML(string=html, url_fetcher=URLFetcher(allowed_protocols={"data"})).write_pdf()
 

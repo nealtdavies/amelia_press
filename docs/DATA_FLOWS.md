@@ -61,12 +61,20 @@ partly hidden. Every report says so.
 | Item | Kept until |
 |---|---|
 | Uploaded video and extracted soundtrack | Deleted as soon as the scan finishes or fails |
-| Smaller review copy of the video, still pictures and the report | **The customer deletes the episode.** A failed scan is removed at once |
+| Smaller review copy of the video, and still pictures | **1, 2 or 3 days after the scan**, as the project is set (3 unless changed). Sooner if the customer deletes the episode. A failed scan is removed at once |
+| An upload that is never started | Removed after 24 hours |
+| The written report, decisions and sign-offs | The customer deletes the episode |
 | Release forms and contributors' photographs | The customer deletes them, or the episode |
-| Accounts, decisions and sign-offs | No automatic deletion |
+| Accounts | No automatic deletion |
 
-**Not built:** automatic deletion after a set time; a way for a member of the public to ask for their data; and
-deleting a one-off scan started without an episode (possible only through the programming interface, not the website).
+The written report names people and describes what was seen and said, so it is still personal data after the video
+and pictures have gone. A file is deleted when the website next checks, every 10 minutes while it runs, and is not
+shown from the moment it is due. On Google's storage, soft delete must be switched off (README), or a deleted file can
+still be recovered for 7 days.
+
+**Not built:** automatic deletion of reports, accounts or release forms; a way for a member of the public to ask for
+their data; and deleting the report of a one-off scan started without an episode (possible only through the
+programming interface, not the website).
 
 ## Questions to put to the solicitor
 
@@ -84,7 +92,8 @@ deleting a one-off scan started without an episode (possible only through the pr
    ([Article 44A](https://www.legislation.gov.uk/eur/2016/679/article/44A))? Is anything else needed from us?
 5. **Words for customers and contributors.** Privacy notice, terms of service, and whether release forms should
    mention AI analysis and processing outside the UK.
-6. **Retention.** How long may we keep review copies, pictures and reports before deleting them ourselves?
+6. **Retention.** The video and pictures go within 3 days. How long may we keep the written report, the sign-offs and
+   the release forms before deleting them ourselves?
 7. **Registration.** Confirm the data protection fee to the Information Commissioner's Office.
 
 ## What the service already tells people

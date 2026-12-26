@@ -46,6 +46,13 @@
       {% endfor %}
     </fieldset>
     {% endfor %}
+    <fieldset><legend>Delete the video and pictures after</legend>
+      {% for days in footage_choices %}
+      <label class="choice"><input type="radio" name="footage_days" value="{{ days }}"{% if project.footage_days == days %} checked{% endif %}>
+        <span><b>{{ days }} day{{ "" if days == 1 else "s" }}</b></span></label>
+      {% endfor %}
+      <p class="hint">Counted from the end of each scan. The report and sign-offs are kept. A change here applies to videos uploaded afterwards.</p>
+    </fieldset>
     <label for="own_brands">Channel and production company</label>
     <input class="field" id="own_brands" name="own_brands" maxlength="500" value="{{ project.own_brands|join(', ') }}">
     <p class="hint">Their own logos are not flagged. A change here applies to videos uploaded afterwards.</p>

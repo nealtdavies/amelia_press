@@ -81,6 +81,7 @@ def render_html(
     released: Sequence[ReleaseRecord] = (),
     show_cost: bool = False,
     release_url_prefix: str | None = None,
+    footage: str | None = None,
 ) -> str:
     """The interactive report page.
 
@@ -88,6 +89,7 @@ def render_html(
     Without them the page is read-only (an empty review stands in so the layout is the same).
     ``released`` is everyone the production holds a release for, to choose from when naming a person.
     ``show_cost`` adds what the scan cost us to run: for our own eyes, never a customer's.
+    ``footage`` says when the video and pictures will be, or were, deleted.
     """
     if not show_cost:
         report = report.model_copy(update={"cost": None})
@@ -117,7 +119,7 @@ def render_html(
     }
     gaps, scan_notes = split_notices(report.notices)
     return _env.get_template("report.html").render(
-        report=report, page=page, urls=urls, review_enabled=review_enabled,
+        report=report, page=page, urls=urls, review_enabled=review_enabled, footage=footage,
         title=report.title, css=_asset("brand.css"), page_css=_asset("report.css"), js=_asset("report.js"),
         redaction_rows=len(build_redaction_list(report).rows),
         rules_cited=rules_cited, gaps=gaps, scan_notes=scan_notes,

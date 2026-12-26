@@ -120,6 +120,27 @@ anything else. `RELEASE_ME_SCANS_AT_ONCE` is then the most computers running tog
 
 Not yet tried against Google: it is tested with a stand-in that follows Google's published API description.
 
+## How long footage is kept
+
+The video is deleted when its scan ends. The review copy and still pictures are deleted 1, 2 or 3 days later, as the
+project is set. The written report, decisions and sign-offs stay until the episode is deleted. An upload that is never
+started is removed after 24 hours. The website checks when it starts and every 10 minutes (`release_me/retention.py`).
+
+A storage bucket needs two settings, or Google keeps what has been deleted:
+
+1. **Switch off soft delete**, which is on for every new bucket and keeps deleted files recoverable for 7 days
+   ([Google's page](https://docs.cloud.google.com/storage/docs/disable-soft-delete)):
+   `gcloud storage buckets update --clear-soft-delete gs://BUCKET`
+2. **A safety net** in case the website is not running: Google deletes pictures, sound and video 4 days after they were
+   written ([lifecycle rules](https://docs.cloud.google.com/storage/docs/lifecycle-configurations); Google may take up
+   to a day longer). Use a bucket that holds only the jobs folder. Save this as `lifecycle.json`, then run
+   `gcloud storage buckets update gs://BUCKET --lifecycle-file=lifecycle.json`
+
+```json
+{"lifecycle": {"rule": [{"action": {"type": "Delete"}, "condition": {"age": 4, "matchesSuffix":
+  [".mp4", ".mov", ".mxf", ".mkv", ".avi", ".m4v", ".webm", ".wav", ".jpg", ".jpeg", ".png"]}}]}}
+```
+
 ## Release document format
 
 CSV or JSON with fields `release_id, full_name, age, profession, location,

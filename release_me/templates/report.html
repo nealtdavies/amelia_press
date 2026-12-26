@@ -19,13 +19,15 @@
     <div class="player">
       <div class="frame" style="--ar: {{ aspect }}">
         {% if urls.proxy %}<video id="player" src="{{ urls.proxy }}" preload="metadata" playsinline aria-label="Programme review copy"></video>
-        {% elif urls.frames %}<img id="still" src="{{ urls.frames }}0" alt="First sampled frame">{% endif %}
+        {% elif urls.frames %}<img id="still" src="{{ urls.frames }}0" alt="First sampled frame">
+        {% elif footage %}<p class="gone dim">Video deleted</p>{% endif %}
         <div class="boxes" id="boxes" aria-hidden="true"></div>
         {% if urls.proxy %}<button type="button" class="chip" id="play" aria-label="Play or pause"></button>{% endif %}
         <span class="chip clock num"><span id="tc-now">00:00:00</span><span>/ {{ timecode_total }}</span></span>
         {% if urls.proxy %}<label class="chip toggle"><input type="checkbox" class="sr" checked id="detections"><span>Outlines</span></label>{% endif %}
       </div>
-      <p class="note dim" id="frame-note" {% if urls.proxy %}hidden{% endif %}>{% if not urls.proxy %}No review copy was kept for this job. Showing sampled frames only.{% endif %}</p>
+      <p class="note dim" id="frame-note" {% if urls.proxy %}hidden{% endif %}>{% if not urls.proxy and not footage %}No review copy was kept for this job. Showing sampled frames only.{% endif %}</p>
+      {% if footage %}<p class="note dim" id="footage-note">{{ footage }}</p>{% endif %}
     </div>
     <section class="ask" id="resolution" aria-label="What to decide"></section>
   </div>

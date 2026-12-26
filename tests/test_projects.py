@@ -39,6 +39,7 @@ class Site:
     """One server and any number of people, each with their own session. Sign-in itself is covered in test_auth.py."""
 
     def __init__(self, tmp_path: Path, **overrides: object) -> None:
+        self.data_dir = tmp_path
         self.app = create_app(Settings(**{**Settings.from_env().__dict__, "data_dir": tmp_path, "auth_mode": "oidc",
                                           "free_test_minutes": 10,
                                           "session_secret": SESSION_SECRET, **overrides}))
@@ -123,7 +124,8 @@ def test_another_company_can_reach_nothing(site, sample_video) -> None:
     who = {"reviewer": {"name": "Eve", "initials": "EV"}}
     for url, data in [(f"{project}/delete", {}), (f"{episode}/delete", {}), (f"{form}/delete", {}),
                       (f"{project}/episodes", {"title": "x"}), (form, {"name": "x", "release_type": "contributor"}),
-                      (f"{project}/settings", {"logos": "standard", "people": "standard", "places": "standard"})]:
+                      (f"{project}/settings", {"logos": "standard", "people": "standard", "places": "standard",
+                                               "footage_days": "3"})]:
         assert eve.post(url, data=data).status_code == 404, url
     for url in (f"{project}/forms", f"{episode}/forms"):
         assert eve.post(url, files=_forms(("a.png", PNG))).status_code == 404
@@ -156,7 +158,7 @@ def test_changing_what_is_listed_needs_no_new_scan_and_asks_for_a_new_signature(
     before = sam.get(f"/api/jobs/{job}/report").json()
 
     def listed(level: str) -> dict:
-        sam.post(f"{project}/settings", data={"logos": level, "people": level, "places": level})
+        sam.post(f"{project}/settings", data={"logos": level, "people": level, "places": level, "footage_days": "3"})
         return sam.get(f"/api/jobs/{job}/review").json()
 
     everything, prominent = listed("everything"), listed("prominent")

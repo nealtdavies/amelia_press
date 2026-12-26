@@ -778,7 +778,9 @@
     box.addEventListener("change", () => { state.picked[box.checked ? "add" : "delete"](f.finding_id); syncPicks(); });
     return box;
   }
-  const watchLink = (f) => (f.appearances.length ? h("a", { class: "watch", href: `#${f.finding_id}`,
+  // Once the video and pictures are deleted there is nothing to watch, and a card is its words alone.
+  const watchable = Boolean(urls.proxy || urls.frames);
+  const watchLink = (f) => (watchable && f.appearances.length ? h("a", { class: "watch", href: `#${f.finding_id}`,
     "aria-label": `Watch ${nameOn(f)}`, title: "Watch" }, icon("play")) : null);
   const verdictOf = (f) => (review.decisions[f.finding_id]
     ? h("small", { class: statusOf(f) === "act" ? "hot" : "dim" }, `${statusOf(f) === "act" ? "Needs action" : "Cleared"}: ${review.decisions[f.finding_id].note || review.decisions[f.finding_id].initials}`)
@@ -801,7 +803,7 @@
         cut.append(ring);
       }
     }
-    return h("li", { class: "card" }, h("label", {}, pickBox(f), frame,
+    return h("li", { class: urls.frames ? "card" : "card plain" }, h("label", {}, pickBox(f), urls.frames ? frame : null,
       h("strong", {}, nameOn(f)), h("small", { class: "dim" }, cardFacts(f).map(x => h("span", {}, x))), verdictOf(f)), watchLink(f));
   }
 
