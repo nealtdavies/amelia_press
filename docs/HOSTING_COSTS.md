@@ -86,6 +86,20 @@ From those two measurements, **allow 15 to 25 minutes for a 45-minute programme*
 not been timed on the server type above). A 1080p 50 Mbps file added about 6 seconds per programme minute to the
 two steps that read the whole file (2-minute H.264 test file).
 
+**Load test, 26 December 2026** (same 4-CPU machine, website on the same machine): 10 one-minute, 215 MB programmes
+sent by 5 uploaders at once. All 10 were accepted and completed, one after another, in 170 seconds. No page request
+failed; while scanning, pages took 6 ms typically and 18 ms at worst, and during the uploads 329 ms at worst. The web
+process peaked at 1.4 GB. Not covered: real internet upload speeds, separate company accounts, Google's steps and the
+logo, badge and animal searches.
+
+What would fail first under a heavy load:
+
+* **Disk.** Nothing checks the free space. Fifty waiting 4 GB programmes would fill a 200 GB disk, and uploads, scans
+  and saving would then fail. An upload is briefly held twice while it is received.
+* **Waiting time.** Strict first come, first served: one company's large batch holds up everyone behind it, and nobody
+  is told their place in the queue or sent a message when their report is ready.
+* **Dropped uploads** start again from the beginning.
+
 * **Today the site runs one scan at a time.** That is about 3 programmes an hour. Ten arriving together means the
   last waits about 3 hours.
 * **Two at once** on an 8-core server needs a code change. CPU is the limit, not memory.
