@@ -98,7 +98,8 @@ def _inside_the_container(folder: Path) -> bool:
 
 def _check_cloud_run(settings: Settings) -> None:
     """Cloud Run keeps a website's own files in memory and drops them when it sleeps. Refuse to start in a way that
-    would lose accounts or release forms (Cloud Run names its services in ``K_SERVICE``)."""
+    would lose accounts or release forms, or that would show the demonstration's invented results to a customer
+    (Cloud Run names its services in ``K_SERVICE``)."""
     if not os.environ.get("K_SERVICE"):
         return
     needed = {"RELEASE_ME_FIRESTORE_PROJECT": settings.firestore_project,
@@ -110,6 +111,9 @@ def _check_cloud_run(settings: Settings) -> None:
         raise ValueError(f"On Cloud Run these must be set: {', '.join(missing)}")
     if settings.auth_mode != "oidc":
         raise ValueError("RELEASE_ME_AUTH_MODE=dev lets everyone in. It is never for Cloud Run.")
+    if settings.provider_set != "google":
+        raise ValueError("On Cloud Run RELEASE_ME_PROVIDER_SET must be google: the others invent demonstration "
+                         "results.")
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     if _inside_the_container(settings.data_dir):
         raise ValueError("RELEASE_ME_DATA_DIR must be on a mounted bucket: release forms are kept there.")

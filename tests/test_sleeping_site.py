@@ -148,7 +148,8 @@ def test_a_whole_file_is_streamed_without_giving_its_length_first(video: TestCli
 # ---------------------------------------------------------------- where it may run
 
 CLOUD = {"firestore_project": "p", "upload_bucket": "b", "scheduler_account": ACCOUNT,
-         "cloud_run_job": "projects/p/locations/europe-west2/jobs/scan", "auth_mode": "oidc"}
+         "cloud_run_job": "projects/p/locations/europe-west2/jobs/scan", "auth_mode": "oidc",
+         "provider_set": "google"}
 
 
 @pytest.mark.parametrize(("changes", "message"), [
@@ -156,6 +157,8 @@ CLOUD = {"firestore_project": "p", "upload_bucket": "b", "scheduler_account": AC
     ({"upload_bucket": "", "cloud_run_job": ""}, "RELEASE_ME_UPLOAD_BUCKET, RELEASE_ME_CLOUD_RUN_JOB"),
     ({"scheduler_account": ""}, "RELEASE_ME_SCHEDULER_ACCOUNT"),
     ({"auth_mode": "dev"}, "lets everyone in"),
+    ({"provider_set": "mock"}, "invent demonstration results"),
+    ({"provider_set": "local"}, "invent demonstration results"),
     ({}, "mounted bucket"),  # a folder inside the container itself
 ])
 def test_it_refuses_to_run_on_cloud_run_where_it_would_lose_things(

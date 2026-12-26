@@ -90,7 +90,9 @@ class CloudRunJob:
             status, reply = self._call("POST", f"{self.name}:run", body)
             if status == 200:
                 execution = str((reply.get("metadata") or {}).get("name", ""))
-                if not execution.startswith(f"{self.name}/executions/"):
+                # Google may write the project as its number rather than its id, so compare from the location on.
+                ours = self.name[self.name.index("/locations/"):] + "/executions/"
+                if not (execution.startswith("projects/") and ours in execution):
                     raise CloudRunError("Cloud Run started the job but did not say which execution it is")
                 return execution
             if status not in TURNED_AWAY or attempt == START_ATTEMPTS:

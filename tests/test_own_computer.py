@@ -352,6 +352,15 @@ def test_a_start_names_the_job_and_the_scan() -> None:
         {"env": [{"name": "RELEASE_ME_SCAN_ID", "value": "j1"}]}]}}
 
 
+def test_the_reply_may_write_the_project_as_its_number_but_must_be_our_job() -> None:
+    name = "projects/123456" + NAME[NAME.index("/locations/"):] + "/executions/e"
+    job, _, _ = _asked([(200, {"metadata": {"name": name}})])
+    assert job.start("j1") == name
+    other, _, _ = _asked([(200, {"metadata": {"name": "projects/p/locations/europe-west2/jobs/other/executions/e"}})])
+    with pytest.raises(CloudRunError, match="did not say which execution"):
+        other.start("j1")
+
+
 def test_a_start_is_repeated_only_when_google_turned_it_away() -> None:
     started = (200, {"metadata": {"name": f"{NAME}/executions/e"}})
     job, calls, waits = _asked([(429, {}), (503, {}), started])
