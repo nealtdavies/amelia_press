@@ -18,7 +18,8 @@ from release_me.accounts import AccountError, AccountStore, Identity
 from release_me.api import create_app
 from release_me.auth import MICROSOFT_ISSUER, identity_from, local_path
 from release_me.config import Settings
-from release_me.db import Database
+from release_me.db import SqliteDatabase
+from release_me.models import utcnow
 from release_me.providers import OUTSIDE_EUROPE_NOTICE
 from release_me.providers.mock import build_mock_set
 
@@ -164,10 +165,10 @@ def test_the_session_cookie_is_hidden_from_scripts_and_cannot_be_edited(client, 
     _, back = _sign_in(client, provider)
     cookie = back.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie
-    value = client.cookies["release_me"]
-    client.cookies.set("release_me", ("A" if value[0] != "A" else "B") + value[1:], domain="testserver.local")
-    client.cookies.delete("release_me", domain="testserver.local")
-    fresh = TestClient(client.app, cookies={"release_me": ("A" if value[0] != "A" else "B") + value[1:]})
+    value = client.cookies[auth.SESSION_COOKIE]
+    client.cookies.set(auth.SESSION_COOKIE, ("A" if value[0] != "A" else "B") + value[1:], domain="testserver.local")
+    client.cookies.delete(auth.SESSION_COOKIE, domain="testserver.local")
+    fresh = TestClient(client.app, cookies={auth.SESSION_COOKIE: ("A" if value[0] != "A" else "B") + value[1:]})
     assert fresh.get("/api/jobs/x").status_code == 401
 
 
@@ -225,7 +226,7 @@ def test_signing_in_never_sends_anyone_to_another_site(target) -> None:
 
 
 def test_people_are_known_by_the_providers_permanent_id_not_by_email(tmp_path: Path) -> None:
-    accounts = AccountStore(Database(tmp_path))
+    accounts = AccountStore(SqliteDatabase(tmp_path))
     first = accounts.sign_in(Identity(provider="google", subject="1", name="Sam", email="sam@example.com"))
     renamed = accounts.sign_in(Identity(provider="google", subject="1", name="Sam Lee", email="lee@example.com"))
     impostor = accounts.sign_in(Identity(provider="microsoft", subject="1", name="Sam", email="sam@example.com"))
@@ -265,7 +266,7 @@ def _person(accounts: AccountStore, n: int, organisation: str | None = None):
 
 
 def test_an_invitation_works_once_and_only_for_someone_without_a_company(tmp_path: Path) -> None:
-    accounts = AccountStore(Database(tmp_path))
+    accounts = AccountStore(SqliteDatabase(tmp_path))
     accounts.create_company(_person(accounts, 1).user_id, "Acme")
     owner = _person(accounts, 1)
     token = accounts.invite(owner)
@@ -283,17 +284,19 @@ def test_an_invitation_works_once_and_only_for_someone_without_a_company(tmp_pat
 
 
 def test_an_old_invitation_has_expired_and_the_link_itself_is_never_stored(tmp_path: Path, monkeypatch) -> None:
-    accounts = AccountStore(Database(tmp_path))
+    db = SqliteDatabase(tmp_path)
+    accounts = AccountStore(db)
     accounts.create_company(_person(accounts, 1).user_id, "Acme")
     monkeypatch.setattr("release_me.accounts.INVITE_DAYS", -1)
     token = accounts.invite(_person(accounts, 1))
-    assert token.encode() not in (tmp_path / "release_me.sqlite3").read_bytes()
+    [stored] = db.older("invites", "expires_at", utcnow().isoformat())
+    assert token not in stored
     with pytest.raises(AccountError, match="expired"):
         accounts.invited_company(token)
 
 
 def test_the_free_test_is_once_per_company_person_and_employer(tmp_path: Path) -> None:
-    accounts = AccountStore(Database(tmp_path))
+    accounts = AccountStore(SqliteDatabase(tmp_path))
     for n, name in ((1, "Acme"), (2, "Acme Again"), (3, "Elsewhere")):
         accounts.create_company(_person(accounts, n).user_id, name)
     first, colleague = _person(accounts, 1, "acme.tv"), _person(accounts, 2, "acme.tv")

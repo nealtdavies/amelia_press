@@ -6,6 +6,7 @@ Run locally:  uvicorn release_me.api:app --reload
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -14,17 +15,17 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import auth, direct_upload, legal, retention
+from . import auth, direct_upload, housekeeping, legal
 from .accounts import AccountError, AccountStore, User
 from .auth import Member
 from .billing import CheckoutResult, get_billing_gateway, price_text
 from .cloud_run import CloudRunJob
 from .config import ALLOWED_RELEASE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, Settings
-from .db import Database
+from .db import open_database
 from .direct_upload import DirectUploads, UploadStore
 from .listing import ScanLevels
 from .models import Job, JobStatus, ReleaseRecord, Report, utcnow
@@ -55,6 +56,7 @@ from .review import (
 from .providers.base import ProviderSet
 from .scans import ScanRunner
 from .series import SeriesReport, build_series_report
+from .serving import download, file_in_parts
 from .shots import crop_frame, frame_path
 from .site import site_router
 from .storage import JobStore
@@ -89,9 +91,34 @@ def _direct_uploads(settings: Settings, store: JobStore, new_jobs: NewJobs,
     return DirectUploads(settings, store, new_jobs, pending, bucket)
 
 
+def _inside_the_container(folder: Path) -> bool:
+    """Whether ``folder`` is on the container's own disk, not on a bucket or disk mounted into it."""
+    return folder.stat().st_dev == Path("/").stat().st_dev
+
+
+def _check_cloud_run(settings: Settings) -> None:
+    """Cloud Run keeps a website's own files in memory and drops them when it sleeps. Refuse to start in a way that
+    would lose accounts or release forms (Cloud Run names its services in ``K_SERVICE``)."""
+    if not os.environ.get("K_SERVICE"):
+        return
+    needed = {"RELEASE_ME_FIRESTORE_PROJECT": settings.firestore_project,
+              "RELEASE_ME_UPLOAD_BUCKET": settings.upload_bucket,
+              "RELEASE_ME_SCHEDULER_ACCOUNT": settings.scheduler_account,
+              "RELEASE_ME_CLOUD_RUN_JOB": settings.cloud_run_job}
+    missing = [name for name, value in needed.items() if not value]
+    if missing:
+        raise ValueError(f"On Cloud Run these must be set: {', '.join(missing)}")
+    if settings.auth_mode != "oidc":
+        raise ValueError("RELEASE_ME_AUTH_MODE=dev lets everyone in. It is never for Cloud Run.")
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    if _inside_the_container(settings.data_dir):
+        raise ValueError("RELEASE_ME_DATA_DIR must be on a mounted bucket: release forms are kept there.")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
-    db = Database(settings.data_dir)
+    _check_cloud_run(settings)
+    db = open_database(settings)
     store = JobStore(settings.data_dir, db, settings.jobs_dir)
     accounts = AccountStore(db)
     projects = ProjectStore(db, settings.data_dir)
@@ -114,25 +141,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     direct = _direct_uploads(settings, store, new_jobs, pending)
     scans = ScanRunner(settings, store, accounts, projects, analysers, cloud)
 
-    async def _sweep_footage() -> None:
-        """Delete whatever has reached the end of its time, now and then every few minutes (retention.py)."""
+    def _housekeep() -> None:
+        housekeeping.run(scans, store, direct)
+
+    async def _housekeeping_loop() -> None:
         while True:
-            await run_in_threadpool(retention.sweep, store)
-            if direct is not None:
-                await run_in_threadpool(direct.sweep)
-            await asyncio.sleep(retention.SWEEP_S)
+            await run_in_threadpool(_housekeep)
+            await asyncio.sleep(housekeeping.EVERY_S)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         scans.resume()
         pending.restart()
-        sweeping = asyncio.create_task(_sweep_footage())
+        # With a scheduler, the website may be asleep between visits, so the rounds are left to its calls.
+        looping = None if settings.scheduler_account else asyncio.create_task(_housekeeping_loop())
         try:
             yield
         finally:
-            sweeping.cancel()
-            with suppress(asyncio.CancelledError):
-                await sweeping
+            if looping is not None:
+                looping.cancel()
+                with suppress(asyncio.CancelledError):
+                    await looping
             scans.close()
 
     # The generated API pages are for developers: they would list every route to anyone who found them.
@@ -151,6 +180,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                    documents, acceptances, direct))
     if direct is not None:
         app.include_router(direct_upload.router(direct))
+    if settings.scheduler_account:
+        app.include_router(housekeeping.router(settings.scheduler_account, settings.base_url, _housekeep))
 
     def _job_or_404(job_id: str, user: User) -> Job:
         """The job, if it belongs to this person's company. Anyone else's looks as if it did not exist."""
@@ -249,12 +280,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not result.paid:
             store.change_unpaid(job_id, **choice)  # so that what is paid for is what gets run
         elif job.free_test or store.queue(job_id, **choice):
-            background.add_task(scans.process, job_id)
+            scans.start(job_id, background.add_task)
         return {"job_id": job_id, "paid": result.paid, "checkout_url": result.checkout_url}
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str, user: Member) -> Job:
-        return _job_or_404(job_id, user)
+        job = _job_or_404(job_id, user)
+        if job.status in (JobStatus.QUEUED, JobStatus.PROCESSING):
+            scans.nudge()
+            job = _job_or_404(job_id, user)
+        return job
 
     @app.get("/api/jobs/{job_id}/report")
     def get_report(job_id: str, user: Member) -> Report:
@@ -276,11 +311,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except PdfUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
         label = "final" if state.overview.complete else "draft"
-        return Response(
-            content=pdf, media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="release-me-{job_id}-{label}.pdf"',
-                     "Cache-Control": "no-store"},
-        )
+        return download(pdf, "application/pdf", {
+            "Content-Disposition": f'attachment; filename="release-me-{job_id}-{label}.pdf"',
+            "Cache-Control": "no-store"})
 
     @app.get("/api/jobs/{job_id}/redactions")
     def get_redactions(job_id: str, user: Member) -> RedactionList:
@@ -296,13 +329,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     @app.get("/api/jobs/{job_id}/proxy")
-    def get_proxy(job_id: str, user: Member) -> FileResponse:
-        """Review copy for the player. FileResponse answers HTTP Range requests (RFC 9110 s14)."""
+    def get_proxy(job_id: str, user: Member,
+                  byte_range: Annotated[str | None, Header(alias="range")] = None) -> Response:
+        """Review copy for the player, which asks for it in parts (serving.py)."""
         job = _job_or_404(job_id, user)
         path = store.job_dir(job_id) / "proxy.mp4"
         if footage_gone(job) or not path.is_file():
             raise HTTPException(404, "No review copy for this job")
-        return FileResponse(path, media_type="video/mp4")
+        return file_in_parts(path, "video/mp4", byte_range)
 
     # ---- reviewer decisions and sign-off
     @app.get("/api/jobs/{job_id}/review")
@@ -396,9 +430,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/series")
     def get_series(user: Member, name: str = Query(..., min_length=1, max_length=200)) -> SeriesReport:
-        reports = [r for j in store.list_jobs()
-                   if j.company_id == user.company_id and j.series == name and j.status is JobStatus.COMPLETE
-                   and (r := store.load_report(j.job_id)) is not None]
+        reports = [r for j in store.of_series(user.company_id or "", name)
+                   if j.status is JobStatus.COMPLETE and (r := store.load_report(j.job_id)) is not None]
         if not reports:
             raise HTTPException(404, "No completed episodes for this series")
         return build_series_report(name, reports)

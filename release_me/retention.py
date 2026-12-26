@@ -72,11 +72,11 @@ def remove_footage(folder: Path) -> None:
 def sweep(store: JobStore, now: datetime | None = None) -> None:
     """Remove everything that is due. One job that cannot be dealt with does not stop the others."""
     now = now or utcnow()
-    for job in store.list_jobs():
+    for job in [*store.with_status(JobStatus.AWAITING_PAYMENT), *store.with_footage()]:
         try:
             if job.status is JobStatus.AWAITING_PAYMENT:
                 _expire_unstarted(store, job, now)
-            elif job.status is JobStatus.COMPLETE and not job.footage_removed:
+            else:
                 _expire_footage(store, job, now)
         except Exception:  # noqa: BLE001 - logged and tried again at the next sweep
             log.exception("job %s: its footage could not be dealt with", job.job_id)

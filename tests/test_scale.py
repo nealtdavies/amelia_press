@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from release_me import limits, media, scans, work_order
 from release_me.api import create_app
 from release_me.config import Settings
-from release_me.db import Database
+from release_me.db import SqliteDatabase
 from release_me.fair_queue import FairQueue
 from release_me.logo_search import LogoSearch
 from release_me.models import JobStatus
@@ -41,7 +41,7 @@ def _finished(store: JobStore, job_ids: list[str]) -> list[JobStatus]:
 
 
 def _queued(tmp_path: Path, job_ids: list[str]) -> JobStore:
-    store = JobStore(tmp_path, Database(tmp_path))
+    store = JobStore(tmp_path, SqliteDatabase(tmp_path))
     for job_id in job_ids:
         store.set_status(job_id, JobStatus.QUEUED)
     return store

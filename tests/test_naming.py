@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from release_me.db import Database
+from release_me.db import SqliteDatabase
 from release_me.models import (Box, ClearanceStatus, Finding, FindingType, MediaInfo, ReleaseRecord, Report, RuleFlag,
                                Severity, TimeRange)
 from release_me.naming import NameListError, parse_names
@@ -154,7 +154,7 @@ def test_nobody_is_named_in_a_signed_section(scan) -> None:
 
 # ---- through the site
 def _projects(tmp_path: Path) -> ProjectStore:
-    return ProjectStore(Database(tmp_path), tmp_path)
+    return ProjectStore(SqliteDatabase(tmp_path), tmp_path)
 
 
 def test_names_typed_for_an_episode_are_offered_in_its_review(tmp_path, sample_video) -> None:

@@ -14,6 +14,7 @@ Regulations 2002, regulations 6 and 9 (all at legislation.gov.uk).
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -25,7 +26,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from .accounts import AccountError, AccountStore, User
 from .auth import SignedIn, local_path
 from .config import Settings
-from .db import Database
+from .db import Database, Transaction, key_of
 from .models import FOOTAGE_DAYS, utcnow
 from .pages import render_page
 from .pdf import PdfUnavailable, render_agreement_pdf
@@ -33,6 +34,7 @@ from .report import _env
 from .retention import UNSTARTED_HOURS
 
 # Change this date with any change to the wording of the documents.
+AGREEMENTS, ACCEPTANCES = "agreements", "acceptances"
 DATED = date(2026, 12, 26)
 _REGION = re.compile(r"/locations/([a-z0-9-]+)/")
 
@@ -195,31 +197,31 @@ class AcceptanceStore:
 
     def __init__(self, db: Database) -> None:
         self._db = db
-        with db.write() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS agreements (sha256 TEXT PRIMARY KEY, body TEXT NOT NULL)")
-            conn.execute("CREATE TABLE IF NOT EXISTS acceptances (user_id TEXT NOT NULL, sha256 TEXT NOT NULL, "
-                         "company_id TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, "
-                         "accepted_at TEXT NOT NULL, PRIMARY KEY (user_id, sha256, company_id))")
 
     def record(self, user: User, agreement: Agreement) -> None:
         """For the company the person is in now: joining another one means accepting again."""
         if user.company_id is None:
             raise ValueError("An agreement is accepted for a company")
-        with self._db.write() as conn:
-            conn.execute("INSERT OR IGNORE INTO agreements VALUES (?, ?)", (agreement.sha256, agreement.text))
-            conn.execute("INSERT OR IGNORE INTO acceptances VALUES (?, ?, ?, ?, ?, ?)",
-                         (user.user_id, agreement.sha256, user.company_id, user.name, user.email,
-                          utcnow().isoformat()))
+        key = key_of(user.user_id, agreement.sha256, user.company_id)
+        record = {"user_id": user.user_id, "sha256": agreement.sha256, "company_id": user.company_id,
+                  "name": user.name, "email": user.email, "accepted_at": utcnow().isoformat()}
+
+        def work(t: Transaction) -> None:
+            if t.get(ACCEPTANCES, key) is None:  # the first time stands
+                t.put(AGREEMENTS, agreement.sha256, agreement.text)
+                t.put(ACCEPTANCES, key, json.dumps(record), user_id=user.user_id, company_id=user.company_id or "")
+
+        self._db.transaction(work)
 
     def accepted(self, user: User, agreement: Agreement) -> bool:
-        with self._db.read() as conn:
-            return conn.execute("SELECT 1 FROM acceptances WHERE user_id = ? AND sha256 = ? AND company_id = ?",
-                                (user.user_id, agreement.sha256, user.company_id)).fetchone() is not None
+        return self._db.get(ACCEPTANCES, key_of(user.user_id, agreement.sha256, user.company_id or "")) is not None
 
     def latest(self, user: User) -> tuple[str, str] | None:
         """The text this person last accepted, and when."""
-        with self._db.read() as conn:
-            row = conn.execute("SELECT g.body, a.accepted_at FROM acceptances a JOIN agreements g USING (sha256) "
-                               "WHERE a.user_id = ? AND a.company_id = ? ORDER BY a.accepted_at DESC LIMIT 1",
-                               (user.user_id, user.company_id)).fetchone()
-        return (str(row[0]), str(row[1])) if row else None
+        found = [json.loads(body) for body in
+                 self._db.find(ACCEPTANCES, user_id=user.user_id, company_id=user.company_id or "")]
+        if not found:
+            return None
+        last = max(found, key=lambda record: str(record["accepted_at"]))
+        text = self._db.get(AGREEMENTS, str(last["sha256"]))
+        return (text, str(last["accepted_at"])) if text is not None else None

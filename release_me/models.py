@@ -331,4 +331,7 @@ class Job(BaseModel):
     fact_check: bool = True  # bought at checkout; jobs saved before it was a choice included it
     attempts: int = 0  # times a scan of it has been started
     execution: str | None = None  # the Cloud Run execution scanning it, when a scan gets a computer of its own
+    queued_at: datetime | None = None  # when it was paid for: scans waiting for a computer start in this order
+    started_at: datetime | None = None  # when its computer was asked for
+    ended_at: datetime | None = None  # when its computer was first seen to have stopped without a report
     own_brands: list[str] = Field(default_factory=list)  # the channel's and producer's: not flagged as branding

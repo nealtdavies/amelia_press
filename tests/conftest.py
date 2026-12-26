@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,22 @@ os.environ["RELEASE_ME_AUTH_MODE"] = "dev"
 os.environ["RELEASE_ME_FREE_TEST_MINUTES"] = "0"
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# The whole suite can be run on Firestore instead of SQLite, against its emulator:
+#   FIRESTORE_EMULATOR_HOST=127.0.0.1:8089 RELEASE_ME_TEST_FIRESTORE=1 pytest
+# Each data folder is given an empty database of its own, as with SQLite.
+if os.environ.get("RELEASE_ME_TEST_FIRESTORE"):
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST"):
+        raise RuntimeError("RELEASE_ME_TEST_FIRESTORE needs the emulator: set FIRESTORE_EMULATOR_HOST")
+    from release_me import db
+    from release_me.firestore_db import FirestoreDatabase
+
+    _RUN = uuid.uuid4().hex[:8]
+
+    def _emulated(data_dir: Path) -> FirestoreDatabase:
+        return FirestoreDatabase(f"t-{_RUN}-{db.key_of(str(Path(data_dir).resolve()))[:12]}", "(default)")
+
+    db.SqliteDatabase = _emulated  # before anything imports it by name
 
 
 @pytest.fixture(scope="session")

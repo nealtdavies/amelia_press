@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from release_me import auth
 from release_me.accounts import Identity
 from release_me.api import create_app
 from release_me.config import Settings
@@ -62,7 +63,7 @@ class Site:
 class Person:
     def __init__(self, site: Site, user_id: str) -> None:
         self.site, self.user_id = site, user_id
-        self.http = TestClient(site.app, cookies={"release_me": _session_cookie(user_id)})
+        self.http = TestClient(site.app, cookies={auth.SESSION_COOKIE: _session_cookie(user_id)})
 
     def get(self, url: str, **kw):
         return self.http.get(url, **kw)

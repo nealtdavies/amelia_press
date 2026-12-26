@@ -13,10 +13,12 @@ An upload left unfinished is cancelled and removed after a day.
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import uuid
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -26,7 +28,7 @@ from fastapi import APIRouter, Form, HTTPException
 from .accounts import AccountError, User
 from .auth import Member
 from .config import ALLOWED_VIDEO_EXTENSIONS, Settings
-from .db import Database
+from .db import Database, Transaction
 from .models import Job, utcnow
 from .new_jobs import NewJobs, Slot
 from .retention import UNSTARTED_HOURS
@@ -34,6 +36,7 @@ from .storage import JobStore
 from .upload_bucket import BucketError, UploadBucket
 
 log = logging.getLogger(__name__)
+UPLOADS = "uploads"
 UNREACHABLE = "Our storage did not answer. Please try again in a moment."
 
 
@@ -56,56 +59,65 @@ class Upload:
 class UploadStore:
     """Uploads that have been opened and not yet turned into jobs."""
 
-    _COLUMNS = "upload_id, company_id, episode_id, filename, size, modified, session, finishing"
-
     def __init__(self, db: Database) -> None:
         self._db = db
-        with db.write() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS uploads (upload_id TEXT PRIMARY KEY, company_id TEXT NOT NULL, "
-                         "episode_id TEXT NOT NULL, filename TEXT NOT NULL, size INTEGER NOT NULL, "
-                         "modified INTEGER NOT NULL, session TEXT NOT NULL, finishing INTEGER NOT NULL, "
-                         "touched_at TEXT NOT NULL)")
+
+    @staticmethod
+    def _save(t: Transaction, upload: Upload, touched_at: str) -> None:
+        t.put(UPLOADS, upload.upload_id, json.dumps({**asdict(upload), "touched_at": touched_at}),
+              company_id=upload.company_id, episode_id=upload.episode_id, touched_at=touched_at,
+              finishing=upload.finishing)
+
+    @staticmethod
+    def _read(body: str) -> Upload:
+        record = json.loads(body)
+        record.pop("touched_at")
+        return Upload(**record)
+
+    def _change(self, upload_id: str, change: Callable[[Upload, str], tuple[Upload, str] | None]) -> bool:
+        """``change`` gives the upload and when it was last touched, to be saved, or ``None`` to leave them."""
+        def work(t: Transaction) -> bool:
+            body = t.get(UPLOADS, upload_id)
+            if body is None:
+                return False
+            changed = change(self._read(body), json.loads(body)["touched_at"])
+            if changed is None:
+                return False
+            self._save(t, *changed)
+            return True
+
+        return self._db.transaction(work)
 
     def restart(self) -> None:
         """Nothing is being finished when the server has only just started."""
-        with self._db.write() as conn:
-            conn.execute("UPDATE uploads SET finishing = 0")
-
-    def _select(self, where: str, values: tuple[object, ...]) -> list[Upload]:
-        with self._db.read() as conn:
-            rows = conn.execute(f"SELECT {self._COLUMNS} FROM uploads WHERE {where}", values).fetchall()  # noqa: S608
-        return [Upload(upload_id, company, episode, name, size, modified, session, bool(finishing))
-                for upload_id, company, episode, name, size, modified, session, finishing in rows]
+        for body in self._db.find(UPLOADS, finishing=True):
+            self.set_finishing(self._read(body).upload_id, False)
 
     def get(self, upload_id: str, company_id: str | None) -> Upload | None:
-        return next(iter(self._select("upload_id = ? AND company_id = ?", (upload_id, company_id))), None)
+        body = self._db.get(UPLOADS, upload_id)
+        upload = self._read(body) if body else None
+        return upload if upload is not None and upload.company_id == company_id else None
 
     def for_episode(self, episode_id: str) -> list[Upload]:
-        return self._select("episode_id = ?", (episode_id,))
+        return [self._read(body) for body in self._db.find(UPLOADS, episode_id=episode_id)]
 
     def untouched_since(self, moment: datetime) -> list[Upload]:
-        return self._select("touched_at < ? AND finishing = 0", (moment.isoformat(),))
+        found = [self._read(body) for body in self._db.older(UPLOADS, "touched_at", moment.isoformat())]
+        return [upload for upload in found if not upload.finishing]
 
     def add(self, upload: Upload) -> None:
-        with self._db.write() as conn:
-            conn.execute(f"INSERT INTO uploads ({self._COLUMNS}, touched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608
-                         (upload.upload_id, upload.company_id, upload.episode_id, upload.filename, upload.size,
-                          upload.modified, upload.session, int(upload.finishing), utcnow().isoformat()))
+        self._db.transaction(lambda t: self._save(t, upload, utcnow().isoformat()))
 
     def touch(self, upload_id: str) -> None:
-        with self._db.write() as conn:
-            conn.execute("UPDATE uploads SET touched_at = ? WHERE upload_id = ?", (utcnow().isoformat(), upload_id))
+        self._change(upload_id, lambda upload, _: (upload, utcnow().isoformat()))
 
     def set_finishing(self, upload_id: str, finishing: bool) -> bool:
         """``False`` when it was already so: of two requests to finish one upload, only one goes ahead."""
-        with self._db.write() as conn:
-            changed = conn.execute("UPDATE uploads SET finishing = ? WHERE upload_id = ? AND finishing != ?",
-                                   (int(finishing), upload_id, int(finishing)))
-            return changed.rowcount == 1
+        return self._change(upload_id, lambda upload, touched: None if upload.finishing == finishing
+                            else (replace(upload, finishing=finishing), touched))
 
     def remove(self, upload_id: str) -> None:
-        with self._db.write() as conn:
-            conn.execute("DELETE FROM uploads WHERE upload_id = ?", (upload_id,))
+        self._db.delete(UPLOADS, upload_id)
 
 
 class DirectUploads:

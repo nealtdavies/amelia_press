@@ -5,19 +5,19 @@ Cloud Run itself is stood in for here. Its requests and replies follow Google's 
 """
 
 import json
-import threading
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from release_me import api, cloud_run, scans, work_order, worker
+from release_me import api, cloud_run, housekeeping, scans, work_order, worker
 from release_me.cloud_run import CloudRunError, CloudRunJob, Outcome
 from release_me.config import Settings
-from release_me.db import Database
-from release_me.models import Job, JobStatus, Report, ReleaseRecord
+from release_me.db import SqliteDatabase
+from release_me.models import Job, JobStatus, MediaInfo, Report, ReleaseRecord, utcnow
 from release_me.storage import JobStore
 
 WAIT_S = 30
@@ -25,9 +25,9 @@ NAME = "projects/release-me/locations/europe-west2/jobs/scan"
 
 
 @pytest.fixture(autouse=True)
-def quick_polls(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(scans, "POLL_S", 0.01)
-    monkeypatch.setattr(scans, "RESULT_WAIT_S", 0.01)
+def quick_rounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(housekeeping, "EVERY_S", 0.02)
+    monkeypatch.setattr(scans, "RESULT_GRACE", timedelta(seconds=0.05))
 
 
 def _settings(tmp_path: Path, **changes) -> Settings:
@@ -84,7 +84,7 @@ def _upload(client: TestClient, video: Path) -> str:
 
 
 def _store(tmp_path: Path) -> JobStore:
-    return JobStore(tmp_path / "site", Database(tmp_path / "site"), tmp_path / "shared")
+    return JobStore(tmp_path / "site", SqliteDatabase(tmp_path / "site"), tmp_path / "shared")
 
 
 def _paid(client: TestClient, job_id: str) -> None:
@@ -202,7 +202,7 @@ def test_a_computer_that_says_it_succeeded_is_never_paid_for_again(
 
 def test_not_being_able_to_ask_is_not_taken_as_the_end(
         tmp_path: Path, sample_video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    done = threading.Event()
+    finish = _the_worker(tmp_path, monkeypatch)
 
     class Flaky(Cloud):
         asked = 0
@@ -211,14 +211,100 @@ def test_not_being_able_to_ask_is_not_taken_as_the_end(
             self.asked += 1
             if self.asked < 4:
                 raise CloudRunError("network error")
-            done.set()
-            return super().outcome(execution)
+            return finish(execution_of[execution])
 
-    cloud = Flaky(_the_worker(tmp_path, monkeypatch))
+    execution_of: dict[str, str] = {}
+    cloud = Flaky(lambda scan_id: Outcome.RUNNING)
     with _site(tmp_path, monkeypatch, cloud) as client:
         job_id, store = _paid_job(tmp_path, client, sample_video)
+        execution_of[cloud.started[0]] = job_id
         _wait(lambda: store.get(job_id).status not in scans.UNFINISHED)
-    assert done.is_set() and store.get(job_id).status is JobStatus.COMPLETE
+    assert cloud.asked >= 4 and store.get(job_id).status is JobStatus.COMPLETE and len(cloud.started) == 1
+
+
+# ---------------------------------------------------------------- a website that sleeps between visits
+
+def _runner(tmp_path: Path, cloud: Cloud, **changes) -> tuple[scans.ScanRunner, JobStore]:
+    """The scan runner alone, so that each look at the computers is one the test asks for."""
+    store = _store(tmp_path)
+    settings = _settings(tmp_path, cloud_run_job=NAME, **changes)
+    return scans.ScanRunner(settings, store, None, None, None, cloud), store
+
+
+def _report(job_id: str) -> Report:
+    media = MediaInfo(duration_s=1.0, has_audio=False)
+    return Report(job_id=job_id, title="Ep", media=media, provider_set="test", findings=[])
+
+
+def _with_programme(store: JobStore, job_id: str) -> None:
+    store.job_dir(job_id).mkdir(parents=True, exist_ok=True)
+    (store.job_dir(job_id) / "source.mp4").touch()
+
+
+def _waiting(store: JobStore, company: str, job_id: str, paid_at: int) -> None:
+    store.save(Job(job_id=job_id, title="Ep", status=JobStatus.QUEUED, video_filename="ep.mp4", company_id=company,
+                   queued_at=datetime(2026, 1, 1, 0, paid_at, tzinfo=UTC)))
+    _with_programme(store, job_id)
+
+
+def _statuses(store: JobStore, *job_ids: str) -> list[str]:
+    return [store.get(job_id).status.value for job_id in job_ids]
+
+
+def test_no_more_computers_than_allowed_are_started_and_companies_take_turns(tmp_path: Path) -> None:
+    cloud = Cloud(lambda scan_id: Outcome.RUNNING)
+    runner, store = _runner(tmp_path, cloud, scans_at_once=2)
+    for paid_at, job_id in enumerate(["big1", "big2", "big3"]):
+        _waiting(store, "big", job_id, paid_at)
+    _waiting(store, "small", "small1", 9)
+    runner.tick()
+    assert _statuses(store, "big1", "big2", "big3", "small1") == ["processing", "queued", "queued", "processing"]
+    assert runner.ahead_of("big2") == 0 and runner.ahead_of("big3") == 1 and runner.ahead_of("big1") is None
+    runner.tick()
+    assert len(cloud.started) == 2  # nothing new while both are busy
+
+    store.save_report(_report("small1"))  # one finishes
+    runner.tick()
+    assert _statuses(store, "small1", "big2", "big3") == ["complete", "processing", "queued"]
+    assert store.get("small1").footage_until is not None and len(cloud.started) == 3
+
+
+def test_a_start_that_was_never_noted_is_tried_again_but_not_at_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cloud = Cloud(lambda scan_id: Outcome.RUNNING)
+    runner, store = _runner(tmp_path, cloud)
+    store.save(Job(job_id="lost", title="Ep", status=JobStatus.PROCESSING, video_filename="ep.mp4", attempts=1,
+                   started_at=utcnow()))  # the server stopped between claiming it and noting its computer
+    _with_programme(store, "lost")
+    runner.tick()
+    assert store.get("lost").status is JobStatus.PROCESSING and not cloud.started
+    monkeypatch.setattr(scans, "START_GRACE", timedelta(0))
+    runner.tick()
+    job = store.get("lost")
+    assert job.status is JobStatus.PROCESSING and job.attempts == 2 and job.execution == cloud.started[0]
+
+
+def test_a_computer_that_has_just_stopped_is_given_time_to_show_its_report(tmp_path: Path) -> None:
+    cloud = Cloud(lambda scan_id: Outcome.SUCCEEDED)
+    runner, store = _runner(tmp_path, cloud)
+    _waiting(store, "a", "j1", 0)
+    runner.tick()  # started
+    runner.tick()  # seen to have stopped; a shared folder may not show its report yet
+    assert store.get("j1").status is JobStatus.PROCESSING and store.get("j1").ended_at is not None
+    store.save_report(_report("j1"))
+    runner.tick()
+    assert store.get("j1").status is JobStatus.COMPLETE
+
+
+def test_paying_for_a_scan_starts_it_before_the_reply_is_sent(
+        tmp_path: Path, sample_video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cloud = Cloud(lambda scan_id: Outcome.RUNNING)
+    monkeypatch.setattr(housekeeping, "run", lambda *parts: None)  # no rounds: only the request itself may start it
+    with _site(tmp_path, monkeypatch, cloud) as client:
+        job_id = _upload(client, sample_video)
+        reply = client.post(f"/api/jobs/{job_id}/checkout")
+        assert reply.status_code == 200 and len(cloud.started) == 1
+        assert _store(tmp_path).get(job_id).execution == cloud.started[0]
 
 
 def test_a_job_folder_that_is_not_there_is_a_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

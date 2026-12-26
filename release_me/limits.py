@@ -61,10 +61,10 @@ class UploadSpace:
 class BodyLimit:
     """ASGI middleware. It reads the session, so it must be added inside the session middleware."""
 
-    def __init__(self, app: ASGIApp, *, upload_bytes: int, upload_dir: Path, keep_free: int,
+    def __init__(self, app: ASGIApp, *, upload_bytes: int, upload_dir: Path | None, keep_free: int,
                  open_to_all: bool = False) -> None:
         self.app = app
-        self._space = UploadSpace(upload_dir, keep_free)
+        self._space = None if upload_dir is None else UploadSpace(upload_dir, keep_free)
         self._upload_bytes = upload_bytes
         self._open_to_all = open_to_all  # sign-in switched off, on a developer's own computer
 
@@ -104,7 +104,7 @@ class BodyLimit:
             return message
 
         size = int(declared) if declared is not None else 0
-        if size <= OTHER_BYTES:
+        if size <= OTHER_BYTES or self._space is None:
             await self.app(scope, counted, send)
             return
         if not self._space.claim(size):

@@ -12,7 +12,7 @@ from test_projects import PNG, Site, _forms
 
 from release_me import api, releases
 from release_me.compliance import ProgrammeContext
-from release_me.db import Database
+from release_me.db import SqliteDatabase
 from release_me.models import AgeBand, ClearanceStatus, PersonCandidate, ReleaseRecord, TimeRange
 from release_me.photos import PhotoError, cover_faces, largest_portrait, private_reader, single_portrait
 from release_me.pipeline import _person_finding
@@ -103,7 +103,7 @@ def test_a_photo_is_kept_with_its_form_for_one_company_only(tmp_path: Path, samp
     [listed] = json.loads(re.search(r'"released": (\[[^\]]*\])', report)[1])
     assert listed["name"] == "Pat Example" and listed["photo"] is True
     project_id, episode_id = (address.rsplit("/", 1)[1] for address in (project, episode))
-    [release] = ProjectStore(Database(tmp_path), tmp_path).releases_for(project_id, episode_id)
+    [release] = ProjectStore(SqliteDatabase(tmp_path), tmp_path).releases_for(project_id, episode_id)
     address = f"/api/jobs/{job}/releases/{release.release_id}/photo"
     assert release.reference_image and sam.get(address).status_code == 200 and eve.get(address).status_code == 404
 

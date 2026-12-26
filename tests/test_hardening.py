@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from release_me import scans, work_order
 from release_me.api import create_app
 from release_me.config import Settings
-from release_me.db import Database
+from release_me.db import SqliteDatabase
 from release_me.limits import FORMS_BYTES, OTHER_BYTES, SIGNED_OUT_BYTES, BodyLimit
 from release_me.models import Job, JobStatus
 from release_me.storage import JobStore
@@ -33,7 +33,7 @@ def _uploaded(tmp_path: Path, video: Path) -> str:
 
 
 def _left_as(tmp_path: Path, job_id: str, status: JobStatus, attempts: int) -> JobStore:
-    store = JobStore(tmp_path, Database(tmp_path))
+    store = JobStore(tmp_path, SqliteDatabase(tmp_path))
     job = store.get(job_id)
     job.status, job.attempts = status, attempts
     store.save(job)
