@@ -13,12 +13,14 @@ from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 
-from release_me import auth
+from release_me import api, auth
 from release_me.accounts import AccountError, AccountStore, Identity
 from release_me.api import create_app
 from release_me.auth import MICROSOFT_ISSUER, identity_from, local_path
 from release_me.config import Settings
 from release_me.db import Database
+from release_me.providers import OUTSIDE_EUROPE_NOTICE
+from release_me.providers.mock import build_mock_set
 
 KEY = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig", "alg": "RS256"})
 OTHER_KEY = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig", "alg": "RS256"})
@@ -145,6 +147,17 @@ def test_signing_out_and_being_removed_both_end_access_at_once(client, provider,
     front = client.get("/")
     assert front.status_code == 200 and "Acme" not in front.text
     assert all(words in front.text for words in ("50p a minute", "£22.50", "75p a minute", "£33.75"))
+
+
+def test_the_front_page_says_when_still_pictures_leave_europe(tmp_path: Path, provider: Provider,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    words = "may be processed outside Europe"
+    assert words not in TestClient(create_app(_settings(tmp_path / "in"))).get("/").text
+
+    providers = build_mock_set()
+    providers.notices = [OUTSIDE_EUROPE_NOTICE]
+    monkeypatch.setattr(api, "get_provider_set", lambda *args, **kwargs: providers)
+    assert words in TestClient(create_app(_settings(tmp_path / "out"))).get("/").text
 
 
 def test_the_session_cookie_is_hidden_from_scripts_and_cannot_be_edited(client, provider) -> None:

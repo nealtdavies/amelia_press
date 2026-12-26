@@ -29,7 +29,7 @@ from .models import Job, JobStatus, ReleaseRecord, Report, utcnow
 from .pages import install_assets
 from .pdf import PdfUnavailable, render_pdf
 from .projects import ProjectStore
-from .providers import get_provider_set
+from .providers import OUTSIDE_EUROPE_NOTICE, get_provider_set
 from .providers.vertex import server_account_token
 from .redaction import RedactionList, build_redaction_list, to_csv
 from .releases import ReleaseParseError, parse_releases
@@ -104,7 +104,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Release Me", version="0.5.0", lifespan=lifespan,
                   openapi_url="/openapi.json" if settings.auth_mode == "dev" else None)
     install_assets(app)
-    auth.install(app, settings, accounts, fact_checking=providers.facts is not None)
+    auth.install(app, settings, accounts, fact_checking=providers.facts is not None,
+                 outside_europe=OUTSIDE_EUROPE_NOTICE in providers.notices)
     app.include_router(site_router(settings, store, accounts, projects, reviews, providers, scans.ahead_of))
 
     def _job_or_404(job_id: str, user: User) -> Job:

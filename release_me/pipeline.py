@@ -541,6 +541,7 @@ def run_pipeline(
     extra_units: dict[str, int] = {}
     mask_dir = work_dir / "masked"
     masked_frames: set[int] = set()
+    searched_covered: set[int] = set()  # pictures searched for online copies with faces blacked out
     try:
         for vp in providers.visual:
             limit = allowance[vp.price_key]
@@ -549,7 +550,12 @@ def run_pipeline(
                 extra = _artwork_frames(items, keyframes)[:limit]
                 even = evenly_sample(keyframes, limit - len(extra))  # same number of frames, nothing extra to pay
                 sample = sorted({f.index: f for f in [*even, *extra]}.values(), key=lambda f: f.timestamp_s)
-            if getattr(vp, "sends_images", False):
+            if getattr(vp, "searches_online", False):
+                # A search for copies online is a search with whatever the picture shows: no face goes to it.
+                searched = mask_frames(sample, people, mask_dir / "every_face", unsure_faces,
+                                       everyone=True, find=providers.find_faces)
+                sample, searched_covered = searched.frames, set(searched.masked_indices)
+            elif getattr(vp, "sends_images", False):
                 # CHD-08: nothing that might show a child's face leaves our servers.
                 masked = mask_frames(sample, people, mask_dir, unsure_faces)
                 sample, masked_frames = masked.frames, masked_frames | masked.masked_indices
@@ -611,6 +617,10 @@ def run_pipeline(
             shutil.rmtree(mask_dir, ignore_errors=True)
         plan.logo_readings += providers.badges.readings
     items += seen_once  # after the badges, which need only the names that count
+    if searched_covered:
+        provider_notices.append(f"Every face found was blacked out in {len(searched_covered)} picture(s) before they "
+                                "were searched for copies online, so a published photograph of a person may not be "
+                                "recognised.")
     if masked_frames:
         provider_notices.append(
             f"Faces of people not confirmed as adult, and anything that might be a face, were blacked out in "

@@ -105,7 +105,7 @@ def test_using_a_test_key_is_said_in_every_report(google_settings) -> None:
 
 @needs_models
 def test_the_worldwide_checks_are_asked_for_by_name_and_said_in_the_report(google_settings) -> None:
-    google_settings.setenv(WORLDWIDE_ENV, "testing")
+    google_settings.setenv(WORLDWIDE_ENV, "on")
     providers = build_google_set(ROOT / "models")
     assert _kinds(providers) == [GoogleLogoProvider, GoogleWebProvider, GooglePictureProvider,
                                  GoogleLandmarkProvider, GoogleTextProvider]
@@ -113,11 +113,10 @@ def test_the_worldwide_checks_are_asked_for_by_name_and_said_in_the_report(googl
 
 
 @needs_models
-def test_the_worldwide_checks_are_refused_on_a_live_server(google_settings) -> None:
-    google_settings.setenv(WORLDWIDE_ENV, "testing")
+def test_the_worldwide_checks_run_on_a_live_server_and_the_switch_takes_one_word(google_settings) -> None:
+    google_settings.setenv(WORLDWIDE_ENV, "on")
     google_settings.setenv("RELEASE_ME_BASE_URL", "https://releaseme.example")
-    with pytest.raises(GoogleApiError, match="testing on one computer"):
-        build_google_set(ROOT / "models")
+    assert build_google_set(ROOT / "models").notices == [OUTSIDE_EUROPE_NOTICE]
     google_settings.setenv(WORLDWIDE_ENV, "yes")
     with pytest.raises(GoogleApiError, match=WORLDWIDE_ENV):
         build_google_set(ROOT / "models")
@@ -131,10 +130,13 @@ class FakeFaces:
     name = "fake-faces"
     BOX = Box(t_s=0.0, x=0.1, y=0.1, w=0.3, h=0.4)  # position only; one box is made per frame below
 
+    def __init__(self, age_band: AgeBand = AgeBand.UNKNOWN) -> None:
+        self.age_band = age_band
+
     def analyse(self, frames: list[Frame], references) -> list[PersonCandidate]:
         boxes = [self.BOX.model_copy(update={"t_s": f.timestamp_s}) for f in frames]  # seen in every frame
         return [PersonCandidate(track_id="p1", appearances=[TimeRange(start_s=0, end_s=frames[-1].timestamp_s)],
-                                age_band=AgeBand.UNKNOWN, boxes=boxes)]
+                                age_band=self.age_band, boxes=boxes)]
 
     def lookup_public_figures(self, people, limit: int) -> int:
         return 0
@@ -196,8 +198,7 @@ def test_only_google_vision_and_speech_are_contacted(sample_video: Path, tmp_pat
     assert google.hosts == {"vision.googleapis.com", "eu-vision.googleapis.com", "eu-speech.googleapis.com"}
 
 
-def test_in_worldwide_testing_text_is_still_read_in_europe(sample_video: Path,
-                                                                           tmp_path: Path) -> None:
+def test_with_the_worldwide_checks_text_is_still_read_in_europe(sample_video: Path, tmp_path: Path) -> None:
     google = FakeGoogle()
     _run(sample_video, tmp_path, google)
     europe = "https://eu-vision.googleapis.com/v1/projects/demo-project/locations/eu/images:annotate"
@@ -206,6 +207,25 @@ def test_in_worldwide_testing_text_is_still_read_in_europe(sample_video: Path,
         "LOGO_DETECTION", "LANDMARK_DETECTION", "WEB_DETECTION"}
     assert {url for url, _ in google.sent if url != europe} == {
         "https://vision.googleapis.com/v1/images:annotate"}
+
+
+def test_an_adult_face_is_never_part_of_the_search_for_online_copies(sample_video: Path, tmp_path: Path) -> None:
+    google = FakeGoogle()
+    providers = _providers(google)
+    providers.faces = FakeFaces(AgeBand.ADULT)
+    report = run_pipeline(job_id="g", title="Google test", video=sample_video, work_dir=tmp_path, releases=[],
+                          providers=providers, scene_threshold=0.4, allow_public_figures=False, budget_usd=6.0)
+    covered: dict[str, set[bool]] = {}
+    for (_, feature), data in zip(google.sent, google.vision_images, strict=True):
+        with Image.open(io.BytesIO(data)) as img:
+            x = round((FakeFaces.BOX.x + FakeFaces.BOX.w / 2) * img.width)
+            y = round((FakeFaces.BOX.y + FakeFaces.BOX.h / 2) * img.height)
+            covered.setdefault(feature, set()).add(max(img.convert("RGB").getpixel((x, y))) < 25)
+    assert covered["WEB_DETECTION"] == {True}
+    assert covered["LOGO_DETECTION"] == {False} and covered["LANDMARK_DETECTION"] == {False}
+    assert any(n.startswith("Every face found was blacked out in") for n in report.notices)
+    assert not any("CHD-08" in n for n in report.notices)  # nothing was covered on account of age
+    assert not (tmp_path / "masked").exists()
 
 
 def test_the_report_is_honest_about_what_was_not_checked(sample_video: Path, tmp_path: Path) -> None:

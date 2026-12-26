@@ -46,8 +46,9 @@ The Google AI range is £2.90 to £3.30 measured with Cloud Vision on four progr
 only 10 real frames) where the European AI model looks at the pictures. Fact checking is an estimate. Music
 identification is not included: no supplier has been chosen.
 
-**Cloud Vision's logo, landmark and picture checks are not offered in Europe.** A live site therefore uses the
-European AI model for those, which has not yet been compared with Cloud Vision on real programmes.
+**Cloud Vision's logo, landmark and picture checks are not offered in Europe.** The product owner chose on
+26 December 2026 to use them anyway (`RELEASE_ME_GOOGLE_WORLDWIDE=on`), so still pictures may be processed outside
+Europe ([DATA_FLOWS.md](DATA_FLOWS.md)).
 
 **Keeping spending in hand:** nothing is scanned before payment (built, but payment itself is still a stand-in);
 `RELEASE_ME_SCANS_AT_ONCE` limits the computers running together (built); a daily limit on free tests (not built);

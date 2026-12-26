@@ -1,0 +1,96 @@
+# Release Me — what happens to customers' material (notes for the solicitor)
+
+What the service holds, what leaves it, where it goes and what is kept, as the code stands on 26 December 2026.
+These are facts about the software and pointers to the law. They are not legal advice, and nobody has reviewed them.
+
+Settings described: `RELEASE_ME_PROVIDER_SET=google`, `RELEASE_ME_GOOGLE_WORLDWIDE=on` (the product owner's choice
+on 26 December 2026), and `RELEASE_ME_GOOGLE_AI=eu` for fact checking.
+
+## In short
+
+* A programme, its release forms and photographs of contributors are uploaded by a production company's staff.
+* Faces are found, matched to the release photographs and given an estimated age **on our own computers**.
+* **Still pictures from the programme are sent to Google's worldwide service, so they may be processed outside the UK
+  and the EU.** Adults' faces can be visible in them.
+* The soundtrack, on-screen text and release forms are sent to Google's EU addresses.
+* The video file is not sent to any of these analysis services.
+* No person looks at the material for us. The customer's own staff make every decision.
+
+Hosting is planned on Google Cloud in London. It is **not set up yet**.
+
+## What is sent, and where
+
+Numbers are the most per programme.
+
+| What | Google service | Where | Covered before it is sent |
+|---|---|---|---|
+| Up to 600 still pictures (logos), 300 (places), 240 (pictures on walls) | Cloud Vision | **Worldwide** | Faces of anyone not confirmed adult, and anything that might be a face. **Adults' faces are not covered.** |
+| Up to 60 still pictures, to find copies online | Cloud Vision web detection (a reverse image search) | **Worldwide** | **Every face found**, adults included |
+| Up to 40 cut-outs of pictures on walls, to find copies online | Cloud Vision web detection | **Worldwide** | A picture is not sent if a face is found in it |
+| Still pictures and cut-outs, to read captions, signs, plates, lettering on badges and the broadcast clock | Cloud Vision text reading | EU | Faces of anyone not confirmed adult |
+| Release forms and name lists uploaded as a photograph or scan (names, signatures, whatever is written on them). A PDF with typed text is read on our own computers | Cloud Vision text reading | EU | Every face found on the page |
+| The whole soundtrack, in pieces of under a minute | Speech-to-Text | EU | Nothing: everything said is sent |
+| Only if the customer pays for fact checking: the words spoken and shown | Gemini on Vertex AI | EU | Text only |
+| Only with fact checking: single factual statements, to check against published sources | Gemini with Google's web search | See below | Statements the model marks as about a private person are not searched |
+
+For fact checking, Google's
+[web search page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/grounding/web-grounding-enterprise) says
+the search used keeps no customer data. We found no statement of where the search itself runs.
+
+**Never sent to any analysis service:** the video file, contributors' release photographs, face measurements and age
+estimates. No music service is connected.
+
+**Limits of the covering.** It is done by software and can miss a face, for example one turned away, very small or
+partly hidden. Every report says so.
+
+## What Google says it does with it
+
+* Cloud Vision, for requests answered at once (as ours are): pictures are "processed in memory and not persisted to
+  disk"; some information about each request, such as its time and size, is logged for a while; content is not used to
+  train its features ([data usage](https://docs.cloud.google.com/vision/docs/data-usage)).
+* Speech-to-Text does not log audio or transcripts unless the customer joins its data logging programme, which we have
+  not ([data logging](https://docs.cloud.google.com/speech-to-text/docs/v1/data-logging)).
+* Google will not use customer data to train AI models without permission
+  ([service terms](https://cloud.google.com/terms/service-terms), "Training Restriction").
+* Google's [Cloud Data Processing Addendum](https://cloud.google.com/terms/data-processing-addendum), section 10.1:
+  subject to the location promises in the service terms, customer data "may be processed in any country where Google
+  or its Subprocessors maintain facilities". Its appendices hold the transfer terms.
+
+## What we keep, and for how long
+
+| Item | Kept until |
+|---|---|
+| Uploaded video and extracted soundtrack | Deleted as soon as the scan finishes or fails |
+| Smaller review copy of the video, still pictures and the report | **The customer deletes the episode.** A failed scan is removed at once |
+| Release forms and contributors' photographs | The customer deletes them, or the episode |
+| Accounts, decisions and sign-offs | No automatic deletion |
+
+**Not built:** automatic deletion after a set time; a way for a member of the public to ask for their data; and
+deleting a one-off scan started without an episode (possible only through the programming interface, not the website).
+
+## Questions to put to the solicitor
+
+1. **Face matching.** Matching faces to release photographs processes biometric data to identify people, which the
+   UK GDPR treats as special category data
+   ([Article 4(14)](https://www.legislation.gov.uk/eur/2016/679/article/4),
+   [Article 9](https://www.legislation.gov.uk/eur/2016/679/article/9)). What condition do we rely on, and what must
+   release forms now say?
+2. **Impact assessment.** Do we need one before launch
+   ([Article 35](https://www.legislation.gov.uk/eur/2016/679/article/35))? Children may appear in programmes.
+3. **Roles and contracts.** We expect to be the production company's processor and Google to be our sub-processor.
+   Please confirm, and draft the contract with customers
+   ([Article 28](https://www.legislation.gov.uk/eur/2016/679/article/28)), including their agreement to Google.
+4. **Sending pictures abroad.** Does Google's addendum cover the transfer of still pictures outside the UK
+   ([Article 44A](https://www.legislation.gov.uk/eur/2016/679/article/44A))? Is anything else needed from us?
+5. **Words for customers and contributors.** Privacy notice, terms of service, and whether release forms should
+   mention AI analysis and processing outside the UK.
+6. **Retention.** How long may we keep review copies, pictures and reports before deleting them ourselves?
+7. **Registration.** Confirm the data protection fee to the Information Commissioner's Office.
+
+## What the service already tells people
+
+* Every report made with these settings: "Logos, places, published images and pictures are checked on Google's global
+  service, which may process those frames outside Europe. Speech and text are processed in Europe."
+* Every report also says how many pictures had faces covered, and that the software can miss one.
+* The front page, under "Your programme stays yours", says that still pictures may be processed outside Europe and
+  that faces found are covered before an online search for copies.

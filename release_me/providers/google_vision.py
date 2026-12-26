@@ -15,7 +15,8 @@ not assumed:
   symbols) and, in the replies recorded, **no confidence value**.
 
 Every frame passed in has already had the faces of anyone not confirmed adult blacked out
-(``masking.mask_frames``). The adapters never see the original frame.
+(``masking.mask_frames``), and every face found for the online-copy search. Where a face was covered, the
+adapters never see the original frame.
 
 Appearances. A detection in one analysed frame is taken to last until the next analysed frame,
 at most ``COVERAGE_INTERVAL_S`` (10 s) later, because near-identical frames were removed
@@ -589,6 +590,7 @@ class GoogleWebProvider(_VisionProvider):
     """
 
     title = ""  # set by the pipeline, to recognise publicity for the programme itself
+    searches_online = True  # a reverse image search: the pipeline covers every face first, adults' too
 
     name = "google-vision-web"
     price_key = "vision_web"

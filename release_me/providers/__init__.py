@@ -44,7 +44,7 @@ def build_local_set(face_model_dir: Path | None, music_vendor: str = "mock") -> 
     )
 
 
-WORLDWIDE_ENV = "RELEASE_ME_GOOGLE_WORLDWIDE"  # "testing": Vision's global checks too, never for customers
+WORLDWIDE_ENV = "RELEASE_ME_GOOGLE_WORLDWIDE"  # "on": Vision's worldwide picture checks (docs/DATA_FLOWS.md)
 NO_ONLINE_COPIES_NOTICE = ("Online copies of pictures and archive footage were NOT checked: Google offers that "
                            "search only outside Europe.")
 NO_PICTURE_SERVICE_NOTICE = ("Logos, places and pictures on walls were NOT checked: no service that keeps them in "
@@ -58,8 +58,9 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     places and pictures through Google Cloud in the EU. Nothing here is mocked: a stage with no service
     connected (music with vendor 'mock', fact checking) is absent, and the report says it was not checked.
 
-    ``RELEASE_ME_GOOGLE_WORLDWIDE=testing`` uses Cloud Vision's global logo, landmark, picture and online-copy
-    services instead. They are not offered in Europe, so this is refused on a live server."""
+    ``RELEASE_ME_GOOGLE_WORLDWIDE=on`` uses Cloud Vision's logo, landmark, picture and online-copy services
+    instead. They are not offered in Europe, so every report made with them says that still pictures may be
+    processed outside it (docs/DATA_FLOWS.md)."""
     import os
 
     from .gemini_sight import PICTURE_MODEL_ENV, EuropeanSight
@@ -75,7 +76,7 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
     from ..logo_search import LogoSearch
     from ..age import OnnxAgeBackend
     from .local_faces import FaceSpotter, LocalFaceProvider, OpenCVFaceBackend
-    from .vertex import DEFAULT_MODEL, TEST_KEY_NOTICE, connect_from_env, require_testing
+    from .vertex import DEFAULT_MODEL, TEST_KEY_NOTICE, connect_from_env
 
     if face_model_dir is None:
         raise ValueError("Provider set 'google' requires RELEASE_ME_FACE_MODEL_DIR "
@@ -85,10 +86,8 @@ def build_google_set(face_model_dir: Path | None, music_vendor: str = "mock") ->
         raise GoogleApiError(f"{PROJECT_ENV} is not set: it is part of Google's European addresses (docs/GOOGLE.md)")
     picture_model = OwlBadgeBackend(face_model_dir)
     worldwide = os.environ.get(WORLDWIDE_ENV, "").strip().lower()
-    if worldwide not in ("", "testing"):
-        raise GoogleApiError(f"{WORLDWIDE_ENV} must be 'testing' or left empty")
-    if worldwide:
-        require_testing(WORLDWIDE_ENV)
+    if worldwide not in ("", "on"):
+        raise GoogleApiError(f"{WORLDWIDE_ENV} must be 'on' or left empty")
     gemini = connect_from_env()  # None until Gemini is configured: no fact checks, no AI picture check
     facts = GoogleFactCheckProvider.from_env(gemini) if gemini else None
     spotter = FaceSpotter(face_model_dir)

@@ -116,7 +116,8 @@ def _check(settings: Settings) -> None:
             raise ValueError(f"RELEASE_ME_SESSION_SECRET must be at least {MIN_SECRET_CHARS} random characters")
 
 
-def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_checking: bool) -> None:
+def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_checking: bool,
+            outside_europe: bool) -> None:
     """Sessions, sign-in routes, and the checks every request goes through."""
     _check(settings)
     app.state.accounts = accounts
@@ -197,7 +198,7 @@ def install(app: FastAPI, settings: Settings, accounts: AccountStore, *, fact_ch
                                     settings.currency),
                 example_price=scan_price_pence(settings, 45 * 60, False),
                 example_fact_price=scan_price_pence(settings, 45 * 60, True) if fact_checking else None,
-                currency=settings.currency))
+                currency=settings.currency, outside_europe=outside_europe))
         here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse(f"/sign-in?next={quote(here, safe='')}", 303)
 

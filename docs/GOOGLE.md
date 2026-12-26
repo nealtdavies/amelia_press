@@ -17,7 +17,8 @@ Select it with `RELEASE_ME_PROVIDER_SET=google`.
 ## Where material is processed
 
 The product owner's rule is that customer material stays in Europe (here meaning the EU: there is no UK address for
-text reading or for the AI model). Checked on 24 December 2026 against Google's pages and, for Vision and Speech,
+text reading or for the AI model), with one exception chosen on 26 December 2026: still pictures go to Cloud Vision's
+worldwide service (below, and [DATA_FLOWS.md](DATA_FLOWS.md)). Checked on 24 December 2026 against Google's pages and, for Vision and Speech,
 against the live services.
 
 | Sent to Google | Address | Stays in the EU? |
@@ -27,18 +28,23 @@ against the live services.
 | Frames and words for the AI model (`RELEASE_ME_GOOGLE_AI=eu`) | `aiplatform.eu.rep.googleapis.com` | **The model, yes** ([residency](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency), [locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations)). Google's [web search page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/grounding/web-grounding-enterprise), used for fact checking, says it stores no customer data; we found no statement of where the search runs |
 
 Cloud Vision's own logo, landmark, picture (`OBJECT_LOCALIZATION`) and online-copy (`WEB_DETECTION`) services are
-offered only on its global address: the EU one answers `Feature ... not supported in regional endpoints`. So the AI
-model does the first three, and the search for online copies is not done; the report says so.
+offered only on its global address: the EU one answers `Feature ... not supported in regional endpoints`. Without the
+setting below, the AI model does the first three and the search for online copies is not done; the report says so.
+
+### The worldwide checks
+
+`RELEASE_ME_GOOGLE_WORLDWIDE=on` uses Cloud Vision's global logo, landmark, picture and online-copy services. They are
+allowed on a live server since 26 December 2026. Google may process the pictures outside Europe, and every report made
+with them, and the website's front page, say so. Faces of anyone not confirmed adult are covered first, as for every
+picture sent out. The search for online copies is a reverse image search, so **every** face found is covered before
+it, adults' too: a published photograph of a person may therefore not be recognised.
 
 ### Testing only
 
-Both settings below send material outside Europe. Both are refused when `RELEASE_ME_BASE_URL` starts with
-`https://`, and every report made with them says so. Use test programmes only.
-
-* `RELEASE_ME_GOOGLE_WORLDWIDE=testing`: Cloud Vision's global logo, landmark, picture and online-copy services,
-  as used on the test programmes so far.
-* `RELEASE_ME_VERTEX_API_KEY`: the AI model with a key. Google accepts a key on its global address only
-  ([express mode](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/vertex-ai-express-mode-api-reference)).
+`RELEASE_ME_VERTEX_API_KEY` uses the AI model with a key. Google accepts a key on its global address only
+([express mode](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/start/express-mode/vertex-ai-express-mode-api-reference)),
+so it is refused when `RELEASE_ME_BASE_URL` starts with `https://`, and every report made with it says so. Use test
+programmes only.
 
 ### What is not yet known about the AI picture check
 
@@ -110,9 +116,13 @@ once the server account exists.
 
 ### The older service and the newer AI model
 
-Decided by the product owner on 24 December 2026: testing carries on with the older Cloud Vision service on the
-trial credit (`RELEASE_ME_GOOGLE_WORLDWIDE=testing`); the AI model waits for a paid account. The older service
-processes worldwide and is refused on an `https` server, so this must be settled before real customers.
+Decided by the product owner: on 24 December 2026, testing carries on with the older Cloud Vision service on the
+trial credit; on 26 December 2026, it stays for live use too, with the legal wording to cover processing outside
+Europe ([DATA_FLOWS.md](DATA_FLOWS.md)). The AI model still waits for a paid account, so fact checking does too.
+
+A test that day of sending Google only cut-outs found by our own spotter, instead of whole pictures (36 pictures
+from four test programmes, 40 known logo places): Cloud Vision named 32 places from single cut-outs and 31 from
+cut-outs packed nine to a picture, against the 40 it had found on whole pictures. Not built.
 
 What was found online that day about the difference. We found no independent comparison of Cloud Vision logo or
 landmark detection with Gemini.

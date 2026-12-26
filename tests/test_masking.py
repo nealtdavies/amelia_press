@@ -53,7 +53,7 @@ def test_unconfirmed_faces_are_blacked_out_in_a_copy_and_adults_are_not(tmp_path
     assert result.frames[0].path == frames[0].path and result.frames[2].path == frames[2].path  # nothing to cover
     assert result.frames[1].path != frames[1].path and Path(result.frames[1].path).parent == tmp_path / "masked"
     assert _is_black(result.frames[1].path, 0.5, 0.5) and not _is_black(result.frames[1].path, 0.1, 0.1)
-    assert result.faces_masked == 1 and result.masked_indices == frozenset({1})
+    assert result.areas_covered == 1 and result.masked_indices == frozenset({1})
     assert Path(frames[1].path).read_bytes() == original  # the original is never modified
 
 
@@ -63,18 +63,37 @@ def test_several_faces_in_one_frame_are_all_covered(tmp_path: Path) -> None:
               _person(AgeBand.UNKNOWN, Box(t_s=0.0, x=0.8, y=0.4, w=0.1, h=0.2), track="b")]
     result = mask_frames(frames, people, tmp_path / "m")
     assert _is_black(result.frames[0].path, 0.10, 0.5) and _is_black(result.frames[0].path, 0.85, 0.5)
-    assert result.faces_masked == 2 and not (tmp_path / "m" / "missing").exists()
+    assert result.areas_covered == 2 and not (tmp_path / "m" / "missing").exists()
 
 
 def test_nothing_is_written_when_there_is_nothing_to_cover(tmp_path: Path) -> None:
     frames = _frames(tmp_path / "f")
     result = mask_frames(frames, [_person(AgeBand.ADULT, Box(t_s=0.0, x=0.4, y=0.4, w=0.2, h=0.2))], tmp_path / "m")
-    assert result.frames == frames and result.faces_masked == 0 and not (tmp_path / "m").exists()
+    assert result.frames == frames and result.areas_covered == 0 and not (tmp_path / "m").exists()
 
 
 def test_a_possible_face_is_covered_whoever_it_belongs_to(tmp_path: Path) -> None:
     frames = _frames(tmp_path / "f")
     unsure = Box(t_s=frames[1].timestamp_s, x=0.4, y=0.4, w=0.2, h=0.2)
     result = mask_frames(frames, [], tmp_path / "m", [unsure])
-    assert result.masked_indices == {frames[1].index} and result.faces_masked == 1
+    assert result.masked_indices == {frames[1].index} and result.areas_covered == 1
     assert _is_black(result.frames[1].path, 0.5, 0.5) and not _is_black(result.frames[1].path, 0.1, 0.1)
+
+
+def test_everyone_covers_adults_and_faces_the_finder_sees_for_itself(tmp_path: Path) -> None:
+    frames = _frames(tmp_path / "f")
+    adult = _person(AgeBand.ADULT, Box(t_s=frames[1].timestamp_s, x=0.05, y=0.4, w=0.1, h=0.2), track="adult")
+    seen: list[tuple[int, ...]] = []
+
+    def find(picture):
+        seen.append(picture.shape)
+        height, width = picture.shape[:2]
+        return [[0.7 * width, 0.4 * height, 0.1 * width, 0.2 * height, 0.9]] if len(seen) == 3 else []
+
+    result = mask_frames(frames, [adult], tmp_path / "m", everyone=True, find=find)
+    assert len(seen) == 3  # every picture is looked at
+    assert result.frames[0].path == frames[0].path  # nothing there
+    assert _is_black(result.frames[1].path, 0.10, 0.5) and not _is_black(result.frames[1].path, 0.75, 0.5)
+    assert _is_black(result.frames[2].path, 0.75, 0.5) and not _is_black(result.frames[2].path, 0.10, 0.5)
+    assert result.areas_covered == 2 and result.masked_indices == {frames[1].index, frames[2].index}
+    assert mask_frames(frames, [adult], tmp_path / "n").frames == frames  # an adult is otherwise left as they are
