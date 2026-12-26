@@ -27,8 +27,9 @@ safe way. The model cannot tell 15 from 17; it is a prompt to check paperwork, n
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -108,13 +109,18 @@ class OnnxAgeBackend:
 
     def __init__(self, model_dir: Path) -> None:
         import cv2
+
+        self._path = model_dir / AGE_MODEL
+        if not self._path.is_file():
+            raise FileNotFoundError(f"Age model missing: {self._path}")
+        self._cv2 = cv2
+
+    @cached_property
+    def _session(self) -> Any:
+        """Loaded when a scan first needs it: the website holds this object but never scans."""
         import onnxruntime
 
-        path = model_dir / AGE_MODEL
-        if not path.is_file():
-            raise FileNotFoundError(f"Age model missing: {path}")
-        self._cv2 = cv2
-        self._session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        return onnxruntime.InferenceSession(str(self._path), providers=["CPUExecutionProvider"])
 
     def group_probabilities(self, faces: list[np.ndarray]) -> np.ndarray:
         if not faces:

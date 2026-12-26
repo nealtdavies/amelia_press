@@ -21,8 +21,9 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -104,13 +105,18 @@ class BadgeBackend(Protocol):
 class OwlBadgeBackend:
     def __init__(self, model_dir: Path) -> None:
         import cv2
+
+        self._path = model_dir / BADGE_MODEL
+        if not self._path.is_file():
+            raise FileNotFoundError(f"Badge model missing: {self._path}")
+        self._cv2 = cv2
+
+    @cached_property
+    def _session(self) -> Any:
+        """Loaded when a scan first needs it: the website holds this object but never scans."""
         import onnxruntime
 
-        path = model_dir / BADGE_MODEL
-        if not path.is_file():
-            raise FileNotFoundError(f"Badge model missing: {path}")
-        self._cv2 = cv2
-        self._session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        return onnxruntime.InferenceSession(str(self._path), providers=["CPUExecutionProvider"])
 
     def find(self, pictures: list[np.ndarray]) -> list[list[tuple[float, float, float, float, float]]]:
         found: list[list[tuple[float, float, float, float, float]]] = [[] for _ in pictures]

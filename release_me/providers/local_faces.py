@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from threading import Lock
 from typing import Any, Protocol
@@ -81,6 +82,7 @@ class OpenCVFaceBackend:
         import cv2  # local import: optional dependency
 
         self._cv2 = cv2
+        self._dir = model_dir
         yunet, sface, clarity = (model_dir / name for name in (YUNET_MODEL, SFACE_MODEL, CLARITY_MODEL))
         for p in (yunet, sface, clarity):
             if not p.is_file():
@@ -89,8 +91,15 @@ class OpenCVFaceBackend:
             model=str(yunet), config="", input_size=(320, 320),
             score_threshold=MIN_POSSIBLE_FACE_SCORE, nms_threshold=SAME_FACE_OVERLAP, top_k=5000,
         ) for _ in range(2)]  # one per picture size: changing a detector's size for every picture is slow
-        self._recogniser = cv2.FaceRecognizerSF.create(model=str(sface), config="")
-        self._clarity = cv2.dnn.readNetFromONNX(str(clarity))
+
+    # The two large models load when a scan first needs them: the website holds this object but never scans.
+    @cached_property
+    def _recogniser(self) -> Any:
+        return self._cv2.FaceRecognizerSF.create(model=str(self._dir / SFACE_MODEL), config="")
+
+    @cached_property
+    def _clarity(self) -> Any:
+        return self._cv2.dnn.readNetFromONNX(str(self._dir / CLARITY_MODEL))
 
     def load(self, path: str) -> np.ndarray | None:
         return self._cv2.imread(path)
